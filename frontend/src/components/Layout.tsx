@@ -1,5 +1,6 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import BrandLogo from './BrandLogo';
 
 const links = [
   { to: '/', label: 'Dashboard', end: true },
@@ -21,7 +22,7 @@ export default function Layout() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark">AMS</span>
+          <BrandLogo size={38} />
           <div>
             <strong>Asset Management</strong>
             <small>Lifecycle Tracking</small>
