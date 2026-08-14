@@ -1,0 +1,135 @@
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.core.deps import get_current_user
+from app.models.asset import Asset, AssetAssignment
+from app.models.employee import Employee
+from app.models.user import User
+from app.schemas.employee import (
+    EmployeeAssignedAsset,
+    EmployeeCreate,
+    EmployeeDetail,
+    EmployeeOut,
+    EmployeeUpdate,
+)
+from app.services.codes import next_employee_code
+
+router = APIRouter(prefix="/api/employees", tags=["employees"])
+
+
+@router.get("", response_model=list[EmployeeOut])
+def list_employees(
+    q: str | None = Query(None),
+    status: str | None = None,
+    department: str | None = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    query = db.query(Employee)
+    if q:
+        like = f"%{q}%"
+        query = query.filter(
+            (Employee.name.ilike(like))
+            | (Employee.employee_code.ilike(like))
+            | (Employee.email.ilike(like))
+        )
+    if status:
+        query = query.filter(Employee.status == status)
+    if department:
+        query = query.filter(Employee.department == department)
+    return query.order_by(Employee.name).all()
+
+
+@router.post("", response_model=EmployeeOut, status_code=201)
+def create_employee(
+    body: EmployeeCreate,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    if db.query(Employee).filter(Employee.email == body.email).first():
+        raise HTTPException(status_code=400, detail="Email already exists")
+    code = body.employee_code or next_employee_code(db)
+    if db.query(Employee).filter(Employee.employee_code == code).first():
+        raise HTTPException(status_code=400, detail="Employee code already exists")
+    emp = Employee(
+        employee_code=code,
+        name=body.name,
+        email=body.email,
+        department=body.department,
+        designation=body.designation,
+        location=body.location,
+        joining_date=body.joining_date,
+        status=body.status,
+    )
+    db.add(emp)
+    db.commit()
+    db.refresh(emp)
+    return emp
+
+
+@router.get("/{employee_id}", response_model=EmployeeDetail)
+def get_employee(
+    employee_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    emp = db.query(Employee).filter(Employee.id == employee_id).first()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    assignments = (
+        db.query(AssetAssignment, Asset)
+        .join(Asset, Asset.id == AssetAssignment.asset_id)
+        .filter(AssetAssignment.employee_id == employee_id, AssetAssignment.returned_date.is_(None))
+        .all()
+    )
+    assigned = [
+        EmployeeAssignedAsset(
+            asset_id=asset.id,
+            asset_code=asset.asset_code,
+            brand=asset.brand,
+            model=asset.model,
+            assigned_date=asn.assigned_date,
+            status=asset.status,
+        )
+        for asn, asset in assignments
+    ]
+    return EmployeeDetail(
+        id=emp.id,
+        employee_code=emp.employee_code,
+        name=emp.name,
+        email=emp.email,
+        department=emp.department,
+        designation=emp.designation,
+        location=emp.location,
+        joining_date=emp.joining_date,
+        status=emp.status,
+        created_at=emp.created_at,
+        assigned_assets=assigned,
+    )
+
+
+@router.put("/{employee_id}", response_model=EmployeeOut)
+def update_employee(
+    employee_id: int,
+    body: EmployeeUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    emp = db.query(Employee).filter(Employee.id == employee_id).first()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    data = body.model_dump(exclude_unset=True)
+    if "email" in data:
+        exists = (
+            db.query(Employee)
+            .filter(Employee.email == data["email"], Employee.id != employee_id)
+            .first()
+        )
+        if exists:
+            raise HTTPException(status_code=400, detail="Email already exists")
+    for key, value in data.items():
+        setattr(emp, key, value)
+    db.commit()
+    db.refresh(emp)
+    return emp

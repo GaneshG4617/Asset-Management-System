@@ -1,0 +1,175 @@
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.database import Base
+
+
+class AssetType(Base):
+    __tablename__ = "asset_types"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    assets = relationship("Asset", back_populates="asset_type")
+
+
+class Asset(Base):
+    __tablename__ = "assets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    asset_code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    asset_type_id: Mapped[int] = mapped_column(ForeignKey("asset_types.id"), nullable=False)
+    vendor_id: Mapped[int | None] = mapped_column(ForeignKey("vendors.id"), nullable=True)
+    brand: Mapped[str] = mapped_column(String(100), nullable=False)
+    model: Mapped[str] = mapped_column(String(100), nullable=False)
+    serial_number: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    purchase_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    purchase_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    received_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    location: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="AVAILABLE", index=True)
+    condition: Mapped[str] = mapped_column(String(50), nullable=False, default="Good")
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    dumped_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    dump_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    asset_type = relationship("AssetType", back_populates="assets")
+    vendor = relationship("Vendor", back_populates="assets")
+    specification = relationship(
+        "AssetSpecification", back_populates="asset", uselist=False, cascade="all, delete-orphan"
+    )
+    assignments = relationship("AssetAssignment", back_populates="asset")
+    returns = relationship("AssetReturn", back_populates="asset")
+    repairs = relationship("AssetRepair", back_populates="asset")
+    history = relationship("AssetHistory", back_populates="asset", order_by="AssetHistory.created_at")
+
+
+class AssetSpecification(Base):
+    __tablename__ = "asset_specifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), unique=True, nullable=False)
+    processor: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    generation: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    ram: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    ram_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    storage: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    storage_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    gpu: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    gpu_memory: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    operating_system: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    screen_size: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    resolution: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    panel_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    ports: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    connection_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    storage_capacity: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    interface: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    cable_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    length: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    connector: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    other_details: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    asset = relationship("Asset", back_populates="specification")
+
+
+class AssetAssignment(Base):
+    __tablename__ = "asset_assignments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    assignment_code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), nullable=False, index=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), nullable=False, index=True)
+    assigned_date: Mapped[date] = mapped_column(Date, nullable=False)
+    returned_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    assigned_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    condition: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    asset = relationship("Asset", back_populates="assignments")
+    employee = relationship("Employee", back_populates="assignments")
+
+
+class AssetReturn(Base):
+    __tablename__ = "asset_returns"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), nullable=False, index=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), nullable=False)
+    assignment_id: Mapped[int | None] = mapped_column(ForeignKey("asset_assignments.id"), nullable=True)
+    return_date: Mapped[date] = mapped_column(Date, nullable=False)
+    condition: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    accessories: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    asset = relationship("Asset", back_populates="returns")
+    employee = relationship("Employee")
+
+
+class AssetRepair(Base):
+    __tablename__ = "asset_repairs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), nullable=False, index=True)
+    repair_date: Mapped[date] = mapped_column(Date, nullable=False)
+    problem: Mapped[str] = mapped_column(Text, nullable=False)
+    repair_vendor: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    repair_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    returned_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="In Progress")
+    previous_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    asset = relationship("Asset", back_populates="repairs")
+
+
+class AssetHistory(Base):
+    __tablename__ = "asset_history"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    from_employee_id: Mapped[int | None] = mapped_column(ForeignKey("employees.id"), nullable=True)
+    to_employee_id: Mapped[int | None] = mapped_column(ForeignKey("employees.id"), nullable=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    performed_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    event_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    metadata_json: Mapped[dict | None] = mapped_column("metadata", JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+    asset = relationship("Asset", back_populates="history")
+    from_employee = relationship("Employee", foreign_keys=[from_employee_id])
+    to_employee = relationship("Employee", foreign_keys=[to_employee_id])

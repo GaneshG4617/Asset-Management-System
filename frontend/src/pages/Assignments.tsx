@@ -1,0 +1,183 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { api } from '../api/client';
+import PageHeader from '../components/PageHeader';
+import type { AssetListItem, Assignment, Employee } from '../types';
+
+export default function Assignments() {
+  const [params] = useSearchParams();
+  const [items, setItems] = useState<Assignment[]>([]);
+  const [assets, setAssets] = useState<AssetListItem[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [error, setError] = useState('');
+  const [showForm, setShowForm] = useState(Boolean(params.get('asset_id')));
+  const [form, setForm] = useState({
+    asset_id: params.get('asset_id') || '',
+    employee_id: '',
+    assigned_date: new Date().toISOString().slice(0, 10),
+    condition: 'Good',
+    remarks: '',
+  });
+
+  async function load() {
+    const [asns, available, emps] = await Promise.all([
+      api<Assignment[]>('/api/assignments'),
+      api<AssetListItem[]>('/api/assets?status=AVAILABLE'),
+      api<Employee[]>('/api/employees?status=Active'),
+    ]);
+    setItems(asns);
+    setAssets(available);
+    setEmployees(emps);
+  }
+
+  useEffect(() => {
+    void load().catch((e) => setError(e.message));
+  }, []);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    try {
+      await api('/api/assignments', {
+        method: 'POST',
+        body: JSON.stringify({
+          asset_id: Number(form.asset_id),
+          employee_id: Number(form.employee_id),
+          assigned_date: form.assigned_date,
+          condition: form.condition,
+          remarks: form.remarks || null,
+        }),
+      });
+      setShowForm(false);
+      setForm({
+        asset_id: '',
+        employee_id: '',
+        assigned_date: new Date().toISOString().slice(0, 10),
+        condition: 'Good',
+        remarks: '',
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed');
+    }
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title="Assignments"
+        subtitle="Assign available assets to employees"
+        actions={
+          <button type="button" className="btn primary" onClick={() => setShowForm((v) => !v)}>
+            {showForm ? 'Cancel' : 'Assign asset'}
+          </button>
+        }
+      />
+      {error ? <div className="alert error">{error}</div> : null}
+
+      {showForm ? (
+        <form className="panel form-grid" onSubmit={onSubmit}>
+          <label>
+            Available asset
+            <select
+              required
+              value={form.asset_id}
+              onChange={(e) => setForm({ ...form, asset_id: e.target.value })}
+            >
+              <option value="">Select…</option>
+              {assets.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.asset_code} — {a.brand} {a.model}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Employee
+            <select
+              required
+              value={form.employee_id}
+              onChange={(e) => setForm({ ...form, employee_id: e.target.value })}
+            >
+              <option value="">Select…</option>
+              {employees.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.employee_code} — {e.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Assignment date
+            <input
+              type="date"
+              required
+              value={form.assigned_date}
+              onChange={(e) => setForm({ ...form, assigned_date: e.target.value })}
+            />
+          </label>
+          <label>
+            Condition
+            <select value={form.condition} onChange={(e) => setForm({ ...form, condition: e.target.value })}>
+              <option>New</option>
+              <option>Good</option>
+              <option>Fair</option>
+            </select>
+          </label>
+          <label className="full">
+            Remarks
+            <input value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} />
+          </label>
+          <div className="form-actions full">
+            <button className="btn primary" type="submit">
+              Assign
+            </button>
+          </div>
+        </form>
+      ) : null}
+
+      <section className="panel">
+        <table>
+          <thead>
+            <tr>
+              <th>Assignment</th>
+              <th>Asset</th>
+              <th>Employee</th>
+              <th>Assigned</th>
+              <th>Returned</th>
+              <th>By</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="muted">
+                  No assignments yet.
+                </td>
+              </tr>
+            ) : (
+              items.map((a) => (
+                <tr key={a.id}>
+                  <td>{a.assignment_code}</td>
+                  <td>
+                    <Link to={`/assets/${a.asset_id}`}>{a.asset_code}</Link>
+                    <div className="muted">
+                      {a.brand} {a.model}
+                    </div>
+                  </td>
+                  <td>
+                    {a.employee_name}
+                    <div className="muted">{a.employee_code}</div>
+                  </td>
+                  <td>{a.assigned_date}</td>
+                  <td>{a.returned_date || (a.is_current ? 'Current' : '—')}</td>
+                  <td>{a.assigned_by || '—'}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  );
+}

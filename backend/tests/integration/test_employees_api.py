@@ -1,0 +1,79 @@
+"""API integration tests for employees."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.models.employee import Employee
+
+
+@pytest.mark.integration
+def test_create_and_list_employee(client: TestClient, auth_headers: dict):
+    created = client.post(
+        "/api/employees",
+        headers=auth_headers,
+        json={
+            "employee_code": "EMP100",
+            "name": "Carol White",
+            "email": "carol@company.com",
+            "department": "Finance",
+            "designation": "Analyst",
+            "location": "Mumbai",
+            "joining_date": "2024-03-01",
+            "status": "Active",
+        },
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["employee_code"] == "EMP100"
+
+    listed = client.get("/api/employees", headers=auth_headers)
+    assert listed.status_code == 200
+    assert any(e["email"] == "carol@company.com" for e in listed.json())
+
+
+@pytest.mark.integration
+def test_duplicate_employee_email_rejected(
+    client: TestClient, auth_headers: dict, employee_a: Employee
+):
+    response = client.post(
+        "/api/employees",
+        headers=auth_headers,
+        json={
+            "name": "Clone",
+            "email": employee_a.email,
+            "department": "IT",
+            "designation": "Eng",
+            "location": "Pune",
+        },
+    )
+    assert response.status_code == 400
+    assert "Email already exists" in response.json()["detail"]
+
+
+@pytest.mark.integration
+def test_get_and_update_employee(
+    client: TestClient, auth_headers: dict, employee_a: Employee
+):
+    detail = client.get(f"/api/employees/{employee_a.id}", headers=auth_headers)
+    assert detail.status_code == 200
+    assert detail.json()["employee_code"] == "EMP001"
+
+    updated = client.put(
+        f"/api/employees/{employee_a.id}",
+        headers=auth_headers,
+        json={"department": "Platform", "status": "Active"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["department"] == "Platform"
+
+
+@pytest.mark.integration
+def test_get_nonexistent_employee(client: TestClient, auth_headers: dict):
+    response = client.get("/api/employees/99999", headers=auth_headers)
+    assert response.status_code == 404
+
+
+@pytest.mark.integration
+def test_employees_require_auth(client: TestClient):
+    assert client.get("/api/employees").status_code == 401

@@ -1,0 +1,199 @@
+export interface User {
+  id: number;
+  email: string;
+  full_name: string;
+  role: string;
+  is_active: boolean;
+}
+
+export interface Employee {
+  id: number;
+  employee_code: string;
+  name: string;
+  email: string;
+  department: string;
+  designation: string;
+  location: string;
+  joining_date: string | null;
+  status: string;
+}
+
+export interface EmployeeDetail extends Employee {
+  assigned_assets: {
+    asset_id: number;
+    asset_code: string;
+    brand: string;
+    model: string;
+    assigned_date: string;
+    status: string;
+  }[];
+}
+
+export interface Vendor {
+  id: number;
+  vendor_code: string;
+  name: string;
+  contact_person: string | null;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  gst_number: string | null;
+  status: string;
+}
+
+export interface VendorDetail extends Vendor {
+  assets: {
+    asset_id: number;
+    asset_code: string;
+    brand: string;
+    model: string;
+    purchase_date: string | null;
+    status: string;
+  }[];
+}
+
+export interface AssetType {
+  id: number;
+  code: string;
+  name: string;
+}
+
+export interface AssetSpec {
+  id?: number;
+  asset_id?: number;
+  processor?: string | null;
+  generation?: string | null;
+  ram?: string | null;
+  ram_type?: string | null;
+  storage?: string | null;
+  storage_type?: string | null;
+  gpu?: string | null;
+  gpu_memory?: string | null;
+  operating_system?: string | null;
+  screen_size?: string | null;
+  resolution?: string | null;
+  panel_type?: string | null;
+  ports?: string | null;
+  connection_type?: string | null;
+  storage_capacity?: string | null;
+  interface?: string | null;
+  cable_type?: string | null;
+  length?: string | null;
+  connector?: string | null;
+  other_details?: Record<string, unknown> | null;
+}
+
+export interface AssetListItem {
+  id: number;
+  asset_code: string;
+  asset_type_code: string;
+  asset_type_name: string;
+  brand: string;
+  model: string;
+  serial_number: string;
+  vendor_name: string | null;
+  status: string;
+  condition: string;
+  location: string | null;
+  purchase_date: string | null;
+  current_employee_name: string | null;
+  current_employee_code: string | null;
+}
+
+export interface AssetDetail {
+  id: number;
+  asset_code: string;
+  asset_type: AssetType;
+  vendor_id: number | null;
+  vendor_name: string | null;
+  brand: string;
+  model: string;
+  serial_number: string;
+  purchase_date: string | null;
+  purchase_cost: string | number | null;
+  received_date: string | null;
+  location: string | null;
+  status: string;
+  condition: string;
+  specifications: AssetSpec | null;
+  current_assignment: {
+    id: number;
+    assignment_code: string;
+    employee_id: number;
+    employee_code: string;
+    employee_name: string;
+    assigned_date: string;
+    condition: string | null;
+    remarks: string | null;
+  } | null;
+  history: {
+    id: number;
+    action: string;
+    description: string;
+    performed_by: string | null;
+    timestamp: string;
+    from_employee_name: string | null;
+    to_employee_name: string | null;
+  }[];
+}
+
+export interface Assignment {
+  id: number;
+  assignment_code: string;
+  asset_id: number;
+  asset_code: string;
+  brand: string;
+  model: string;
+  employee_id: number;
+  employee_code: string;
+  employee_name: string;
+  assigned_date: string;
+  returned_date: string | null;
+  assigned_by: string | null;
+  condition: string | null;
+  remarks: string | null;
+  is_current: boolean;
+}
+
+export interface Repair {
+  id: number;
+  asset_id: number;
+  asset_code: string;
+  brand: string;
+  model: string;
+  repair_date: string;
+  problem: string;
+  repair_vendor: string | null;
+  repair_cost: string | number | null;
+  returned_date: string | null;
+  status: string;
+  remarks: string | null;
+}
+
+export interface AssetReturn {
+  id: number;
+  asset_id: number;
+  asset_code: string;
+  employee_id: number;
+  employee_name: string;
+  return_date: string;
+  condition: string | null;
+  accessories: Record<string, boolean> | null;
+  remarks: string | null;
+}
+
+export interface DashboardData {
+  total_assets: number;
+  by_status: { status: string; count: number }[];
+  by_type: { type_code: string; type_name: string; count: number }[];
+  recent_activity: {
+    id: number;
+    asset_id: number;
+    asset_code: string;
+    brand: string;
+    model: string;
+    action: string;
+    description: string;
+    timestamp: string;
+  }[];
+}

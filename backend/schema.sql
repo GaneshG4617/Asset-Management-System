@@ -1,0 +1,550 @@
+-- =============================================================================
+-- Asset Tracking System — PostgreSQL Schema (V1)
+-- =============================================================================
+-- Purpose:
+--   Track physical assets from vendor → inventory → assignment → return /
+--   reassignment / repair → disposal, with an immutable history timeline.
+--
+-- Design rules encoded here:
+--   1. Current status lives on assets.status (AVAILABLE, ASSIGNED, ...)
+--   2. Lifecycle events live only in asset_history (append-only)
+--   3. Assets are NEVER hard-deleted (DUMPED status + dump fields)
+--   4. At most ONE active assignment per asset (returned_date IS NULL)
+--
+-- Usage:
+--   CREATE DATABASE asset_tracking;
+--   psql -U postgres -d asset_tracking -f backend/schema.sql
+-- =============================================================================
+
+BEGIN;
+
+-- -----------------------------------------------------------------------------
+-- Helper: keep updated_at current
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION set_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- -----------------------------------------------------------------------------
+-- Helper: block UPDATE/DELETE on immutable history
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION prevent_history_mutation()
+RETURNS TRIGGER AS $$
+BEGIN
+    RAISE EXCEPTION 'asset_history is immutable — append new events only';
+END;
+$$ LANGUAGE plpgsql;
+
+-- =============================================================================
+-- 1) AUTH / APP USERS
+-- =============================================================================
+-- IT admins who log into the system (not the same as employees who hold assets).
+
+CREATE TABLE users (
+    id              SERIAL PRIMARY KEY,
+    email           VARCHAR(255) NOT NULL,
+    full_name       VARCHAR(255) NOT NULL,
+    hashed_password VARCHAR(255) NOT NULL,
+    role            VARCHAR(50)  NOT NULL DEFAULT 'Admin',
+    is_active       BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_users_email UNIQUE (email),
+    CONSTRAINT ck_users_role CHECK (role IN ('Admin')),
+    CONSTRAINT ck_users_email_format CHECK (position('@' IN email) > 1)
+);
+
+CREATE INDEX ix_users_is_active ON users (is_active);
+
+CREATE TRIGGER trg_users_updated_at
+BEFORE UPDATE ON users
+FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
+
+COMMENT ON TABLE users IS 'Application login accounts (IT Admin). Separate from employees.';
+
+-- =============================================================================
+-- 2) EMPLOYEES
+-- =============================================================================
+-- People who can be assigned assets.
+
+CREATE TABLE employees (
+    id             SERIAL PRIMARY KEY,
+    employee_code  VARCHAR(50)  NOT NULL,
+    name           VARCHAR(255) NOT NULL,
+    email          VARCHAR(255) NOT NULL,
+    department     VARCHAR(100) NOT NULL,
+    designation    VARCHAR(100) NOT NULL,
+    location       VARCHAR(100) NOT NULL,
+    joining_date   DATE         NULL,
+    status         VARCHAR(50)  NOT NULL DEFAULT 'Active',
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_employees_code UNIQUE (employee_code),
+    CONSTRAINT uq_employees_email UNIQUE (email),
+    CONSTRAINT ck_employees_status CHECK (status IN ('Active', 'Inactive')),
+    CONSTRAINT ck_employees_email_format CHECK (position('@' IN email) > 1)
+);
+
+CREATE INDEX ix_employees_name ON employees (name);
+CREATE INDEX ix_employees_department ON employees (department);
+CREATE INDEX ix_employees_location ON employees (location);
+CREATE INDEX ix_employees_status ON employees (status);
+
+CREATE TRIGGER trg_employees_updated_at
+BEFORE UPDATE ON employees
+FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
+
+COMMENT ON TABLE employees IS 'Staff who can hold company assets.';
+COMMENT ON COLUMN employees.status IS 'Active employees can receive new assignments.';
+
+-- =============================================================================
+-- 3) VENDORS
+-- =============================================================================
+-- Where assets were purchased / repaired from.
+
+CREATE TABLE vendors (
+    id             SERIAL PRIMARY KEY,
+    vendor_code    VARCHAR(50)  NOT NULL,
+    name           VARCHAR(255) NOT NULL,
+    contact_person VARCHAR(255) NULL,
+    email          VARCHAR(255) NULL,
+    phone          VARCHAR(50)  NULL,
+    address        TEXT         NULL,
+    gst_number     VARCHAR(50)  NULL,
+    status         VARCHAR(50)  NOT NULL DEFAULT 'Active',
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_vendors_code UNIQUE (vendor_code),
+    CONSTRAINT ck_vendors_status CHECK (status IN ('Active', 'Inactive'))
+);
+
+CREATE INDEX ix_vendors_name ON vendors (name);
+CREATE INDEX ix_vendors_status ON vendors (status);
+
+CREATE TRIGGER trg_vendors_updated_at
+BEFORE UPDATE ON vendors
+FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
+
+COMMENT ON TABLE vendors IS 'Suppliers for purchase and optionally repair work.';
+
+-- =============================================================================
+-- 4) ASSET TYPES (lookup)
+-- =============================================================================
+
+CREATE TABLE asset_types (
+    id         SERIAL PRIMARY KEY,
+    code       VARCHAR(20)  NOT NULL,
+    name       VARCHAR(100) NOT NULL,
+    is_active  BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_asset_types_code UNIQUE (code),
+    CONSTRAINT uq_asset_types_name UNIQUE (name),
+    CONSTRAINT ck_asset_types_code CHECK (code ~ '^[A-Z0-9]{2,10}$')
+);
+
+COMMENT ON TABLE asset_types IS 'Lookup: LAP, MON, KEY, MOU, SSD, CBL, OTH.';
+COMMENT ON COLUMN asset_types.code IS 'Used in asset codes, e.g. AST-LAP-00001.';
+
+-- Unique asset types only (source-list duplicates removed)
+INSERT INTO asset_types (code, name) VALUES
+    ('HDD', 'HARD DISK'),
+    ('PWRCABLE', 'POWER CABLE'),
+    ('HDMITV', 'HDMI CABLE TV'),
+    ('R45', 'R45 CABLE'),
+    ('TEL', 'TELEPHONE'),
+    ('DLINKCAT', 'D LINK CABLE CAT'),
+    ('NETCABLE', 'NET CABLE'),
+    ('RAM', 'RAM'),
+    ('CHARGE', 'CHARGE'),
+    ('MONITOR', 'monitor'),
+    ('KEYBD', 'KEYBOARD'),
+    ('DOORLOCK', 'MAIN DOOR LOCK'),
+    ('ADAC5V', 'adapter AC 5V'),
+    ('ADAC12', 'adapter AC 12'),
+    ('TVFITBOX', 'TV FITING BOX'),
+    ('PS2PIN', 'POWER SUPPLY 2 PIN'),
+    ('PS3PIN', 'POWER SUPPLY 3 PIN'),
+    ('VGA', 'VGA CABLE'),
+    ('SSD', 'SSD'),
+    ('JIOBOX', 'JIO SET BOX'),
+    ('ROUTER', 'ROUTER'),
+    ('PSUGEN', 'POWER SUPPLY ()'),
+    ('MOUSE', 'mouse'),
+    ('SPKTV', 'speaker (tv)'),
+    ('POPESW', 'pope switch'),
+    ('MSOFFPP', 'Mircosoft office pp'),
+    ('LAPBATT', 'laptop battery'),
+    ('PSU', 'power supply'),
+    ('MOUSEWL', 'mouse wirless'),
+    ('CPUFAN', 'cpu fan'),
+    ('LENVCHG', 'lenvo charger'),
+    ('TPLINKADP', 'TP LINK NETWORK ADAPTER'),
+    ('DVDWR', 'DVD WRITER'),
+    ('WIFIUSB', 'WIFI ADAPTER USB'),
+    ('WIN10PRO', 'windows 10 pro'),
+    ('DLINKPP', 'D LINK 24 PORT PATCH PANEL'),
+    ('BLUESPK', 'blue speaker'),
+    ('CART2PK', 'cartridges 2 pack'),
+    ('CPU', 'CPU'),
+    ('OTHER', 'Other')
+ON CONFLICT (code) DO NOTHING;
+
+-- =============================================================================
+-- 5) ASSETS (core inventory record)
+-- =============================================================================
+-- One row = one physical asset. Never DELETE rows; use status = DUMPED.
+
+CREATE TABLE assets (
+    id              SERIAL PRIMARY KEY,
+    asset_code      VARCHAR(50)    NOT NULL,
+    asset_type_id   INTEGER        NOT NULL,
+    vendor_id       INTEGER        NULL,
+    brand           VARCHAR(100)   NOT NULL,
+    model           VARCHAR(100)   NOT NULL,
+    serial_number   VARCHAR(100)   NOT NULL,
+    purchase_date   DATE           NULL,
+    purchase_cost   NUMERIC(12, 2) NULL,
+    received_date   DATE           NULL,
+    location        VARCHAR(100)   NULL,
+    status          VARCHAR(50)    NOT NULL DEFAULT 'AVAILABLE',
+    condition       VARCHAR(50)    NOT NULL DEFAULT 'Good',
+    notes           TEXT           NULL,
+    dumped_at       DATE           NULL,
+    dump_reason     TEXT           NULL,
+    created_at      TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_assets_code UNIQUE (asset_code),
+    CONSTRAINT uq_assets_serial UNIQUE (serial_number),
+    CONSTRAINT fk_assets_type
+        FOREIGN KEY (asset_type_id) REFERENCES asset_types (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_assets_vendor
+        FOREIGN KEY (vendor_id) REFERENCES vendors (id) ON DELETE SET NULL,
+    CONSTRAINT ck_assets_status CHECK (
+        status IN ('AVAILABLE', 'ASSIGNED', 'UNDER_REPAIR', 'DUMPED', 'LOST')
+    ),
+    CONSTRAINT ck_assets_condition CHECK (
+        condition IN ('New', 'Good', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete')
+    ),
+    CONSTRAINT ck_assets_purchase_cost CHECK (
+        purchase_cost IS NULL OR purchase_cost >= 0
+    ),
+    CONSTRAINT ck_assets_received_after_purchase CHECK (
+        purchase_date IS NULL
+        OR received_date IS NULL
+        OR received_date >= purchase_date
+    ),
+    CONSTRAINT ck_assets_dump_fields CHECK (
+        (status = 'DUMPED' AND dumped_at IS NOT NULL AND dump_reason IS NOT NULL)
+        OR (status <> 'DUMPED' AND dumped_at IS NULL)
+    )
+);
+
+CREATE INDEX ix_assets_type ON assets (asset_type_id);
+CREATE INDEX ix_assets_vendor ON assets (vendor_id);
+CREATE INDEX ix_assets_status ON assets (status);
+CREATE INDEX ix_assets_brand ON assets (brand);
+CREATE INDEX ix_assets_model ON assets (model);
+CREATE INDEX ix_assets_location ON assets (location);
+CREATE INDEX ix_assets_purchase_date ON assets (purchase_date);
+
+CREATE TRIGGER trg_assets_updated_at
+BEFORE UPDATE ON assets
+FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
+
+COMMENT ON TABLE assets IS 'Physical assets. Never hard-delete; dump with status=DUMPED.';
+COMMENT ON COLUMN assets.status IS 'Current state only. Lifecycle detail is in asset_history.';
+COMMENT ON COLUMN assets.dumped_at IS 'Set when status becomes DUMPED; retained forever.';
+COMMENT ON COLUMN assets.dump_reason IS 'Why the asset was disposed.';
+
+-- =============================================================================
+-- 6) ASSET SPECIFICATIONS (1:1, type-dependent fields)
+-- =============================================================================
+-- Common typed columns for filters/reports + JSONB for rare extras.
+-- Only fill columns relevant to the asset type (others stay NULL).
+
+CREATE TABLE asset_specifications (
+    id                SERIAL PRIMARY KEY,
+    asset_id          INTEGER NOT NULL,
+    -- Laptop / desktop
+    processor         VARCHAR(100) NULL,
+    generation        VARCHAR(50)  NULL,
+    ram               VARCHAR(50)  NULL,
+    ram_type          VARCHAR(50)  NULL,
+    storage           VARCHAR(50)  NULL,
+    storage_type      VARCHAR(50)  NULL,
+    gpu               VARCHAR(100) NULL,
+    gpu_memory        VARCHAR(50)  NULL,
+    operating_system  VARCHAR(100) NULL,
+    -- Monitor / laptop display
+    screen_size       VARCHAR(50)  NULL,
+    resolution        VARCHAR(50)  NULL,
+    panel_type        VARCHAR(50)  NULL,
+    ports             VARCHAR(255) NULL,
+    -- Keyboard / mouse
+    connection_type   VARCHAR(50)  NULL,
+    -- Storage device
+    storage_capacity  VARCHAR(50)  NULL,
+    interface         VARCHAR(50)  NULL,
+    -- Cable
+    cable_type        VARCHAR(50)  NULL,
+    length            VARCHAR(50)  NULL,
+    connector         VARCHAR(100) NULL,
+    -- Escape hatch for uncommon fields
+    other_details     JSONB        NULL,
+    created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_asset_specifications_asset UNIQUE (asset_id),
+    CONSTRAINT fk_asset_specifications_asset
+        FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE CASCADE
+);
+
+CREATE TRIGGER trg_asset_specifications_updated_at
+BEFORE UPDATE ON asset_specifications
+FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
+
+COMMENT ON TABLE asset_specifications IS 'Type-specific tech specs; 1:1 with assets.';
+
+-- =============================================================================
+-- 7) ASSET ASSIGNMENTS
+-- =============================================================================
+-- Full custody history. Current holder = row where returned_date IS NULL.
+
+CREATE TABLE asset_assignments (
+    id              SERIAL PRIMARY KEY,
+    assignment_code VARCHAR(50)  NOT NULL,
+    asset_id        INTEGER      NOT NULL,
+    employee_id     INTEGER      NOT NULL,
+    assigned_date   DATE         NOT NULL,
+    returned_date   DATE         NULL,
+    assigned_by     VARCHAR(255) NULL,
+    condition       VARCHAR(50)  NULL,
+    remarks         TEXT         NULL,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_asset_assignments_code UNIQUE (assignment_code),
+    CONSTRAINT fk_asset_assignments_asset
+        FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_asset_assignments_employee
+        FOREIGN KEY (employee_id) REFERENCES employees (id) ON DELETE RESTRICT,
+    CONSTRAINT ck_asset_assignments_dates CHECK (
+        returned_date IS NULL OR returned_date >= assigned_date
+    ),
+    CONSTRAINT ck_asset_assignments_condition CHECK (
+        condition IS NULL OR condition IN ('New', 'Good', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete')
+    )
+);
+
+-- Only one open assignment per asset at a time
+CREATE UNIQUE INDEX uq_asset_assignments_one_active
+    ON asset_assignments (asset_id)
+    WHERE returned_date IS NULL;
+
+CREATE INDEX ix_asset_assignments_asset ON asset_assignments (asset_id);
+CREATE INDEX ix_asset_assignments_employee ON asset_assignments (employee_id);
+CREATE INDEX ix_asset_assignments_assigned_date ON asset_assignments (assigned_date);
+
+COMMENT ON TABLE asset_assignments IS 'Custody periods. returned_date NULL = currently assigned.';
+
+-- =============================================================================
+-- 8) ASSET RETURNS
+-- =============================================================================
+-- Explicit return records (accessories checklist, condition at return).
+
+CREATE TABLE asset_returns (
+    id            SERIAL PRIMARY KEY,
+    asset_id      INTEGER     NOT NULL,
+    employee_id   INTEGER     NOT NULL,
+    assignment_id INTEGER     NULL,
+    return_date   DATE        NOT NULL,
+    condition     VARCHAR(50) NULL,
+    accessories   JSONB       NULL,
+    remarks       TEXT        NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT fk_asset_returns_asset
+        FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_asset_returns_employee
+        FOREIGN KEY (employee_id) REFERENCES employees (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_asset_returns_assignment
+        FOREIGN KEY (assignment_id) REFERENCES asset_assignments (id) ON DELETE SET NULL,
+    CONSTRAINT ck_asset_returns_condition CHECK (
+        condition IS NULL OR condition IN ('New', 'Good', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete')
+    )
+);
+
+CREATE INDEX ix_asset_returns_asset ON asset_returns (asset_id);
+CREATE INDEX ix_asset_returns_employee ON asset_returns (employee_id);
+CREATE INDEX ix_asset_returns_date ON asset_returns (return_date);
+
+COMMENT ON TABLE asset_returns IS 'Return events with condition and accessories checklist.';
+COMMENT ON COLUMN asset_returns.accessories IS 'JSON e.g. {"charger": true, "bag": false, "mouse": true}';
+
+-- =============================================================================
+-- 9) ASSET REPAIRS
+-- =============================================================================
+
+CREATE TABLE asset_repairs (
+    id               SERIAL PRIMARY KEY,
+    asset_id         INTEGER        NOT NULL,
+    repair_date      DATE           NOT NULL,
+    problem          TEXT           NOT NULL,
+    repair_vendor    VARCHAR(255)   NULL,
+    repair_cost      NUMERIC(12, 2) NULL,
+    returned_date    DATE           NULL,
+    status           VARCHAR(50)    NOT NULL DEFAULT 'In Progress',
+    previous_status  VARCHAR(50)    NULL,
+    remarks          TEXT           NULL,
+    created_at       TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT fk_asset_repairs_asset
+        FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE RESTRICT,
+    CONSTRAINT ck_asset_repairs_status CHECK (
+        status IN ('In Progress', 'Completed', 'Cancelled')
+    ),
+    CONSTRAINT ck_asset_repairs_cost CHECK (
+        repair_cost IS NULL OR repair_cost >= 0
+    ),
+    CONSTRAINT ck_asset_repairs_dates CHECK (
+        returned_date IS NULL OR returned_date >= repair_date
+    ),
+    CONSTRAINT ck_asset_repairs_previous_status CHECK (
+        previous_status IS NULL
+        OR previous_status IN ('AVAILABLE', 'ASSIGNED', 'UNDER_REPAIR', 'DUMPED', 'LOST')
+    )
+);
+
+CREATE INDEX ix_asset_repairs_asset ON asset_repairs (asset_id);
+CREATE INDEX ix_asset_repairs_status ON asset_repairs (status);
+CREATE INDEX ix_asset_repairs_date ON asset_repairs (repair_date);
+
+CREATE TRIGGER trg_asset_repairs_updated_at
+BEFORE UPDATE ON asset_repairs
+FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
+
+COMMENT ON TABLE asset_repairs IS 'Repair tickets. previous_status used when repair completes.';
+
+-- =============================================================================
+-- 10) ASSET HISTORY (immutable timeline)
+-- =============================================================================
+-- Append-only. Answers: who had it, when repaired, when dumped, etc.
+
+CREATE TABLE asset_history (
+    id                SERIAL PRIMARY KEY,
+    asset_id          INTEGER      NOT NULL,
+    action            VARCHAR(50)  NOT NULL,
+    from_employee_id  INTEGER      NULL,
+    to_employee_id    INTEGER      NULL,
+    description       TEXT         NOT NULL,
+    performed_by      VARCHAR(255) NULL,
+    event_date        DATE         NULL,
+    metadata          JSONB        NULL,
+    created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT fk_asset_history_asset
+        FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_asset_history_from_employee
+        FOREIGN KEY (from_employee_id) REFERENCES employees (id) ON DELETE SET NULL,
+    CONSTRAINT fk_asset_history_to_employee
+        FOREIGN KEY (to_employee_id) REFERENCES employees (id) ON DELETE SET NULL,
+    CONSTRAINT ck_asset_history_action CHECK (
+        action IN (
+            'PURCHASED',
+            'RECEIVED',
+            'ADDED_TO_INVENTORY',
+            'ASSIGNED',
+            'RETURNED',
+            'REASSIGNED',
+            'SENT_FOR_REPAIR',
+            'RECEIVED_FROM_REPAIR',
+            'DUMPED',
+            'LOST',
+            'UPDATED'
+        )
+    )
+);
+
+CREATE INDEX ix_asset_history_asset ON asset_history (asset_id);
+CREATE INDEX ix_asset_history_action ON asset_history (action);
+CREATE INDEX ix_asset_history_created_at ON asset_history (created_at);
+CREATE INDEX ix_asset_history_asset_created ON asset_history (asset_id, created_at);
+
+CREATE TRIGGER trg_asset_history_no_update
+BEFORE UPDATE ON asset_history
+FOR EACH ROW EXECUTE PROCEDURE prevent_history_mutation();
+
+CREATE TRIGGER trg_asset_history_no_delete
+BEFORE DELETE ON asset_history
+FOR EACH ROW EXECUTE PROCEDURE prevent_history_mutation();
+
+COMMENT ON TABLE asset_history IS 'Immutable lifecycle timeline. INSERT only.';
+COMMENT ON COLUMN asset_history.action IS 'Event type; not the same as assets.status.';
+COMMENT ON COLUMN asset_history.metadata IS 'Optional structured extras for the event.';
+
+-- =============================================================================
+-- Helpful views (optional reporting)
+-- =============================================================================
+
+CREATE OR REPLACE VIEW v_current_assignments AS
+SELECT
+    a.id              AS asset_id,
+    a.asset_code,
+    a.brand,
+    a.model,
+    a.status,
+    asn.id            AS assignment_id,
+    asn.assignment_code,
+    asn.assigned_date,
+    e.id              AS employee_id,
+    e.employee_code,
+    e.name            AS employee_name,
+    e.department
+FROM assets a
+JOIN asset_assignments asn
+  ON asn.asset_id = a.id
+ AND asn.returned_date IS NULL
+JOIN employees e
+  ON e.id = asn.employee_id;
+
+COMMENT ON VIEW v_current_assignments IS 'Assets currently assigned to employees.';
+
+CREATE OR REPLACE VIEW v_asset_summary AS
+SELECT
+    a.id,
+    a.asset_code,
+    t.code            AS type_code,
+    t.name            AS type_name,
+    a.brand,
+    a.model,
+    a.serial_number,
+    v.name            AS vendor_name,
+    a.purchase_date,
+    a.purchase_cost,
+    a.location,
+    a.status,
+    a.condition,
+    e.employee_code   AS current_employee_code,
+    e.name            AS current_employee_name,
+    a.dumped_at,
+    a.dump_reason
+FROM assets a
+JOIN asset_types t ON t.id = a.asset_type_id
+LEFT JOIN vendors v ON v.id = a.vendor_id
+LEFT JOIN asset_assignments asn
+  ON asn.asset_id = a.id
+ AND asn.returned_date IS NULL
+LEFT JOIN employees e ON e.id = asn.employee_id;
+
+COMMENT ON VIEW v_asset_summary IS 'Flat asset list for search/reports.';
+
+COMMIT;

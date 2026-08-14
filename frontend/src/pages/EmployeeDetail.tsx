@@ -1,0 +1,89 @@
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { api } from '../api/client';
+import PageHeader from '../components/PageHeader';
+import StatusBadge from '../components/StatusBadge';
+import type { EmployeeDetail as EmployeeDetailType } from '../types';
+
+export default function EmployeeDetail() {
+  const { id } = useParams();
+  const [emp, setEmp] = useState<EmployeeDetailType | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api<EmployeeDetailType>(`/api/employees/${id}`)
+      .then(setEmp)
+      .catch((e) => setError(e.message));
+  }, [id]);
+
+  if (error) return <div className="alert error">{error}</div>;
+  if (!emp) return <p className="muted">Loading…</p>;
+
+  return (
+    <div>
+      <PageHeader
+        title={emp.name}
+        subtitle={`${emp.employee_code} · ${emp.department} · ${emp.designation}`}
+        actions={
+          <Link className="btn" to="/employees">
+            Back
+          </Link>
+        }
+      />
+      <div className="two-col">
+        <section className="panel">
+          <h2>Profile</h2>
+          <dl className="detail-list">
+            <div>
+              <dt>Email</dt>
+              <dd>{emp.email}</dd>
+            </div>
+            <div>
+              <dt>Location</dt>
+              <dd>{emp.location}</dd>
+            </div>
+            <div>
+              <dt>Joining date</dt>
+              <dd>{emp.joining_date || '—'}</dd>
+            </div>
+            <div>
+              <dt>Status</dt>
+              <dd>
+                <StatusBadge status={emp.status} />
+              </dd>
+            </div>
+          </dl>
+        </section>
+        <section className="panel">
+          <h2>Assigned assets</h2>
+          {emp.assigned_assets.length === 0 ? (
+            <p className="muted">No assets currently assigned.</p>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Asset</th>
+                  <th>Model</th>
+                  <th>Assigned</th>
+                </tr>
+              </thead>
+              <tbody>
+                {emp.assigned_assets.map((a) => (
+                  <tr key={a.asset_id}>
+                    <td>
+                      <Link to={`/assets/${a.asset_id}`}>{a.asset_code}</Link>
+                    </td>
+                    <td>
+                      {a.brand} {a.model}
+                    </td>
+                    <td>{a.assigned_date}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

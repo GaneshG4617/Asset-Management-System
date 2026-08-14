@@ -1,0 +1,10 @@
+{
+  "name": "asset-management-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Asset Tracking & Lifecycle Management — V1",
+  "scripts": {
+    "start": "node start.js",
+    "dev": "node start.js"
+  }
+}

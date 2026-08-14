@@ -1,0 +1,333 @@
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func
+from sqlalchemy.orm import Session, joinedload
+
+from app.core.database import get_db
+from app.core.deps import get_current_user
+from app.models.asset import Asset, AssetAssignment, AssetSpecification, AssetType
+from app.models.employee import Employee
+from app.models.user import User
+from app.models.vendor import Vendor
+from app.schemas.asset import (
+    AssetCreate,
+    AssetDetail,
+    AssetListItem,
+    AssetSpecOut,
+    AssetTypeOut,
+    AssetUpdate,
+    CurrentAssignmentOut,
+    HistoryOut,
+)
+from app.services.codes import next_asset_code, resolve_or_create_asset_type
+from app.services.history import append_history
+
+router = APIRouter(prefix="/api/assets", tags=["assets"])
+
+
+def _serialize_list_item(db: Session, asset: Asset) -> AssetListItem:
+    asn = (
+        db.query(AssetAssignment)
+        .options(joinedload(AssetAssignment.employee))
+        .filter(AssetAssignment.asset_id == asset.id, AssetAssignment.returned_date.is_(None))
+        .first()
+    )
+    return AssetListItem(
+        id=asset.id,
+        asset_code=asset.asset_code,
+        asset_type_code=asset.asset_type.code,
+        asset_type_name=asset.asset_type.name,
+        brand=asset.brand,
+        model=asset.model,
+        serial_number=asset.serial_number,
+        vendor_name=asset.vendor.name if asset.vendor else None,
+        status=asset.status,
+        condition=asset.condition,
+        location=asset.location,
+        purchase_date=asset.purchase_date,
+        current_employee_name=asn.employee.name if asn else None,
+        current_employee_code=asn.employee.employee_code if asn else None,
+    )
+
+
+@router.get("/types", response_model=list[AssetTypeOut])
+def list_asset_types(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    types = (
+        db.query(AssetType)
+        .filter(AssetType.is_active.is_(True))
+        .order_by(func.lower(AssetType.name))
+        .all()
+    )
+    # Always keep Other at the very end of the list
+    normal = [t for t in types if (t.code or "").upper() != "OTHER" and (t.name or "").strip().lower() != "other"]
+    other = [t for t in types if (t.code or "").upper() == "OTHER" or (t.name or "").strip().lower() == "other"]
+    return normal + other
+
+
+@router.get("", response_model=list[AssetListItem])
+def list_assets(
+    q: str | None = Query(None),
+    status: str | None = None,
+    asset_type_id: int | None = None,
+    vendor_id: int | None = None,
+    employee_id: int | None = None,
+    department: str | None = None,
+    location: str | None = None,
+    brand: str | None = None,
+    purchase_date_from: str | None = None,
+    purchase_date_to: str | None = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    query = db.query(Asset).options(
+        joinedload(Asset.asset_type),
+        joinedload(Asset.vendor),
+    )
+    if q:
+        like = f"%{q}%"
+        emp_ids = [
+            e.id
+            for e in db.query(Employee)
+            .filter((Employee.name.ilike(like)) | (Employee.employee_code.ilike(like)))
+            .all()
+        ]
+        asset_ids_from_emp = []
+        if emp_ids:
+            asset_ids_from_emp = [
+                a.asset_id
+                for a in db.query(AssetAssignment)
+                .filter(
+                    AssetAssignment.employee_id.in_(emp_ids),
+                    AssetAssignment.returned_date.is_(None),
+                )
+                .all()
+            ]
+        vendor_ids = [v.id for v in db.query(Vendor).filter(Vendor.name.ilike(like)).all()]
+        filters = [
+            Asset.asset_code.ilike(like),
+            Asset.serial_number.ilike(like),
+            Asset.brand.ilike(like),
+            Asset.model.ilike(like),
+        ]
+        if vendor_ids:
+            filters.append(Asset.vendor_id.in_(vendor_ids))
+        if asset_ids_from_emp:
+            filters.append(Asset.id.in_(asset_ids_from_emp))
+        from sqlalchemy import or_
+
+        query = query.filter(or_(*filters))
+    if status:
+        query = query.filter(Asset.status == status)
+    if asset_type_id:
+        query = query.filter(Asset.asset_type_id == asset_type_id)
+    if vendor_id:
+        query = query.filter(Asset.vendor_id == vendor_id)
+    if location:
+        query = query.filter(Asset.location.ilike(f"%{location}%"))
+    if brand:
+        query = query.filter(Asset.brand.ilike(f"%{brand}%"))
+    if purchase_date_from:
+        query = query.filter(Asset.purchase_date >= purchase_date_from)
+    if purchase_date_to:
+        query = query.filter(Asset.purchase_date <= purchase_date_to)
+    if employee_id or department:
+        asn_q = db.query(AssetAssignment.asset_id).filter(AssetAssignment.returned_date.is_(None))
+        if employee_id:
+            asn_q = asn_q.filter(AssetAssignment.employee_id == employee_id)
+        if department:
+            asn_q = asn_q.join(Employee).filter(Employee.department == department)
+        query = query.filter(Asset.id.in_(asn_q))
+
+    assets = query.order_by(Asset.asset_code).all()
+    return [_serialize_list_item(db, a) for a in assets]
+
+
+@router.post("", response_model=AssetDetail, status_code=201)
+def create_asset(
+    body: AssetCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    asset_type = db.query(AssetType).filter(AssetType.id == body.asset_type_id).first()
+    if not asset_type:
+        raise HTTPException(status_code=400, detail="Invalid asset type")
+
+    if asset_type.code == "OTHER":
+        if not body.custom_asset_type_name or not body.custom_asset_type_name.strip():
+            raise HTTPException(status_code=400, detail="Please enter the asset type name")
+        try:
+            asset_type = resolve_or_create_asset_type(db, body.custom_asset_type_name)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if db.query(Asset).filter(Asset.serial_number == body.serial_number).first():
+        raise HTTPException(status_code=400, detail="Serial number already exists")
+    if body.vendor_id and not db.query(Vendor).filter(Vendor.id == body.vendor_id).first():
+        raise HTTPException(status_code=400, detail="Invalid vendor")
+
+    code = next_asset_code(db, asset_type)
+    asset = Asset(
+        asset_code=code,
+        asset_type_id=asset_type.id,
+        vendor_id=body.vendor_id,
+        brand=body.brand,
+        model=body.model,
+        serial_number=body.serial_number,
+        purchase_date=body.purchase_date,
+        purchase_cost=body.purchase_cost,
+        received_date=body.received_date,
+        location=body.location,
+        status="AVAILABLE",
+        condition=body.condition,
+    )
+    db.add(asset)
+    db.flush()
+
+    if body.specifications:
+        spec = AssetSpecification(asset_id=asset.id, **body.specifications.model_dump())
+        db.add(spec)
+
+    vendor_name = ""
+    if body.vendor_id:
+        v = db.query(Vendor).filter(Vendor.id == body.vendor_id).first()
+        vendor_name = v.name if v else ""
+
+    performed_by = current_user.full_name
+    append_history(
+        db,
+        asset_id=asset.id,
+        action="PURCHASED",
+        description=f"Purchased from {vendor_name or 'vendor'}"
+        + (f" on {body.purchase_date}" if body.purchase_date else ""),
+        performed_by=performed_by,
+    )
+    append_history(
+        db,
+        asset_id=asset.id,
+        action="RECEIVED",
+        description=f"Received into inventory"
+        + (f" on {body.received_date}" if body.received_date else ""),
+        performed_by=performed_by,
+    )
+    append_history(
+        db,
+        asset_id=asset.id,
+        action="ADDED_TO_INVENTORY",
+        description="Added to available inventory",
+        performed_by=performed_by,
+    )
+    db.commit()
+    return get_asset(asset.id, db, current_user)
+
+
+@router.get("/{asset_id}", response_model=AssetDetail)
+def get_asset(
+    asset_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    from app.models.asset import AssetHistory
+
+    asset = (
+        db.query(Asset)
+        .options(
+            joinedload(Asset.asset_type),
+            joinedload(Asset.vendor),
+            joinedload(Asset.specification),
+            joinedload(Asset.history).joinedload(AssetHistory.from_employee),
+            joinedload(Asset.history).joinedload(AssetHistory.to_employee),
+        )
+        .filter(Asset.id == asset_id)
+        .first()
+    )
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset not found")
+
+    asn = (
+        db.query(AssetAssignment)
+        .options(joinedload(AssetAssignment.employee))
+        .filter(AssetAssignment.asset_id == asset.id, AssetAssignment.returned_date.is_(None))
+        .first()
+    )
+    current = None
+    if asn:
+        current = CurrentAssignmentOut(
+            id=asn.id,
+            assignment_code=asn.assignment_code,
+            employee_id=asn.employee_id,
+            employee_code=asn.employee.employee_code,
+            employee_name=asn.employee.name,
+            assigned_date=asn.assigned_date,
+            condition=asn.condition,
+            remarks=asn.remarks,
+        )
+
+    history = []
+    for h in sorted(asset.history, key=lambda x: x.created_at or x.id):
+        history.append(
+            HistoryOut(
+                id=h.id,
+                action=h.action,
+                description=h.description,
+                performed_by=h.performed_by,
+                timestamp=h.created_at,
+                from_employee_name=h.from_employee.name if h.from_employee else None,
+                to_employee_name=h.to_employee.name if h.to_employee else None,
+            )
+        )
+
+    return AssetDetail(
+        id=asset.id,
+        asset_code=asset.asset_code,
+        asset_type=AssetTypeOut.model_validate(asset.asset_type),
+        vendor_id=asset.vendor_id,
+        vendor_name=asset.vendor.name if asset.vendor else None,
+        brand=asset.brand,
+        model=asset.model,
+        serial_number=asset.serial_number,
+        purchase_date=asset.purchase_date,
+        purchase_cost=asset.purchase_cost,
+        received_date=asset.received_date,
+        location=asset.location,
+        status=asset.status,
+        condition=asset.condition,
+        specifications=AssetSpecOut.model_validate(asset.specification) if asset.specification else None,
+        current_assignment=current,
+        history=history,
+    )
+
+
+@router.put("/{asset_id}", response_model=AssetDetail)
+def update_asset(
+    asset_id: int,
+    body: AssetUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    if asset.status == "DUMPED":
+        raise HTTPException(status_code=400, detail="Cannot edit a dumped asset")
+
+    data = body.model_dump(exclude_unset=True)
+    specs = data.pop("specifications", None)
+    if "serial_number" in data:
+        exists = (
+            db.query(Asset)
+            .filter(Asset.serial_number == data["serial_number"], Asset.id != asset_id)
+            .first()
+        )
+        if exists:
+            raise HTTPException(status_code=400, detail="Serial number already exists")
+    for key, value in data.items():
+        setattr(asset, key, value)
+
+    if specs is not None:
+        if asset.specification:
+            for key, value in specs.items():
+                setattr(asset.specification, key, value)
+        else:
+            db.add(AssetSpecification(asset_id=asset.id, **specs))
+
+    db.commit()
+    return get_asset(asset_id, db, current_user)

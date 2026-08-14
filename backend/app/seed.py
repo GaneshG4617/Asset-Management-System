@@ -1,0 +1,249 @@
+from datetime import date, timedelta
+from decimal import Decimal
+
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.security import hash_password
+from app.models.asset import Asset, AssetAssignment, AssetSpecification, AssetType
+from app.models.employee import Employee
+from app.models.user import User
+from app.models.vendor import Vendor
+from app.services.history import append_history
+
+# Unique asset types (duplicates from source list removed)
+ASSET_TYPES = [
+    ("HDD", "HARD DISK"),
+    ("PWRCABLE", "POWER CABLE"),
+    ("HDMITV", "HDMI CABLE TV"),
+    ("R45", "R45 CABLE"),
+    ("TEL", "TELEPHONE"),
+    ("DLINKCAT", "D LINK CABLE CAT"),
+    ("NETCABLE", "NET CABLE"),
+    ("RAM", "RAM"),
+    ("CHARGE", "CHARGE"),
+    ("MONITOR", "monitor"),
+    ("KEYBD", "KEYBOARD"),
+    ("DOORLOCK", "MAIN DOOR LOCK"),
+    ("ADAC5V", "adapter AC 5V"),
+    ("ADAC12", "adapter AC 12"),
+    ("TVFITBOX", "TV FITING BOX"),
+    ("PS2PIN", "POWER SUPPLY 2 PIN"),
+    ("PS3PIN", "POWER SUPPLY 3 PIN"),
+    ("VGA", "VGA CABLE"),
+    ("SSD", "SSD"),
+    ("JIOBOX", "JIO SET BOX"),
+    ("ROUTER", "ROUTER"),
+    ("PSUGEN", "POWER SUPPLY ()"),
+    ("MOUSE", "mouse"),
+    ("SPKTV", "speaker (tv)"),
+    ("POPESW", "pope switch"),
+    ("MSOFFPP", "Mircosoft office pp"),
+    ("LAPBATT", "laptop battery"),
+    ("PSU", "power supply"),
+    ("MOUSEWL", "mouse wirless"),
+    ("CPUFAN", "cpu fan"),
+    ("LENVCHG", "lenvo charger"),
+    ("TPLINKADP", "TP LINK NETWORK ADAPTER"),
+    ("DVDWR", "DVD WRITER"),
+    ("WIFIUSB", "WIFI ADAPTER USB"),
+    ("WIN10PRO", "windows 10 pro"),
+    ("DLINKPP", "D LINK 24 PORT PATCH PANEL"),
+    ("BLUESPK", "blue speaker"),
+    ("CART2PK", "cartridges 2 pack"),
+    ("CPU", "CPU"),
+    ("OTHER", "Other"),
+]
+
+
+def run_seed(db: Session, with_demo: bool | None = None) -> None:
+    settings = get_settings()
+    if with_demo is None:
+        with_demo = settings.seed_demo_data
+
+    if not db.query(User).filter(User.email == settings.admin_email).first():
+        db.add(
+            User(
+                email=settings.admin_email,
+                full_name="IT Admin",
+                hashed_password=hash_password(settings.admin_password),
+                role="Admin",
+                is_active=True,
+            )
+        )
+
+    for code, name in ASSET_TYPES:
+        if not db.query(AssetType).filter(AssetType.code == code).first():
+            db.add(AssetType(code=code, name=name, is_active=True))
+
+    db.commit()
+
+    if with_demo and db.query(Employee).count() == 0:
+        _seed_demo(db)
+
+
+def _seed_demo(db: Session) -> None:
+    today = date.today()
+    employees = [
+        Employee(
+            employee_code="EMP00125",
+            name="Rahul Sharma",
+            email="rahul.sharma@company.com",
+            department="Development",
+            designation="Software Engineer",
+            location="Mumbai",
+            joining_date=today - timedelta(days=400),
+            status="Active",
+        ),
+        Employee(
+            employee_code="EMP00148",
+            name="Priya Shah",
+            email="priya.shah@company.com",
+            department="Development",
+            designation="Senior Engineer",
+            location="Mumbai",
+            joining_date=today - timedelta(days=800),
+            status="Active",
+        ),
+        Employee(
+            employee_code="EMP00201",
+            name="Amit Kumar",
+            email="amit.kumar@company.com",
+            department="IT Support",
+            designation="IT Executive",
+            location="Pune",
+            joining_date=today - timedelta(days=200),
+            status="Active",
+        ),
+    ]
+    db.add_all(employees)
+
+    vendor = Vendor(
+        vendor_code="VEN-001",
+        name="ABC Technologies",
+        contact_person="Rajesh Kumar",
+        email="rajesh@abctech.com",
+        phone="9876543210",
+        address="Mumbai",
+        gst_number="27AAAAA0000A1Z5",
+        status="Active",
+    )
+    db.add(vendor)
+    db.flush()
+
+    types = {t.code: t for t in db.query(AssetType).all()}
+    # Demo uses a few common types if present
+    lap = types.get("LAP") or types.get("CPU") or next(iter(types.values()))
+    mon = types.get("MONITOR") or types.get("MON") or lap
+    mou = types.get("MOUSE") or types.get("MOU") or lap
+    key = types.get("KEYBD") or types.get("KEY") or lap
+
+    demo_assets = [
+        ("AST-LAP-00045", lap, "Dell", "Latitude 5440", "DL123456", Decimal("72000"), "AVAILABLE"),
+        ("AST-MON-00023", mon, "Dell", '24" Monitor', "MN998877", Decimal("15000"), "AVAILABLE"),
+        ("AST-MOU-00125", mou, "Logitech", "M331", "MO445566", Decimal("800"), "AVAILABLE"),
+        ("AST-LAP-00032", lap, "HP", "EliteBook 840", "HP778899", Decimal("85000"), "UNDER_REPAIR"),
+        ("AST-KEY-00010", key, "Logitech", "K380", "KB112233", Decimal("2500"), "AVAILABLE"),
+    ]
+
+    created: list[Asset] = []
+    for code, atype, brand, model, serial, cost, status in demo_assets:
+        asset = Asset(
+            asset_code=code,
+            asset_type_id=atype.id,
+            vendor_id=vendor.id,
+            brand=brand,
+            model=model,
+            serial_number=serial,
+            purchase_date=today - timedelta(days=30),
+            purchase_cost=cost,
+            received_date=today - timedelta(days=25),
+            location="Mumbai Office",
+            status=status,
+            condition="Good",
+        )
+        db.add(asset)
+        db.flush()
+        if atype.code in ("LAP", "CPU"):
+            db.add(
+                AssetSpecification(
+                    asset_id=asset.id,
+                    processor="Intel Core i5-1345U",
+                    generation="13th Gen",
+                    ram="16 GB",
+                    storage="512 GB",
+                    storage_type="NVMe SSD",
+                    gpu="Intel Iris Xe",
+                    operating_system="Windows 11 Pro",
+                )
+            )
+        elif atype.code in ("MONITOR", "MON"):
+            db.add(
+                AssetSpecification(
+                    asset_id=asset.id,
+                    screen_size="24 inch",
+                    resolution="1920x1080",
+                    panel_type="IPS",
+                )
+            )
+        elif atype.code in ("MOUSE", "MOU", "MOUSEWL"):
+            db.add(AssetSpecification(asset_id=asset.id, connection_type="Wireless"))
+        elif atype.code in ("KEYBD", "KEY"):
+            db.add(AssetSpecification(asset_id=asset.id, connection_type="Bluetooth"))
+
+        append_history(
+            db,
+            asset_id=asset.id,
+            action="PURCHASED",
+            description=f"Purchased from {vendor.name}",
+            performed_by="IT Admin",
+        )
+        append_history(
+            db,
+            asset_id=asset.id,
+            action="RECEIVED",
+            description="Received into inventory",
+            performed_by="IT Admin",
+        )
+        append_history(
+            db,
+            asset_id=asset.id,
+            action="ADDED_TO_INVENTORY",
+            description="Added to available inventory",
+            performed_by="IT Admin",
+        )
+        created.append(asset)
+
+    rahul = employees[0]
+    for asset in created[:3]:
+        db.add(
+            AssetAssignment(
+                assignment_code=f"ASN-{asset.id:05d}",
+                asset_id=asset.id,
+                employee_id=rahul.id,
+                assigned_date=today - timedelta(days=5),
+                assigned_by="IT Admin",
+                condition="Good",
+                remarks="Demo assignment",
+            )
+        )
+        asset.status = "ASSIGNED"
+        append_history(
+            db,
+            asset_id=asset.id,
+            action="ASSIGNED",
+            description=f"Assigned to {rahul.name} ({rahul.employee_code})",
+            performed_by="IT Admin",
+            to_employee_id=rahul.id,
+        )
+
+    repair_asset = created[3]
+    append_history(
+        db,
+        asset_id=repair_asset.id,
+        action="SENT_FOR_REPAIR",
+        description="Sent for repair: Laptop not charging",
+        performed_by="IT Admin",
+    )
+
+    db.commit()

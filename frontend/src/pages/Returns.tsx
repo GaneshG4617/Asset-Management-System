@@ -1,0 +1,151 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { api } from '../api/client';
+import PageHeader from '../components/PageHeader';
+import type { AssetListItem, AssetReturn } from '../types';
+
+export default function Returns() {
+  const [items, setItems] = useState<AssetReturn[]>([]);
+  const [assigned, setAssigned] = useState<AssetListItem[]>([]);
+  const [error, setError] = useState('');
+  const [showForm, setShowForm] = useState(false);
+
+  async function load() {
+    const [returns, assets] = await Promise.all([
+      api<AssetReturn[]>('/api/returns'),
+      api<AssetListItem[]>('/api/assets?status=ASSIGNED'),
+    ]);
+    setItems(returns);
+    setAssigned(assets);
+  }
+
+  useEffect(() => {
+    void load().catch((e) => setError(e.message));
+  }, []);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    setError('');
+    try {
+      await api('/api/returns', {
+        method: 'POST',
+        body: JSON.stringify({
+          asset_id: Number(fd.get('asset_id')),
+          return_date: fd.get('return_date'),
+          condition: fd.get('condition'),
+          accessories: {
+            charger: fd.get('charger') === 'on',
+            bag: fd.get('bag') === 'on',
+            mouse: fd.get('mouse') === 'on',
+          },
+          remarks: fd.get('remarks') || null,
+        }),
+      });
+      setShowForm(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed');
+    }
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+
+  return (
+    <div>
+      <PageHeader
+        title="Returns"
+        subtitle="Employees returning assets to inventory"
+        actions={
+          <button type="button" className="btn primary" onClick={() => setShowForm((v) => !v)}>
+            {showForm ? 'Cancel' : 'Return asset'}
+          </button>
+        }
+      />
+      {error ? <div className="alert error">{error}</div> : null}
+
+      {showForm ? (
+        <form className="panel form-grid" onSubmit={onSubmit}>
+          <label>
+            Assigned asset
+            <select name="asset_id" required>
+              <option value="">Select…</option>
+              {assigned.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.asset_code} — {a.current_employee_name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Return date
+            <input name="return_date" type="date" defaultValue={today} required />
+          </label>
+          <label>
+            Condition
+            <select name="condition" defaultValue="Good">
+              <option>Good</option>
+              <option>Fair</option>
+              <option>Damaged</option>
+            </select>
+          </label>
+          <div className="checkbox-row full">
+            <label>
+              <input name="charger" type="checkbox" defaultChecked /> Charger
+            </label>
+            <label>
+              <input name="bag" type="checkbox" /> Bag
+            </label>
+            <label>
+              <input name="mouse" type="checkbox" /> Mouse
+            </label>
+          </div>
+          <label className="full">
+            Remarks
+            <textarea name="remarks" rows={2} />
+          </label>
+          <div className="form-actions full">
+            <button className="btn primary" type="submit">
+              Confirm return
+            </button>
+          </div>
+        </form>
+      ) : null}
+
+      <section className="panel">
+        <table>
+          <thead>
+            <tr>
+              <th>Asset</th>
+              <th>Employee</th>
+              <th>Return date</th>
+              <th>Condition</th>
+              <th>Remarks</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="muted">
+                  No returns yet.
+                </td>
+              </tr>
+            ) : (
+              items.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <Link to={`/assets/${r.asset_id}`}>{r.asset_code}</Link>
+                  </td>
+                  <td>{r.employee_name}</td>
+                  <td>{r.return_date}</td>
+                  <td>{r.condition || '—'}</td>
+                  <td>{r.remarks || '—'}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  );
+}
