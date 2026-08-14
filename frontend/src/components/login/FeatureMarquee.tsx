@@ -6,10 +6,20 @@ const COUNT = LOGIN_FEATURES.length;
 const SLIDES = [...LOGIN_FEATURES, LOGIN_FEATURES[0]];
 const INTERVAL_MS = 4000;
 
-export default function FeatureMarquee() {
+export default function FeatureMarquee({
+  onIndexChange,
+}: {
+  onIndexChange?: (index: number) => void;
+}) {
   const [index, setIndex] = useState(0);
   const [animate, setAnimate] = useState(true);
   const paused = useRef(false);
+
+  const active = index % COUNT;
+
+  useEffect(() => {
+    onIndexChange?.(active);
+  }, [active, onIndexChange]);
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
@@ -34,8 +44,6 @@ export default function FeatureMarquee() {
     setAnimate(true);
     setIndex(next);
   }
-
-  const active = index % COUNT;
 
   return (
     <div

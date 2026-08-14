@@ -1,29 +1,29 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=IBM+Plex+Mono:wght@400;500&display=swap');
 
 :root {
-  --bg: #e8eef5;
-  --bg-deep: #d5e0ec;
+  --bg: #c9e7f2;
+  --bg-deep: #c9e7f2;
   --surface: #ffffff;
-  --surface-soft: #f4f7fb;
-  --ink: #152033;
-  --muted: #5c6b80;
-  --line: #d3dce8;
-  --brand: #0e7c86;
-  --brand-strong: #0a5f67;
-  --brand-soft: #d7f1f3;
-  --brand-glow: rgba(14, 124, 134, 0.18);
-  --sidebar-top: #15233a;
-  --sidebar-bottom: #0d1728;
-  --sidebar-text: #e8eef8;
+  --surface-soft: #c9e7f2;
+  --ink: #1f3f54;
+  --muted: #4a6d82;
+  --line: #b7d3e3;
+  --brand: #7baac9;
+  --brand-strong: #5a8fb0;
+  --brand-soft: #c9e7f2;
+  --brand-glow: rgba(123, 170, 201, 0.28);
+  --sidebar-top: #1f3f54;
+  --sidebar-bottom: #173445;
+  --sidebar-text: #ffffff;
   --amber: #c47b16;
   --amber-soft: #fff1d9;
-  --blue: #2a6fad;
-  --blue-soft: #e2effb;
+  --blue: #5a8fb0;
+  --blue-soft: #c9e7f2;
   --red: #c23b3b;
   --red-soft: #fde8e8;
-  --slate-soft: #e8edf3;
-  --slate: #516074;
-  --shadow: 0 10px 28px rgba(21, 32, 51, 0.08);
+  --slate-soft: #c9e7f2;
+  --slate: #4a6d82;
+  --shadow: 0 10px 28px rgba(31, 63, 84, 0.08);
   --radius: 14px;
   --radius-sm: 10px;
   font-family: 'DM Sans', sans-serif;
@@ -47,12 +47,7 @@ body {
 }
 
 body {
-  background-color: var(--bg);
-  background-image:
-    radial-gradient(ellipse 80% 50% at 0% -10%, rgba(14, 124, 134, 0.16), transparent 55%),
-    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(42, 111, 173, 0.12), transparent 50%),
-    linear-gradient(180deg, #f3f7fb 0%, var(--bg) 42%, var(--bg-deep) 100%);
-  background-attachment: fixed;
+  background: var(--bg);
 }
 
 a {
@@ -89,9 +84,7 @@ textarea {
 }
 
 .sidebar {
-  background:
-    radial-gradient(circle at 20% 0%, rgba(14, 124, 134, 0.28), transparent 42%),
-    linear-gradient(180deg, var(--sidebar-top) 0%, var(--sidebar-bottom) 100%);
+  background: var(--sidebar-top);
   color: var(--sidebar-text);
   padding: 0.9rem 0.75rem 1rem;
   display: flex;
@@ -99,7 +92,7 @@ textarea {
   gap: 0.65rem;
   height: 100%;
   overflow: hidden;
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  border-right: 1px solid rgba(201, 231, 242, 0.12);
   box-sizing: border-box;
 }
 
@@ -117,14 +110,14 @@ textarea {
 }
 
 .brand small {
-  color: rgba(232, 238, 248, 0.65);
+  color: #c9e7f2;
 }
 
 .brand .brand-logo {
   flex-shrink: 0;
   display: block;
   border-radius: 10px;
-  box-shadow: 0 8px 18px rgba(14, 124, 134, 0.35);
+  box-shadow: 0 8px 18px rgba(123, 170, 201, 0.35);
 }
 
 .sidebar nav {
@@ -138,7 +131,7 @@ textarea {
 }
 
 .nav-link {
-  color: rgba(232, 238, 248, 0.78);
+  color: #c9e7f2;
   padding: 0.55rem 0.75rem;
   border-radius: var(--radius-sm);
   text-decoration: none;
@@ -148,13 +141,13 @@ textarea {
 
 .nav-link:hover,
 .nav-link.active {
-  background: rgba(14, 124, 134, 0.28);
+  background: rgba(123, 170, 201, 0.28);
   color: white;
   text-decoration: none;
 }
 
 .nav-link.active {
-  box-shadow: inset 3px 0 0 #3ec4ce;
+  box-shadow: inset 3px 0 0 #7baac9;
 }
 
 .sidebar .logout-btn {
@@ -256,14 +249,15 @@ textarea {
 }
 
 .btn.primary {
-  background: linear-gradient(180deg, #14929d 0%, var(--brand) 100%);
-  border-color: var(--brand);
-  color: white;
+  background: #7baac9;
+  border-color: #7baac9;
+  color: #ffffff;
 }
 
 .btn.primary:hover {
-  background: var(--brand-strong);
-  border-color: var(--brand-strong);
+  background: #7baac9;
+  border-color: #7baac9;
+  opacity: 0.92;
 }
 
 .btn.danger {
@@ -347,10 +341,10 @@ textarea {
 }
 
 .hero-stat {
-  background: linear-gradient(145deg, #14949f, #0e7c86 55%, #0a5f67);
+  background: #7baac9;
   color: white;
   border: none;
-  box-shadow: 0 12px 28px rgba(14, 124, 134, 0.28);
+  box-shadow: none;
 }
 
 .hero-stat span {

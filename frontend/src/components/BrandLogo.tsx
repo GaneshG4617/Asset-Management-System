@@ -1,6 +1,14 @@
 import { useId } from 'react';
 
-export default function BrandLogo({ size = 40 }: { size?: number }) {
+export default function BrandLogo({
+  size = 40,
+  from = '#7BAAC9',
+  to = '#7BAAC9',
+}: {
+  size?: number;
+  from?: string;
+  to?: string;
+}) {
   const id = useId().replace(/:/g, '');
   const gradientId = `ams-mark-${id}`;
 
@@ -16,8 +24,8 @@ export default function BrandLogo({ size = 40 }: { size?: number }) {
     >
       <defs>
         <linearGradient id={gradientId} x1="8" y1="4" x2="34" y2="38" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#2ec4ce" />
-          <stop offset="1" stopColor="#0e7c86" />
+          <stop stopColor={from} />
+          <stop offset="1" stopColor={to} />
         </linearGradient>
       </defs>
       <rect width="40" height="40" rx="11" fill={`url(#${gradientId})`} />

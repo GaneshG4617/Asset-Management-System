@@ -10,7 +10,10 @@ export default function FeatureCard({
   const Icon = feature.icon;
 
   return (
-    <article className={`login-feature-card${active ? ' is-active' : ''}`}>
+    <article
+      className={`login-feature-card${active ? ' is-active' : ''}`}
+      data-tone={feature.tone}
+    >
       <header className="login-feature-head">
         <span className="login-kicker">
           <Icon />

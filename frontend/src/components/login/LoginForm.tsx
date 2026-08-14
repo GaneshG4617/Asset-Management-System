@@ -68,10 +68,9 @@ export default function LoginForm() {
 
   return (
     <div className="login-panel">
-      <span className="login-panel-glow" aria-hidden="true" />
       <header className="login-panel-header">
         <span className="login-logo-mobile">
-          <BrandLogo size={36} />
+          <BrandLogo size={36} from="#7BAAC9" to="#7BAAC9" />
         </span>
         <p className="login-panel-kicker">Asset operations</p>
         <h2>Welcome back</h2>

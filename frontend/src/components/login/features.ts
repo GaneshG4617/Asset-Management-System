@@ -7,6 +7,7 @@ export interface LoginFeature {
   title: string;
   description: string;
   tags: string[];
+  tone: 'inventory' | 'assignment' | 'repairs' | 'audit';
   icon: ComponentType;
 }
 
@@ -18,6 +19,7 @@ export const LOGIN_FEATURES: LoginFeature[] = [
     description:
       'Record laptops, monitors, and peripherals with asset code, serial number, vendor, specifications, and current status.',
     tags: ['Asset codes', 'Serial numbers', 'Vendors', 'Live status'],
+    tone: 'inventory',
     icon: IconInventory,
   },
   {
@@ -27,6 +29,7 @@ export const LOGIN_FEATURES: LoginFeature[] = [
     description:
       'Assign hardware to employees, capture condition on handover, then return or reassign without losing the chain of custody.',
     tags: ['Assign', 'Return', 'Reassign', 'Condition'],
+    tone: 'assignment',
     icon: IconAssign,
   },
   {
@@ -36,6 +39,7 @@ export const LOGIN_FEATURES: LoginFeature[] = [
     description:
       'Log faults, repair vendors, and costs. When an item is beyond use, dump it from the register with a recorded reason.',
     tags: ['Repairs', 'Vendors', 'Costs', 'Disposal'],
+    tone: 'repairs',
     icon: IconRepair,
   },
   {
@@ -45,6 +49,7 @@ export const LOGIN_FEATURES: LoginFeature[] = [
     description:
       'Every assignment, return, repair, and disposal is written to the asset record so operations can see who changed what, and when.',
     tags: ['Timeline', 'Who / when', 'Audit trail'],
+    tone: 'audit',
     icon: IconAudit,
   },
 ];
