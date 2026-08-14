@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ApiError, checkHealth } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import BrandLogo from '../BrandLogo';
 import { IconAlert, IconEye, IconEyeOff, IconLock, IconMail } from './icons';
@@ -15,6 +16,7 @@ export default function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
   const [error, setError] = useState('');
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [resetHint, setResetHint] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -26,9 +28,22 @@ export default function LoginForm() {
     }
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    void checkHealth().then((health) => {
+      if (cancelled || health.ok) return;
+      setError(health.message);
+      setErrorStatus(health.status);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
+    setErrorStatus(null);
     setResetHint(false);
     setSubmitting(true);
     try {
@@ -37,11 +52,19 @@ export default function LoginForm() {
       else localStorage.removeItem(REMEMBER_KEY);
       navigate('/');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid email or password. Please try again.');
+      if (err instanceof ApiError) {
+        setError(err.message);
+        setErrorStatus(err.status);
+      } else {
+        setError(err instanceof Error ? err.message : 'Sign in failed.');
+        setErrorStatus(null);
+      }
     } finally {
       setSubmitting(false);
     }
   }
+
+  const credentialsError = errorStatus === 401;
 
   return (
     <div className="login-panel">
@@ -57,7 +80,7 @@ export default function LoginForm() {
 
       <form className="login-form" onSubmit={onSubmit} noValidate>
         {error ? (
-          <div className="login-alert" role="alert">
+          <div className={`login-alert${credentialsError ? '' : ' is-status'}`} role="alert">
             <IconAlert />
             <span>{error}</span>
           </div>
@@ -65,7 +88,7 @@ export default function LoginForm() {
 
         <label className="login-field">
           Email
-          <span className={`login-control${error ? ' has-error' : ''}`}>
+          <span className={`login-control${credentialsError ? ' has-error' : ''}`}>
             <span className="login-control-icon" aria-hidden="true">
               <IconMail />
             </span>
@@ -83,7 +106,7 @@ export default function LoginForm() {
 
         <label className="login-field">
           Password
-          <span className={`login-control${error ? ' has-error' : ''}`}>
+          <span className={`login-control${credentialsError ? ' has-error' : ''}`}>
             <span className="login-control-icon" aria-hidden="true">
               <IconLock />
             </span>

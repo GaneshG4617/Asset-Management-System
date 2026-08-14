@@ -418,6 +418,12 @@ body:has(.login-page) {
   line-height: 1.4;
 }
 
+.login-alert.is-status {
+  background: rgba(201, 148, 54, 0.16);
+  border-color: rgba(240, 201, 137, 0.32);
+  color: #f0c989;
+}
+
 .login-alert svg {
   width: 18px;
   height: 18px;
