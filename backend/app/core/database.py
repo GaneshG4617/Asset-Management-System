@@ -14,7 +14,11 @@ if database_url.startswith("sqlite"):
         "and DB_PASSWORD in backend/.env for PostgreSQL."
     )
 
-engine = create_engine(database_url, pool_pre_ping=True)
+engine = create_engine(
+    database_url,
+    pool_pre_ping=True,
+    connect_args={"connect_timeout": 5},
+)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 

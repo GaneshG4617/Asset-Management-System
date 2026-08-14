@@ -1,7 +1,27 @@
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 function getToken(): string | null {
   return localStorage.getItem('token');
+}
+
+function readDetail(data: unknown, fallback: string): string {
+  if (!data || typeof data !== 'object') return fallback;
+  const detail = (data as { detail?: unknown }).detail;
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((item: { msg?: string }) => item.msg || JSON.stringify(item)).join(', ');
+  }
+  return fallback;
 }
 
 export async function api<T>(
@@ -19,8 +39,9 @@ export async function api<T>(
   try {
     res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   } catch {
-    throw new Error(
+    throw new ApiError(
       'Cannot reach API. Make sure the backend is running (npm start / node start.js).',
+      0,
     );
   }
   if (res.status === 401) {
@@ -28,20 +49,16 @@ export async function api<T>(
     if (!window.location.pathname.includes('/login')) {
       window.location.href = '/login';
     }
-    throw new Error('Unauthorized');
+    throw new ApiError('Unauthorized', 401);
   }
   if (!res.ok) {
-    let detail = 'Request failed';
+    let detail = `Request failed (${res.status})`;
     try {
-      const data = await res.json();
-      detail = data.detail || detail;
-      if (Array.isArray(detail)) {
-        detail = detail.map((d: { msg?: string }) => d.msg || JSON.stringify(d)).join(', ');
-      }
+      detail = readDetail(await res.json(), detail);
     } catch {
       /* ignore */
     }
-    throw new Error(detail);
+    throw new ApiError(detail, res.status);
   }
   if (res.status === 204) return undefined as T;
   const contentType = res.headers.get('content-type') || '';
@@ -63,16 +80,49 @@ export async function login(email: string, password: string): Promise<string> {
       body,
     });
   } catch {
-    throw new Error(
-      'Cannot reach API. Make sure the backend is running (npm start / node start.js).',
+    throw new ApiError(
+      'Cannot reach API (status 0). Make sure the backend is running (npm start / node start.js).',
+      0,
     );
   }
   if (!res.ok) {
-    throw new Error('Incorrect email or password');
+    let detail = '';
+    try {
+      detail = readDetail(await res.json(), '');
+    } catch {
+      /* ignore */
+    }
+    if (res.status === 401) {
+      throw new ApiError(detail || 'Incorrect email or password', 401);
+    }
+    if (res.status === 503) {
+      throw new ApiError(detail || `Database is unavailable (${res.status}).`, 503);
+    }
+    throw new ApiError(detail || `Sign in failed (${res.status}).`, res.status);
   }
   const data = await res.json();
   localStorage.setItem('token', data.access_token);
   return data.access_token;
+}
+
+export async function checkHealth(): Promise<{ ok: boolean; status: number; message: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/api/health`);
+    if (res.ok) return { ok: true, status: res.status, message: 'ok' };
+    let message = `Service unavailable (${res.status})`;
+    try {
+      message = readDetail(await res.json(), message);
+    } catch {
+      /* ignore */
+    }
+    return { ok: false, status: res.status, message };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      message: 'Cannot reach API (status 0). Make sure the backend is running (npm start / node start.js).',
+    };
+  }
 }
 
 export function logout() {
