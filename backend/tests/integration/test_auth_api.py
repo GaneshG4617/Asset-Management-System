@@ -113,3 +113,11 @@ def test_change_password_rejects_wrong_current(
     )
     assert response.status_code == 400
     assert "Current password is incorrect" in response.json()["detail"]
+
+
+@pytest.mark.integration
+def test_health_ok_when_database_is_up(client: TestClient):
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+    assert response.json()["database"] == "up"
