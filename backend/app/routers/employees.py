@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.models.asset import Asset, AssetAssignment
+from app.models.asset import Asset, AssetAssignment, AssetHistory, AssetReturn
 from app.models.employee import Employee
 from app.models.user import User
 from app.schemas.employee import (
@@ -13,8 +13,6 @@ from app.schemas.employee import (
     EmployeeOut,
     EmployeeUpdate,
 )
-from app.services.codes import next_employee_code
-
 router = APIRouter(prefix="/api/employees", tags=["employees"])
 
 
@@ -49,7 +47,9 @@ def create_employee(
 ):
     if db.query(Employee).filter(Employee.email == body.email).first():
         raise HTTPException(status_code=400, detail="Email already exists")
-    code = body.employee_code or next_employee_code(db)
+    code = body.employee_code.strip()
+    if not code:
+        raise HTTPException(status_code=400, detail="Employee code is required")
     if db.query(Employee).filter(Employee.employee_code == code).first():
         raise HTTPException(status_code=400, detail="Employee code already exists")
     emp = Employee(
@@ -120,6 +120,18 @@ def update_employee(
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
     data = body.model_dump(exclude_unset=True)
+    if "employee_code" in data:
+        code = (data["employee_code"] or "").strip()
+        if not code:
+            raise HTTPException(status_code=400, detail="Employee code is required")
+        exists = (
+            db.query(Employee)
+            .filter(Employee.employee_code == code, Employee.id != employee_id)
+            .first()
+        )
+        if exists:
+            raise HTTPException(status_code=400, detail="Employee code already exists")
+        data["employee_code"] = code
     if "email" in data:
         exists = (
             db.query(Employee)
@@ -133,3 +145,39 @@ def update_employee(
     db.commit()
     db.refresh(emp)
     return emp
+
+
+@router.delete("/{employee_id}", status_code=204)
+def delete_employee(
+    employee_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    emp = db.query(Employee).filter(Employee.id == employee_id).first()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found")
+
+    active = (
+        db.query(AssetAssignment)
+        .filter(
+            AssetAssignment.employee_id == employee_id,
+            AssetAssignment.returned_date.is_(None),
+        )
+        .first()
+    )
+    if active:
+        raise HTTPException(
+            status_code=400,
+            detail="Return all assigned assets before deleting this employee.",
+        )
+
+    db.query(AssetHistory).filter(AssetHistory.from_employee_id == employee_id).update(
+        {AssetHistory.from_employee_id: None}
+    )
+    db.query(AssetHistory).filter(AssetHistory.to_employee_id == employee_id).update(
+        {AssetHistory.to_employee_id: None}
+    )
+    db.query(AssetReturn).filter(AssetReturn.employee_id == employee_id).delete()
+    db.query(AssetAssignment).filter(AssetAssignment.employee_id == employee_id).delete()
+    db.delete(emp)
+    db.commit()

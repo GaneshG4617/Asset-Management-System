@@ -14,10 +14,11 @@ class EmployeeBase(BaseModel):
 
 
 class EmployeeCreate(EmployeeBase):
-    employee_code: str | None = None
+    employee_code: str = Field(..., min_length=1, max_length=50)
 
 
 class EmployeeUpdate(BaseModel):
+    employee_code: str | None = Field(None, min_length=1, max_length=50)
     name: str | None = None
     email: EmailStr | None = None
     department: str | None = None
