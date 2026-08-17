@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { IconEdit, IconTrash } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import type { Employee } from '../types';
 
 const emptyForm = {
+  employee_code: '',
   name: '',
   email: '',
   department: '',
@@ -15,10 +17,24 @@ const emptyForm = {
   status: 'Active',
 };
 
+function toForm(emp: Employee) {
+  return {
+    employee_code: emp.employee_code,
+    name: emp.name,
+    email: emp.email,
+    department: emp.department,
+    designation: emp.designation,
+    location: emp.location,
+    joining_date: emp.joining_date ? emp.joining_date.slice(0, 10) : '',
+    status: emp.status,
+  };
+}
+
 export default function Employees() {
   const [items, setItems] = useState<Employee[]>([]);
   const [q, setQ] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState('');
 
@@ -32,19 +48,66 @@ export default function Employees() {
     void load().catch((e) => setError(e.message));
   }, []);
 
+  function closeForm() {
+    setShowForm(false);
+    setEditingId(null);
+    setForm(emptyForm);
+  }
+
+  function startCreate() {
+    if (showForm && editingId === null) {
+      closeForm();
+      return;
+    }
+    setError('');
+    setEditingId(null);
+    setForm(emptyForm);
+    setShowForm(true);
+  }
+
+  function startEdit(emp: Employee) {
+    setError('');
+    setEditingId(emp.id);
+    setForm(toForm(emp));
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
+    const payload = {
+      ...form,
+      joining_date: form.joining_date || null,
+    };
     try {
-      await api('/api/employees', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...form,
-          joining_date: form.joining_date || null,
-        }),
-      });
-      setForm(emptyForm);
-      setShowForm(false);
+      if (editingId) {
+        await api(`/api/employees/${editingId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await api('/api/employees', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
+      closeForm();
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed');
+    }
+  }
+
+  async function onDelete(emp: Employee) {
+    const ok = window.confirm(
+      `Remove ${emp.name} (${emp.employee_code}) from the employee list? Use this when they leave the company.`,
+    );
+    if (!ok) return;
+    setError('');
+    try {
+      await api(`/api/employees/${emp.id}`, { method: 'DELETE' });
+      if (editingId === emp.id) closeForm();
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
@@ -57,8 +120,8 @@ export default function Employees() {
         title="Employees"
         subtitle="People who can hold assets"
         actions={
-          <button type="button" className="btn primary" onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Cancel' : 'Add employee'}
+          <button type="button" className="btn primary" onClick={startCreate}>
+            {showForm && editingId === null ? 'Cancel' : 'Add employee'}
           </button>
         }
       />
@@ -66,6 +129,16 @@ export default function Employees() {
 
       {showForm ? (
         <form className="panel form-grid" onSubmit={onSubmit}>
+          <h2 className="full">{editingId ? 'Edit employee' : 'Add employee'}</h2>
+          <label>
+            Employee code
+            <input
+              required
+              value={form.employee_code}
+              onChange={(e) => setForm({ ...form, employee_code: e.target.value })}
+              placeholder="e.g. EMP00125"
+            />
+          </label>
           {(['name', 'email', 'department', 'designation', 'location'] as const).map((field) => (
             <label key={field}>
               {field.replace('_', ' ')}
@@ -93,7 +166,10 @@ export default function Employees() {
           </label>
           <div className="form-actions">
             <button className="btn primary" type="submit">
-              Save
+              {editingId ? 'Update' : 'Save'}
+            </button>
+            <button className="btn" type="button" onClick={closeForm}>
+              Cancel
             </button>
           </div>
         </form>
@@ -112,7 +188,7 @@ export default function Employees() {
       </div>
 
       <section className="panel">
-        <table>
+        <table className="table-align-center">
           <thead>
             <tr>
               <th>Code</th>
@@ -121,12 +197,13 @@ export default function Employees() {
               <th>Designation</th>
               <th>Location</th>
               <th>Status</th>
+              <th className="col-actions">Actions</th>
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <tr>
-                <td colSpan={6} className="muted">
+                <td colSpan={7} className="muted">
                   No employees found.
                 </td>
               </tr>
@@ -142,6 +219,28 @@ export default function Employees() {
                   <td>{emp.location}</td>
                   <td>
                     <StatusBadge status={emp.status} />
+                  </td>
+                  <td className="col-actions">
+                    <div className="table-actions">
+                      <button
+                        type="button"
+                        className="icon-btn edit"
+                        title="Edit"
+                        aria-label={`Edit ${emp.name}`}
+                        onClick={() => startEdit(emp)}
+                      >
+                        <IconEdit />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn delete"
+                        title="Delete"
+                        aria-label={`Delete ${emp.name}`}
+                        onClick={() => void onDelete(emp)}
+                      >
+                        <IconTrash />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))

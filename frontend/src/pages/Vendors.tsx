@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { IconEdit, IconTrash } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import type { Vendor } from '../types';
@@ -15,10 +16,23 @@ const emptyForm = {
   status: 'Active',
 };
 
+function toForm(vendor: Vendor) {
+  return {
+    name: vendor.name,
+    contact_person: vendor.contact_person || '',
+    email: vendor.email || '',
+    phone: vendor.phone || '',
+    address: vendor.address || '',
+    gst_number: vendor.gst_number || '',
+    status: vendor.status,
+  };
+}
+
 export default function Vendors() {
   const [items, setItems] = useState<Vendor[]>([]);
   const [q, setQ] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState('');
 
@@ -32,19 +46,66 @@ export default function Vendors() {
     void load().catch((e) => setError(e.message));
   }, []);
 
+  function closeForm() {
+    setShowForm(false);
+    setEditingId(null);
+    setForm(emptyForm);
+  }
+
+  function startCreate() {
+    if (showForm && editingId === null) {
+      closeForm();
+      return;
+    }
+    setError('');
+    setEditingId(null);
+    setForm(emptyForm);
+    setShowForm(true);
+  }
+
+  function startEdit(vendor: Vendor) {
+    setError('');
+    setEditingId(vendor.id);
+    setForm(toForm(vendor));
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
+    const payload = {
+      ...form,
+      email: form.email || null,
+    };
     try {
-      await api('/api/vendors', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...form,
-          email: form.email || null,
-        }),
-      });
-      setForm(emptyForm);
-      setShowForm(false);
+      if (editingId) {
+        await api(`/api/vendors/${editingId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await api('/api/vendors', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
+      closeForm();
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed');
+    }
+  }
+
+  async function onDelete(vendor: Vendor) {
+    const ok = window.confirm(
+      `Remove ${vendor.name} (${vendor.vendor_code}) from the vendor list?`,
+    );
+    if (!ok) return;
+    setError('');
+    try {
+      await api(`/api/vendors/${vendor.id}`, { method: 'DELETE' });
+      if (editingId === vendor.id) closeForm();
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
@@ -57,8 +118,8 @@ export default function Vendors() {
         title="Vendors"
         subtitle="Where assets came from"
         actions={
-          <button type="button" className="btn primary" onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Cancel' : 'Add vendor'}
+          <button type="button" className="btn primary" onClick={startCreate}>
+            {showForm && editingId === null ? 'Cancel' : 'Add vendor'}
           </button>
         }
       />
@@ -66,6 +127,7 @@ export default function Vendors() {
 
       {showForm ? (
         <form className="panel form-grid" onSubmit={onSubmit}>
+          <h2 className="full">{editingId ? 'Edit vendor' : 'Add vendor'}</h2>
           {(
             [
               ['name', 'Name'],
@@ -85,9 +147,19 @@ export default function Vendors() {
               />
             </label>
           ))}
+          <label>
+            Status
+            <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+              <option>Active</option>
+              <option>Inactive</option>
+            </select>
+          </label>
           <div className="form-actions">
             <button className="btn primary" type="submit">
-              Save
+              {editingId ? 'Update' : 'Save'}
+            </button>
+            <button className="btn" type="button" onClick={closeForm}>
+              Cancel
             </button>
           </div>
         </form>
@@ -106,7 +178,7 @@ export default function Vendors() {
       </div>
 
       <section className="panel">
-        <table>
+        <table className="table-align-center">
           <thead>
             <tr>
               <th>Code</th>
@@ -114,26 +186,49 @@ export default function Vendors() {
               <th>Contact</th>
               <th>Phone</th>
               <th>Status</th>
+              <th className="col-actions">Actions</th>
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <tr>
-                <td colSpan={5} className="muted">
+                <td colSpan={6} className="muted">
                   No vendors found.
                 </td>
               </tr>
             ) : (
-              items.map((v) => (
-                <tr key={v.id}>
+              items.map((vendor) => (
+                <tr key={vendor.id}>
                   <td>
-                    <Link to={`/vendors/${v.id}`}>{v.vendor_code}</Link>
+                    <Link to={`/vendors/${vendor.id}`}>{vendor.vendor_code}</Link>
                   </td>
-                  <td>{v.name}</td>
-                  <td>{v.contact_person || '—'}</td>
-                  <td>{v.phone || '—'}</td>
+                  <td>{vendor.name}</td>
+                  <td>{vendor.contact_person || '—'}</td>
+                  <td>{vendor.phone || '—'}</td>
                   <td>
-                    <StatusBadge status={v.status} />
+                    <StatusBadge status={vendor.status} />
+                  </td>
+                  <td className="col-actions">
+                    <div className="table-actions">
+                      <button
+                        type="button"
+                        className="icon-btn edit"
+                        title="Edit"
+                        aria-label={`Edit ${vendor.name}`}
+                        onClick={() => startEdit(vendor)}
+                      >
+                        <IconEdit />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn delete"
+                        title="Delete"
+                        aria-label={`Delete ${vendor.name}`}
+                        onClick={() => void onDelete(vendor)}
+                      >
+                        <IconTrash />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))

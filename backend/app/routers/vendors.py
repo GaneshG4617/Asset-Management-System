@@ -102,8 +102,35 @@ def update_vendor(
     vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
     if not vendor:
         raise HTTPException(status_code=404, detail="Vendor not found")
-    for key, value in body.model_dump(exclude_unset=True).items():
+    data = body.model_dump(exclude_unset=True)
+    if "vendor_code" in data:
+        code = (data["vendor_code"] or "").strip()
+        if not code:
+            raise HTTPException(status_code=400, detail="Vendor code is required")
+        exists = (
+            db.query(Vendor)
+            .filter(Vendor.vendor_code == code, Vendor.id != vendor_id)
+            .first()
+        )
+        if exists:
+            raise HTTPException(status_code=400, detail="Vendor code already exists")
+        data["vendor_code"] = code
+    for key, value in data.items():
         setattr(vendor, key, value)
     db.commit()
     db.refresh(vendor)
     return vendor
+
+
+@router.delete("/{vendor_id}", status_code=204)
+def delete_vendor(
+    vendor_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
+    if not vendor:
+        raise HTTPException(status_code=404, detail="Vendor not found")
+    db.query(Asset).filter(Asset.vendor_id == vendor_id).update({Asset.vendor_id: None})
+    db.delete(vendor)
+    db.commit()

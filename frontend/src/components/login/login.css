@@ -149,7 +149,7 @@ body:has(.login-page) {
 }
 
 .login-hero-accent {
-  color: var(--login-slate);
+  color: var(--login-ink);
 }
 
 .login-hero-copy p {
@@ -402,7 +402,7 @@ body:has(.login-page) {
 
 .login-panel-kicker {
   margin: 0 0 0.55rem;
-  color: var(--login-slate);
+  color: #000000;
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.12em;
@@ -419,12 +419,12 @@ body:has(.login-page) {
   font-size: 1.55rem;
   font-weight: 700;
   letter-spacing: -0.035em;
-  color: var(--login-text);
+  color: #000000;
 }
 
 .login-panel-header p:not(.login-panel-kicker) {
   margin: 0.45rem 0 0;
-  color: var(--login-muted);
+  color: #000000;
   font-size: 0.95rem;
   line-height: 1.5;
 }
@@ -443,7 +443,7 @@ body:has(.login-page) {
   border-radius: 12px;
   background: var(--login-powder);
   border: 1px solid var(--login-slate);
-  color: var(--login-ink);
+  color: #000000;
   font-size: 0.88rem;
   line-height: 1.4;
 }
@@ -451,7 +451,7 @@ body:has(.login-page) {
 .login-alert.is-status {
   background: var(--login-powder);
   border-color: var(--login-slate);
-  color: var(--login-ink);
+  color: #000000;
 }
 
 .login-alert svg {
@@ -467,7 +467,7 @@ body:has(.login-page) {
   gap: 0.45rem;
   font-size: 0.84rem;
   font-weight: 600;
-  color: var(--login-label);
+  color: #000000;
 }
 
 .login-control {
@@ -477,18 +477,17 @@ body:has(.login-page) {
   padding: 0 0.3rem 0 0.85rem;
   border: 1px solid var(--login-border);
   border-radius: 12px;
-  background: var(--login-powder);
-  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+  background: var(--login-white);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
-.login-control:hover {
-  border-color: var(--login-slate);
-  background: color-mix(in srgb, var(--login-powder) 70%, var(--login-white));
-}
-
+.login-control:hover,
 .login-control:focus-within {
   border-color: var(--login-slate);
   background: var(--login-white);
+}
+
+.login-control:focus-within {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--login-slate) 22%, transparent);
 }
 
@@ -501,28 +500,30 @@ body:has(.login-page) {
   min-width: 0;
   border: 0;
   background: transparent;
+  background-color: transparent;
   padding: 0.8rem 0.55rem;
-  color: var(--login-text);
+  color: #000000;
   font: inherit;
   font-weight: 400;
   font-size: 0.95rem;
 }
 
 .login-control input::placeholder {
-  color: var(--login-faint);
+  color: #000000;
 }
 
 .login-control input:focus {
   outline: none;
+  background: transparent;
 }
 
 .login-control input:-webkit-autofill,
 .login-control input:-webkit-autofill:hover,
 .login-control input:-webkit-autofill:focus {
-  -webkit-text-fill-color: var(--login-slate);
-  caret-color: var(--login-slate);
-  box-shadow: 0 0 0 1000px var(--login-powder) inset;
-  border-radius: 8px;
+  -webkit-text-fill-color: #000000;
+  caret-color: #000000;
+  border-radius: 0;
+  box-shadow: 0 0 0 1000px var(--login-white) inset;
   transition: background-color 9999s ease-out;
 }
 
@@ -530,7 +531,7 @@ body:has(.login-page) {
 .login-visibility {
   display: grid;
   place-items: center;
-  color: var(--login-slate);
+  color: #000000;
 }
 
 .login-control-icon svg,
@@ -546,19 +547,19 @@ body:has(.login-page) {
   background: transparent;
   border-radius: 8px;
   cursor: pointer;
-  color: var(--login-slate);
+  color: #000000;
 }
 
 .login-visibility:hover,
 .login-visibility:focus-visible {
   background: var(--login-white);
-  color: var(--login-text);
+  color: #000000;
   outline: none;
 }
 
 .login-caps {
   margin: -0.45rem 0 0;
-  color: var(--login-slate);
+  color: #000000;
   font-size: 0.8rem;
   font-weight: 600;
 }
@@ -574,7 +575,7 @@ body:has(.login-page) {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: var(--login-text);
+  color: #000000;
   font-size: 0.88rem;
   font-weight: 500;
   cursor: pointer;
@@ -583,14 +584,14 @@ body:has(.login-page) {
 .login-remember input {
   width: 15px;
   height: 15px;
-  accent-color: var(--login-teal);
+  accent-color: #000000;
 }
 
 .login-forgot {
   border: 0;
   background: none;
   padding: 0;
-  color: var(--login-slate);
+  color: #000000;
   font: inherit;
   font-size: 0.88rem;
   font-weight: 600;
@@ -599,14 +600,14 @@ body:has(.login-page) {
 
 .login-forgot:hover,
 .login-forgot:focus-visible {
-  color: var(--login-slate);
+  color: #000000;
   text-decoration: underline;
   outline: none;
 }
 
 .login-reset-hint {
   margin: -0.35rem 0 0;
-  color: var(--login-muted);
+  color: #000000;
   font-size: 0.82rem;
   line-height: 1.45;
 }

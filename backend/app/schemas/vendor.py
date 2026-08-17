@@ -18,6 +18,7 @@ class VendorCreate(VendorBase):
 
 
 class VendorUpdate(BaseModel):
+    vendor_code: str | None = Field(None, min_length=1, max_length=50)
     name: str | None = None
     contact_person: str | None = None
     email: EmailStr | None = None
