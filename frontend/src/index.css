@@ -182,14 +182,16 @@ textarea {
   box-sizing: border-box;
 }
 
-.settings-tabs {
+.settings-tabs,
+.report-tabs {
   display: flex;
   gap: 0.15rem;
   margin: -0.35rem 0 1.15rem;
   border-bottom: 1px solid var(--line);
 }
 
-.settings-tabs button {
+.settings-tabs button,
+.report-tabs button {
   margin: 0 0 -1px;
   padding: 0.65rem 1rem;
   border: 0;
@@ -200,11 +202,13 @@ textarea {
   cursor: pointer;
 }
 
-.settings-tabs button:hover {
+.settings-tabs button:hover,
+.report-tabs button:hover {
   color: var(--ink);
 }
 
-.settings-tabs button.active {
+.settings-tabs button.active,
+.report-tabs button.active {
   color: var(--ink);
   border-bottom-color: var(--brand-strong);
 }
@@ -287,15 +291,15 @@ textarea {
 }
 
 .btn.primary {
-  background: #7baac9;
-  border-color: #7baac9;
+  background: var(--brand-strong);
+  border-color: var(--brand-strong);
   color: #ffffff;
 }
 
 .btn.primary:hover {
-  background: #7baac9;
-  border-color: #7baac9;
-  opacity: 0.92;
+  background: #4e7f9e;
+  border-color: #4e7f9e;
+  opacity: 1;
 }
 
 .btn:disabled {
@@ -347,7 +351,7 @@ textarea {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
-  align-items: center;
+  align-items: flex-start;
   margin-bottom: 0.75rem;
 }
 
@@ -845,40 +849,20 @@ label.checkbox {
 }
 
 .hint {
-  margin: 0;
+  margin: 0 0 0.65rem;
   color: var(--muted);
   font-size: 0.85rem;
 }
 
-.report-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.75rem;
-  margin-bottom: 1rem;
-}
-
-.report-card {
-  text-align: left;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  border-radius: var(--radius);
-  padding: 0.9rem;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
-}
-
-.report-card span {
+.report-empty {
+  margin: 0;
+  padding: 2.25rem 1rem;
+  text-align: center;
   color: var(--muted);
-  font-size: 0.88rem;
 }
 
-.report-card.active,
-.report-card:hover {
-  border-color: var(--brand);
-  background: var(--brand-soft);
+.report-table {
+  max-height: calc(100vh - 280px);
 }
 
 .table-scroll {
@@ -894,8 +878,7 @@ label.checkbox {
 }
 
 @media (max-width: 1100px) {
-  .stat-grid,
-  .report-grid {
+  .stat-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
@@ -931,9 +914,12 @@ label.checkbox {
   }
 
   .stat-grid,
-  .report-grid,
   .form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .report-tabs {
+    flex-wrap: wrap;
   }
 
   .page-header {
