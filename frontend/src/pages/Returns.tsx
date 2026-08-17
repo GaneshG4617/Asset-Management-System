@@ -90,8 +90,8 @@ export default function Returns() {
           </label>
           <label>
             Condition
-            <select name="condition" defaultValue="Good">
-              <option>Good</option>
+            <select name="condition" defaultValue="Refurbished">
+              <option>Refurbished</option>
               <option>Fair</option>
               <option>Damaged</option>
             </select>

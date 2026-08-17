@@ -18,7 +18,7 @@ export default function Assignments() {
     asset_id: params.get('asset_id') || '',
     employee_id: '',
     assigned_date: new Date().toISOString().slice(0, 10),
-    condition: 'Good',
+    condition: 'Refurbished',
     remarks: '',
   });
 
@@ -60,7 +60,7 @@ export default function Assignments() {
         asset_id: '',
         employee_id: '',
         assigned_date: new Date().toISOString().slice(0, 10),
-        condition: 'Good',
+        condition: 'Refurbished',
         remarks: '',
       });
       await load();
@@ -129,7 +129,7 @@ export default function Assignments() {
             Condition
             <select value={form.condition} onChange={(e) => setForm({ ...form, condition: e.target.value })}>
               <option>New</option>
-              <option>Good</option>
+              <option>Refurbished</option>
               <option>Fair</option>
             </select>
           </label>

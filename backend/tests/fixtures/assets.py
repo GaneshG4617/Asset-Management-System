@@ -74,7 +74,7 @@ def _make_asset(
         received_date=date(2025, 1, 15),
         location="Mumbai Office",
         status=status,
-        condition="Good",
+        condition="Refurbished",
     )
     db.add(asset)
     db.flush()
@@ -176,7 +176,7 @@ def assigned_asset(
         employee_id=employee_a.id,
         assigned_date=date(2025, 2, 1),
         assigned_by="Admin User",
-        condition="Good",
+        condition="Refurbished",
         remarks="Initial assignment",
     )
     available_asset.status = "ASSIGNED"

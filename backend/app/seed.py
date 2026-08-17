@@ -161,7 +161,7 @@ def _seed_demo(db: Session) -> None:
             received_date=today - timedelta(days=25),
             location="Mumbai Office",
             status=status,
-            condition="Good",
+            condition="Refurbished",
         )
         db.add(asset)
         db.flush()
@@ -224,7 +224,7 @@ def _seed_demo(db: Session) -> None:
                 employee_id=rahul.id,
                 assigned_date=today - timedelta(days=5),
                 assigned_by="IT Admin",
-                condition="Good",
+                condition="Refurbished",
                 remarks="Demo assignment",
             )
         )

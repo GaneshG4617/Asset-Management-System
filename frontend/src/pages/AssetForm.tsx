@@ -215,7 +215,7 @@ export default function AssetForm() {
     purchase_cost: '',
     received_date: '',
     location: '',
-    condition: 'Good',
+    condition: 'Refurbished',
   });
   const [specs, setSpecs] = useState<Record<string, string>>({});
 
@@ -404,7 +404,7 @@ export default function AssetForm() {
                 onChange={(e) => setForm({ ...form, condition: e.target.value })}
               >
                 <option>New</option>
-                <option>Good</option>
+                <option>Refurbished</option>
                 <option>Fair</option>
                 <option>Damaged</option>
               </select>

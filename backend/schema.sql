@@ -230,7 +230,7 @@ CREATE TABLE assets (
     received_date   DATE           NULL,
     location        VARCHAR(100)   NULL,
     status          VARCHAR(50)    NOT NULL DEFAULT 'AVAILABLE',
-    condition       VARCHAR(50)    NOT NULL DEFAULT 'Good',
+    condition       VARCHAR(50)    NOT NULL DEFAULT 'Refurbished',
     notes           TEXT           NULL,
     dumped_at       DATE           NULL,
     dump_reason     TEXT           NULL,
@@ -247,7 +247,7 @@ CREATE TABLE assets (
         status IN ('AVAILABLE', 'ASSIGNED', 'UNDER_REPAIR', 'DUMPED', 'LOST')
     ),
     CONSTRAINT ck_assets_condition CHECK (
-        condition IN ('New', 'Good', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete')
+        condition IN ('New', 'Refurbished', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete')
     ),
     CONSTRAINT ck_assets_purchase_cost CHECK (
         purchase_cost IS NULL OR purchase_cost >= 0
@@ -355,7 +355,7 @@ CREATE TABLE asset_assignments (
         returned_date IS NULL OR returned_date >= assigned_date
     ),
     CONSTRAINT ck_asset_assignments_condition CHECK (
-        condition IS NULL OR condition IN ('New', 'Good', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete')
+        condition IS NULL OR condition IN ('New', 'Refurbished', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete')
     )
 );
 
@@ -393,7 +393,7 @@ CREATE TABLE asset_returns (
     CONSTRAINT fk_asset_returns_assignment
         FOREIGN KEY (assignment_id) REFERENCES asset_assignments (id) ON DELETE SET NULL,
     CONSTRAINT ck_asset_returns_condition CHECK (
-        condition IS NULL OR condition IN ('New', 'Good', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete')
+        condition IS NULL OR condition IN ('New', 'Refurbished', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete')
     )
 );
 

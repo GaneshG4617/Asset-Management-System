@@ -182,70 +182,31 @@ textarea {
   box-sizing: border-box;
 }
 
-.main:has(.settings-page) {
-  overflow-y: auto;
-}
-
-.settings-page {
-  height: auto;
-  min-height: 100%;
-  overflow: visible;
+.settings-tabs {
   display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.15rem;
+  margin: -0.35rem 0 1.15rem;
+  border-bottom: 1px solid var(--line);
 }
 
-.settings-page .page-header {
-  margin-bottom: 0;
-  flex-shrink: 0;
+.settings-tabs button {
+  margin: 0 0 -1px;
+  padding: 0.65rem 1rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
 }
 
-.settings-page .panel {
-  margin-bottom: 0;
+.settings-tabs button:hover {
+  color: var(--ink);
 }
 
-.settings-page .panel.narrow {
-  max-width: 520px;
-}
-
-.access-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 0.75rem 1rem;
-}
-
-.accounts-panel {
-  max-width: 920px;
-}
-
-.accounts-list {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.account-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding: 0.9rem 0;
-  border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
-}
-
-.account-card:first-of-type {
-  border-top: 0;
-  padding-top: 0;
-}
-
-.account-card header {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  align-items: flex-start;
-}
-
-.account-card header p {
-  margin: 0.2rem 0 0;
+.settings-tabs button.active {
+  color: var(--ink);
+  border-bottom-color: var(--brand-strong);
 }
 
 .password-field {
@@ -576,11 +537,35 @@ th {
   max-width: 16rem;
 }
 
+.form-grid .settings-access-select {
+  width: 140px;
+}
+
+.form-grid input:disabled,
+.form-grid select:disabled {
+  background: #f4f8fb;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.settings-access-table td {
+  vertical-align: middle;
+}
+
+.settings-access-table td:last-child {
+  width: 160px;
+}
+
+.settings-access-table + .muted {
+  margin: 0.55rem 0 0;
+}
+
 .form-actions {
   display: flex;
-  gap: 0.5rem;
+  gap: 0.75rem;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
 }
 
 .form-grid > .form-actions {
@@ -766,24 +751,59 @@ th {
   backdrop-filter: blur(2px);
   display: grid;
   place-items: center;
-  padding: 1rem;
+  padding: 1.25rem;
   z-index: 40;
 }
 
 .modal {
   width: min(520px, 100%);
+  max-height: min(88vh, 760px);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 18px;
-  padding: 1.25rem;
+  padding: 1.35rem 1.45rem 1.3rem;
   box-shadow: 0 20px 50px rgba(13, 23, 40, 0.22);
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.9rem;
+  overflow: hidden;
 }
 
 .modal h3 {
   margin: 0;
+  flex-shrink: 0;
+}
+
+.modal form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 0.2rem;
+}
+
+.modal textarea {
+  resize: vertical;
+  min-height: 4.5rem;
+}
+
+.modal .form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  flex-shrink: 0;
+  gap: 0.75rem;
+  margin-top: 0.15rem;
+  padding: 1rem 0 0.1rem;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.modal .form-actions .btn {
+  min-width: 7.25rem;
 }
 
 .checkbox-row {
@@ -907,12 +927,6 @@ label.checkbox {
   .main {
     height: auto;
     padding: 1.25rem;
-    overflow: visible;
-  }
-
-  .main:has(.settings-page),
-  .settings-page {
-    height: auto;
     overflow: visible;
   }
 

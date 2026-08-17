@@ -35,7 +35,7 @@ def test_reassign_closes_old_and_creates_new_assignment(
             new_employee_id=employee_b.id,
             reassignment_date=date(2025, 8, 1),
             reason="Team transfer",
-            condition="Good",
+            condition="Refurbished",
         ),
         performed_by="Admin User",
     )
