@@ -454,6 +454,12 @@ body:has(.login-page) {
   color: #000000;
 }
 
+.login-alert.is-success {
+  background: color-mix(in srgb, #c9e7f2 70%, #ffffff);
+  border-color: var(--login-slate);
+  color: #000000;
+}
+
 .login-alert svg {
   width: 18px;
   height: 18px;
@@ -610,6 +616,32 @@ body:has(.login-page) {
   color: #000000;
   font-size: 0.82rem;
   line-height: 1.45;
+}
+
+.login-otp-input {
+  letter-spacing: 0.28em;
+  font-variant-numeric: tabular-nums;
+}
+
+.login-resend {
+  align-self: center;
+}
+
+.login-back {
+  border: 0;
+  background: none;
+  padding: 0.15rem 0 0;
+  color: #000000;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.login-back:hover,
+.login-back:focus-visible {
+  text-decoration: underline;
+  outline: none;
 }
 
 .login-submit {

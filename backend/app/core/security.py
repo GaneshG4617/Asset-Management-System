@@ -17,11 +17,25 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
 
 
+RESET_TOKEN_PURPOSE = "password_reset"
+
+
 def create_access_token(subject: str, extra: dict[str, Any] | None = None) -> str:
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
     payload: dict[str, Any] = {"sub": subject, "exp": expire}
     if extra:
         payload.update(extra)
+    return jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
+
+
+def create_reset_token(email: str, otp_id: int) -> str:
+    expire = datetime.now(timezone.utc) + timedelta(minutes=settings.otp_expire_minutes)
+    payload: dict[str, Any] = {
+        "sub": email,
+        "purpose": RESET_TOKEN_PURPOSE,
+        "otp_id": otp_id,
+        "exp": expire,
+    }
     return jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
 
 

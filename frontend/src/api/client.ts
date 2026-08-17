@@ -134,4 +134,53 @@ export function logout() {
   localStorage.removeItem('token');
 }
 
+async function publicJson<T>(path: string, body: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(
+      'Cannot reach API. Make sure the backend is running (npm start / node start.js).',
+      0,
+    );
+  }
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      detail = readDetail(await res.json(), detail);
+    } catch {
+      /* ignore */
+    }
+    throw new ApiError(detail, res.status);
+  }
+  if (res.status === 204) return undefined as T;
+  return res.json();
+}
+
+export function checkResetEmail(email: string) {
+  return publicJson<{ exists: boolean }>('/api/auth/forgot-password/check', { email });
+}
+
+export function sendResetOtp(email: string) {
+  return publicJson<{ message: string }>('/api/auth/forgot-password/send-otp', { email });
+}
+
+export function verifyResetOtp(email: string, otp: string) {
+  return publicJson<{ reset_token: string; message: string }>(
+    '/api/auth/forgot-password/verify-otp',
+    { email, otp },
+  );
+}
+
+export function resetPasswordWithToken(resetToken: string, newPassword: string) {
+  return publicJson<{ message: string }>('/api/auth/forgot-password/reset', {
+    reset_token: resetToken,
+    new_password: newPassword,
+  });
+}
+
 export { API_BASE };

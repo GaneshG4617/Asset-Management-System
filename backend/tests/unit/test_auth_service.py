@@ -6,7 +6,9 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.core.security import (
+    RESET_TOKEN_PURPOSE,
     create_access_token,
+    create_reset_token,
     decode_access_token,
     hash_password,
     verify_password,
@@ -34,6 +36,16 @@ def test_create_and_decode_access_token():
 @pytest.mark.unit
 def test_decode_invalid_token_returns_none():
     assert decode_access_token("not.a.valid.token") is None
+
+
+@pytest.mark.unit
+def test_create_and_decode_reset_token():
+    token = create_reset_token(email="admin@test.com", otp_id=42)
+    payload = decode_access_token(token)
+    assert payload is not None
+    assert payload["sub"] == "admin@test.com"
+    assert payload["purpose"] == RESET_TOKEN_PURPOSE
+    assert payload["otp_id"] == 42
 
 
 @pytest.mark.unit

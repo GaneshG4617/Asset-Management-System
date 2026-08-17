@@ -67,6 +67,20 @@ FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
 
 COMMENT ON TABLE users IS 'Application login accounts (IT Admin). Separate from employees.';
 
+CREATE TABLE password_reset_otps (
+    id          SERIAL PRIMARY KEY,
+    email       VARCHAR(255) NOT NULL,
+    otp_hash    VARCHAR(255) NOT NULL,
+    expires_at  TIMESTAMPTZ  NOT NULL,
+    attempts    INTEGER      NOT NULL DEFAULT 0,
+    used_at     TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX ix_password_reset_otps_email ON password_reset_otps (email);
+
+COMMENT ON TABLE password_reset_otps IS 'Hashed one-time codes for unauthenticated password resets.';
+
 -- =============================================================================
 -- 2) EMPLOYEES
 -- =============================================================================
