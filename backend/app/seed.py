@@ -68,6 +68,7 @@ def run_seed(db: Session, with_demo: bool | None = None) -> None:
                 full_name="IT Admin",
                 hashed_password=hash_password(settings.admin_password),
                 role="Admin",
+                permissions={},
                 is_active=True,
             )
         )

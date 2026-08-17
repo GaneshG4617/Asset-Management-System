@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import AccountsPanel from '../components/settings/AccountsPanel';
 import PageHeader from '../components/PageHeader';
 
 export default function Settings() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -57,6 +58,7 @@ export default function Settings() {
           </button>
         </div>
       </form>
+      {isAdmin ? <AccountsPanel /> : null}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import { IconEdit, IconTrash } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
@@ -29,6 +30,8 @@ function toForm(vendor: Vendor) {
 }
 
 export default function Vendors() {
+  const { canWrite } = useAuth();
+  const canEdit = canWrite('vendors');
   const [items, setItems] = useState<Vendor[]>([]);
   const [q, setQ] = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -118,9 +121,11 @@ export default function Vendors() {
         title="Vendors"
         subtitle="Where assets came from"
         actions={
-          <button type="button" className="btn primary" onClick={startCreate}>
-            {showForm && editingId === null ? 'Cancel' : 'Add vendor'}
-          </button>
+          canEdit ? (
+            <button type="button" className="btn primary" onClick={startCreate}>
+              {showForm && editingId === null ? 'Cancel' : 'Add vendor'}
+            </button>
+          ) : undefined
         }
       />
       {error ? <div className="alert error">{error}</div> : null}
@@ -186,13 +191,13 @@ export default function Vendors() {
               <th>Contact</th>
               <th>Phone</th>
               <th>Status</th>
-              <th className="col-actions">Actions</th>
+              {canEdit ? <th className="col-actions">Actions</th> : null}
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <tr>
-                <td colSpan={6} className="muted">
+                <td colSpan={canEdit ? 6 : 5} className="muted">
                   No vendors found.
                 </td>
               </tr>
@@ -208,28 +213,30 @@ export default function Vendors() {
                   <td>
                     <StatusBadge status={vendor.status} />
                   </td>
-                  <td className="col-actions">
-                    <div className="table-actions">
-                      <button
-                        type="button"
-                        className="icon-btn edit"
-                        title="Edit"
-                        aria-label={`Edit ${vendor.name}`}
-                        onClick={() => startEdit(vendor)}
-                      >
-                        <IconEdit />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn delete"
-                        title="Delete"
-                        aria-label={`Delete ${vendor.name}`}
-                        onClick={() => void onDelete(vendor)}
-                      >
-                        <IconTrash />
-                      </button>
-                    </div>
-                  </td>
+                  {canEdit ? (
+                    <td className="col-actions">
+                      <div className="table-actions">
+                        <button
+                          type="button"
+                          className="icon-btn edit"
+                          title="Edit"
+                          aria-label={`Edit ${vendor.name}`}
+                          onClick={() => startEdit(vendor)}
+                        >
+                          <IconEdit />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn delete"
+                          title="Delete"
+                          aria-label={`Delete ${vendor.name}`}
+                          onClick={() => void onDelete(vendor)}
+                        >
+                          <IconTrash />
+                        </button>
+                      </div>
+                    </td>
+                  ) : null}
                 </tr>
               ))
             )}

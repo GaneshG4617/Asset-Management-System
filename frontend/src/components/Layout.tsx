@@ -1,22 +1,24 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import type { ModuleKey } from '../types';
 import BrandLogo from './BrandLogo';
 
-const links = [
-  { to: '/', label: 'Dashboard', end: true },
-  { to: '/employees', label: 'Employees' },
-  { to: '/vendors', label: 'Vendors' },
-  { to: '/assets', label: 'Assets' },
-  { to: '/assignments', label: 'Assignments' },
-  { to: '/repairs', label: 'Repairs' },
-  { to: '/returns', label: 'Returns' },
-  { to: '/reports', label: 'Reports' },
+const links: { to: string; label: string; end?: boolean; module?: ModuleKey }[] = [
+  { to: '/', label: 'Dashboard', end: true, module: 'dashboard' },
+  { to: '/employees', label: 'Employees', module: 'employees' },
+  { to: '/vendors', label: 'Vendors', module: 'vendors' },
+  { to: '/assets', label: 'Assets', module: 'assets' },
+  { to: '/assignments', label: 'Assignments', module: 'assignments' },
+  { to: '/repairs', label: 'Repairs', module: 'repairs' },
+  { to: '/returns', label: 'Returns', module: 'returns' },
+  { to: '/reports', label: 'Reports', module: 'reports' },
   { to: '/settings', label: 'Settings' },
 ];
 
 export default function Layout() {
-  const { logout } = useAuth();
+  const { logout, canRead } = useAuth();
   const navigate = useNavigate();
+  const visible = links.filter((link) => !link.module || canRead(link.module));
 
   return (
     <div className="app-shell">
@@ -29,7 +31,7 @@ export default function Layout() {
           </div>
         </div>
         <nav>
-          {links.map((link) => (
+          {visible.map((link) => (
             <NavLink
               key={link.to}
               to={link.to}

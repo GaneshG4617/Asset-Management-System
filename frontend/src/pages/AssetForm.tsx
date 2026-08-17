@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import PageHeader from '../components/PageHeader';
 import type { AssetDetail, AssetType, Vendor } from '../types';
 
@@ -198,6 +199,7 @@ function profileFor(code: string | undefined): TypeProfile {
 
 export default function AssetForm() {
   const navigate = useNavigate();
+  const { canRead } = useAuth();
   const [types, setTypes] = useState<AssetType[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [error, setError] = useState('');
@@ -218,8 +220,8 @@ export default function AssetForm() {
   const [specs, setSpecs] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    Promise.all([api<AssetType[]>('/api/assets/types'), api<Vendor[]>('/api/vendors')])
-      .then(([t, v]) => {
+    const requests: Promise<unknown>[] = [
+      api<AssetType[]>('/api/assets/types').then((t) => {
         const normal = t.filter(
           (x) => x.code?.toUpperCase() !== 'OTHER' && x.name?.trim().toLowerCase() !== 'other',
         );
@@ -227,10 +229,13 @@ export default function AssetForm() {
           (x) => x.code?.toUpperCase() === 'OTHER' || x.name?.trim().toLowerCase() === 'other',
         );
         setTypes([...normal, ...other]);
-        setVendors(v);
-      })
-      .catch((e) => setError(e.message));
-  }, []);
+      }),
+    ];
+    if (canRead('vendors')) {
+      requests.push(api<Vendor[]>('/api/vendors').then(setVendors));
+    }
+    Promise.all(requests).catch((e) => setError(e.message));
+  }, [canRead]);
 
   const selectedType = useMemo(
     () => types.find((t) => String(t.id) === form.asset_type_id),

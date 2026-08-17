@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import { IconEdit, IconTrash } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
@@ -31,6 +32,8 @@ function toForm(emp: Employee) {
 }
 
 export default function Employees() {
+  const { canWrite } = useAuth();
+  const canEdit = canWrite('employees');
   const [items, setItems] = useState<Employee[]>([]);
   const [q, setQ] = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -120,9 +123,11 @@ export default function Employees() {
         title="Employees"
         subtitle="People who can hold assets"
         actions={
-          <button type="button" className="btn primary" onClick={startCreate}>
-            {showForm && editingId === null ? 'Cancel' : 'Add employee'}
-          </button>
+          canEdit ? (
+            <button type="button" className="btn primary" onClick={startCreate}>
+              {showForm && editingId === null ? 'Cancel' : 'Add employee'}
+            </button>
+          ) : undefined
         }
       />
       {error ? <div className="alert error">{error}</div> : null}
@@ -197,13 +202,13 @@ export default function Employees() {
               <th>Designation</th>
               <th>Location</th>
               <th>Status</th>
-              <th className="col-actions">Actions</th>
+              {canEdit ? <th className="col-actions">Actions</th> : null}
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <tr>
-                <td colSpan={7} className="muted">
+                <td colSpan={canEdit ? 7 : 6} className="muted">
                   No employees found.
                 </td>
               </tr>
@@ -220,28 +225,30 @@ export default function Employees() {
                   <td>
                     <StatusBadge status={emp.status} />
                   </td>
-                  <td className="col-actions">
-                    <div className="table-actions">
-                      <button
-                        type="button"
-                        className="icon-btn edit"
-                        title="Edit"
-                        aria-label={`Edit ${emp.name}`}
-                        onClick={() => startEdit(emp)}
-                      >
-                        <IconEdit />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn delete"
-                        title="Delete"
-                        aria-label={`Delete ${emp.name}`}
-                        onClick={() => void onDelete(emp)}
-                      >
-                        <IconTrash />
-                      </button>
-                    </div>
-                  </td>
+                  {canEdit ? (
+                    <td className="col-actions">
+                      <div className="table-actions">
+                        <button
+                          type="button"
+                          className="icon-btn edit"
+                          title="Edit"
+                          aria-label={`Edit ${emp.name}`}
+                          onClick={() => startEdit(emp)}
+                        >
+                          <IconEdit />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn delete"
+                          title="Delete"
+                          aria-label={`Delete ${emp.name}`}
+                          onClick={() => void onDelete(emp)}
+                        >
+                          <IconTrash />
+                        </button>
+                      </div>
+                    </td>
+                  ) : null}
                 </tr>
               ))
             )}

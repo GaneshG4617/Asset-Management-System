@@ -12,6 +12,7 @@ class UserOut(BaseModel):
     full_name: str
     role: str
     is_active: bool
+    permissions: dict[str, str] = {}
 
     model_config = {"from_attributes": True}
 

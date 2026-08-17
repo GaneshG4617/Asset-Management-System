@@ -3,7 +3,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import require_read, require_write
 from app.models.asset import Asset, AssetAssignment, AssetSpecification, AssetType
 from app.models.employee import Employee
 from app.models.user import User
@@ -50,7 +50,7 @@ def _serialize_list_item(db: Session, asset: Asset) -> AssetListItem:
 
 
 @router.get("/types", response_model=list[AssetTypeOut])
-def list_asset_types(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+def list_asset_types(db: Session = Depends(get_db), _: User = Depends(require_read("assets"))):
     types = (
         db.query(AssetType)
         .filter(AssetType.is_active.is_(True))
@@ -76,7 +76,7 @@ def list_assets(
     purchase_date_from: str | None = None,
     purchase_date_to: str | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("assets")),
 ):
     query = db.query(Asset).options(
         joinedload(Asset.asset_type),
@@ -145,7 +145,7 @@ def list_assets(
 def create_asset(
     body: AssetCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_write("assets")),
 ):
     asset_type = db.query(AssetType).filter(AssetType.id == body.asset_type_id).first()
     if not asset_type:
@@ -223,7 +223,7 @@ def create_asset(
 def get_asset(
     asset_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("assets")),
 ):
     from app.models.asset import AssetHistory
 
@@ -301,7 +301,7 @@ def update_asset(
     asset_id: int,
     body: AssetUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_write("assets")),
 ):
     asset = db.query(Asset).filter(Asset.id == asset_id).first()
     if not asset:

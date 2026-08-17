@@ -50,12 +50,13 @@ CREATE TABLE users (
     full_name       VARCHAR(255) NOT NULL,
     hashed_password VARCHAR(255) NOT NULL,
     role            VARCHAR(50)  NOT NULL DEFAULT 'Admin',
+    permissions     JSONB        NOT NULL DEFAULT '{}'::jsonb,
     is_active       BOOLEAN      NOT NULL DEFAULT TRUE,
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
 
     CONSTRAINT uq_users_email UNIQUE (email),
-    CONSTRAINT ck_users_role CHECK (role IN ('Admin')),
+    CONSTRAINT ck_users_role CHECK (role IN ('Admin', 'User')),
     CONSTRAINT ck_users_email_format CHECK (position('@' IN email) > 1)
 );
 

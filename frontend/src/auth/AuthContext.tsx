@@ -8,7 +8,8 @@ import {
   type ReactNode,
 } from 'react';
 import { api, login as apiLogin, logout as apiLogout } from '../api/client';
-import type { User } from '../types';
+import type { ModuleKey, User } from '../types';
+import { canRead as moduleCanRead, canWrite as moduleCanWrite, isAdmin as roleIsAdmin } from './access';
 
 interface AuthContextValue {
   user: User | null;
@@ -16,6 +17,9 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
   refresh: () => Promise<void>;
+  isAdmin: boolean;
+  canRead: (module: ModuleKey) => boolean;
+  canWrite: (module: ModuleKey) => boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -60,7 +64,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, login, logout, refresh }),
+    () => ({
+      user,
+      loading,
+      login,
+      logout,
+      refresh,
+      isAdmin: roleIsAdmin(user),
+      canRead: (module: ModuleKey) => moduleCanRead(user, module),
+      canWrite: (module: ModuleKey) => moduleCanWrite(user, module),
+    }),
     [user, loading, login, logout, refresh],
   );
 

@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import type { AssetListItem, AssetType, Vendor } from '../types';
 
 export default function Assets() {
+  const { canRead, canWrite } = useAuth();
+  const canEdit = canWrite('assets');
   const [items, setItems] = useState<AssetListItem[]>([]);
   const [types, setTypes] = useState<AssetType[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
@@ -27,8 +30,10 @@ export default function Assets() {
         setTypes([...normal, ...other]);
       })
       .catch((e) => setError(e.message));
-    api<Vendor[]>('/api/vendors').then(setVendors).catch((e) => setError(e.message));
-  }, []);
+    if (canRead('vendors')) {
+      api<Vendor[]>('/api/vendors').then(setVendors).catch((e) => setError(e.message));
+    }
+  }, [canRead]);
 
   useEffect(() => {
     const params = new URLSearchParams();
@@ -52,9 +57,11 @@ export default function Assets() {
         title="Assets"
         subtitle="Search and manage physical assets"
         actions={
-          <Link className="btn primary" to="/assets/new">
-            Add asset
-          </Link>
+          canEdit ? (
+            <Link className="btn primary" to="/assets/new">
+              Add asset
+            </Link>
+          ) : undefined
         }
       />
       {error ? <div className="alert error">{error}</div> : null}

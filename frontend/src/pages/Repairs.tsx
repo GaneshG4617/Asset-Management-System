@@ -1,11 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import type { AssetListItem, Repair } from '../types';
 
 export default function Repairs() {
+  const { canRead, canWrite } = useAuth();
+  const canEdit = canWrite('repairs');
   const [items, setItems] = useState<Repair[]>([]);
   const [assets, setAssets] = useState<AssetListItem[]>([]);
   const [error, setError] = useState('');
@@ -15,7 +18,9 @@ export default function Repairs() {
   async function load() {
     const [repairs, allAssets] = await Promise.all([
       api<Repair[]>('/api/repairs'),
-      api<AssetListItem[]>('/api/assets'),
+      canRead('assets')
+        ? api<AssetListItem[]>('/api/assets')
+        : Promise.resolve([] as AssetListItem[]),
     ]);
     setItems(repairs);
     setAssets(allAssets.filter((a) => !['DUMPED', 'UNDER_REPAIR'].includes(a.status)));
@@ -78,14 +83,16 @@ export default function Repairs() {
         title="Repairs"
         subtitle="Track assets sent for repair"
         actions={
-          <button type="button" className="btn primary" onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Cancel' : 'Send for repair'}
-          </button>
+          canEdit ? (
+            <button type="button" className="btn primary" onClick={() => setShowForm((v) => !v)}>
+              {showForm ? 'Cancel' : 'Send for repair'}
+            </button>
+          ) : undefined
         }
       />
       {error ? <div className="alert error">{error}</div> : null}
 
-      {showForm ? (
+      {showForm && canEdit ? (
         <form className="panel form-grid" onSubmit={onCreate}>
           <label>
             Asset
@@ -156,7 +163,7 @@ export default function Repairs() {
                     <StatusBadge status={r.status} />
                   </td>
                   <td>
-                    {r.status !== 'Completed' ? (
+                    {canEdit && r.status !== 'Completed' ? (
                       <button type="button" className="btn" onClick={() => setCompleteId(r.id)}>
                         Complete
                       </button>
