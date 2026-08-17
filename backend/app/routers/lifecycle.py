@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import require_read, require_write
 from app.models.asset import Asset, AssetAssignment, AssetRepair, AssetReturn
 from app.models.user import User
 from app.schemas.asset import (
@@ -45,7 +45,7 @@ def _assignment_out(asn: AssetAssignment) -> AssignmentOut:
 def list_assignments(
     current_only: bool = False,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("assignments")),
 ):
     query = db.query(AssetAssignment).options(
         joinedload(AssetAssignment.asset),
@@ -61,7 +61,7 @@ def list_assignments(
 def assign(
     body: AssignRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_write("assignments")),
 ):
     asn = lifecycle_service.assign_asset(db, body, current_user.full_name)
     asn = (
@@ -77,7 +77,7 @@ def assign(
 def return_asset(
     body: ReturnRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_write("returns")),
 ):
     ret = lifecycle_service.return_asset(db, body, current_user.full_name)
     ret = (
@@ -100,7 +100,7 @@ def return_asset(
 
 
 @router.get("/returns", response_model=list[ReturnOut])
-def list_returns(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+def list_returns(db: Session = Depends(get_db), _: User = Depends(require_read("returns"))):
     rows = (
         db.query(AssetReturn)
         .options(joinedload(AssetReturn.asset), joinedload(AssetReturn.employee))
@@ -127,7 +127,7 @@ def list_returns(db: Session = Depends(get_db), _: User = Depends(get_current_us
 def reassign(
     body: ReassignRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_write("assignments")),
 ):
     asn = lifecycle_service.reassign_asset(db, body, current_user.full_name)
     asn = (
@@ -140,7 +140,7 @@ def reassign(
 
 
 @router.get("/repairs", response_model=list[RepairOut])
-def list_repairs(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+def list_repairs(db: Session = Depends(get_db), _: User = Depends(require_read("repairs"))):
     rows = (
         db.query(AssetRepair)
         .options(joinedload(AssetRepair.asset))
@@ -170,7 +170,7 @@ def list_repairs(db: Session = Depends(get_db), _: User = Depends(get_current_us
 def create_repair(
     body: RepairCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_write("repairs")),
 ):
     repair = lifecycle_service.start_repair(db, body, current_user.full_name)
     repair = (
@@ -200,7 +200,7 @@ def complete_repair(
     repair_id: int,
     body: RepairComplete,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_write("repairs")),
 ):
     repair = lifecycle_service.complete_repair(db, repair_id, body, current_user.full_name)
     repair = (
@@ -229,7 +229,7 @@ def complete_repair(
 def dump_asset(
     body: DumpRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_write("assets")),
 ):
     asset = lifecycle_service.dump_asset(db, body, current_user.full_name)
     return {"id": asset.id, "asset_code": asset.asset_code, "status": asset.status}

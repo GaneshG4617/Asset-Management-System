@@ -16,7 +16,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import require_read
 from app.models.asset import Asset, AssetAssignment, AssetRepair
 from app.models.employee import Employee
 from app.models.user import User
@@ -174,7 +174,7 @@ def _export(
 def complete_asset_report(
     format: str = Query("json"),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("reports")),
 ):
     assets = (
         db.query(Asset)
@@ -238,7 +238,7 @@ def complete_asset_report(
 def employee_asset_report(
     format: str = Query("json"),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("reports")),
 ):
     asns = (
         db.query(AssetAssignment)
@@ -284,7 +284,7 @@ def employee_asset_report(
 def vendor_asset_report(
     format: str = Query("json"),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("reports")),
 ):
     assets = (
         db.query(Asset)
@@ -319,7 +319,7 @@ def vendor_asset_report(
 def repair_report(
     format: str = Query("json"),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("reports")),
 ):
     repairs = (
         db.query(AssetRepair)
@@ -367,7 +367,7 @@ def repair_report(
 def dumped_report(
     format: str = Query("json"),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("reports")),
 ):
     assets = (
         db.query(Asset)

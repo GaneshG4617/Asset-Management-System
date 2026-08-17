@@ -182,29 +182,71 @@ textarea {
   box-sizing: border-box;
 }
 
-.main:has(.settings-page) {
-  overflow: hidden;
-}
-
-.settings-page {
-  height: 100%;
-  overflow: hidden;
+.settings-tabs,
+.report-tabs {
   display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.15rem;
+  margin: -0.35rem 0 1.15rem;
+  border-bottom: 1px solid var(--line);
 }
 
-.settings-page .page-header {
-  margin-bottom: 0;
-  flex-shrink: 0;
+.settings-tabs button,
+.report-tabs button {
+  margin: 0 0 -1px;
+  padding: 0.65rem 1rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
 }
 
-.settings-page .panel {
-  margin-bottom: 0;
+.settings-tabs button:hover,
+.report-tabs button:hover {
+  color: var(--ink);
 }
 
-.settings-page .panel.narrow {
-  max-width: 520px;
+.settings-tabs button.active,
+.report-tabs button.active {
+  color: var(--ink);
+  border-bottom-color: var(--brand-strong);
+}
+
+.password-field {
+  position: relative;
+  display: block;
+}
+
+.password-field input {
+  padding-right: 2.7rem;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 0.3rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.password-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.password-toggle:hover,
+.password-toggle:focus-visible {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  outline: none;
 }
 
 .page-header {
@@ -249,15 +291,15 @@ textarea {
 }
 
 .btn.primary {
-  background: #7baac9;
-  border-color: #7baac9;
+  background: var(--brand-strong);
+  border-color: var(--brand-strong);
   color: #ffffff;
 }
 
 .btn.primary:hover {
-  background: #7baac9;
-  border-color: #7baac9;
-  opacity: 0.92;
+  background: #4e7f9e;
+  border-color: #4e7f9e;
+  opacity: 1;
 }
 
 .btn:disabled {
@@ -309,7 +351,7 @@ textarea {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
-  align-items: center;
+  align-items: flex-start;
   margin-bottom: 0.75rem;
 }
 
@@ -499,11 +541,35 @@ th {
   max-width: 16rem;
 }
 
+.form-grid .settings-access-select {
+  width: 140px;
+}
+
+.form-grid input:disabled,
+.form-grid select:disabled {
+  background: #f4f8fb;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.settings-access-table td {
+  vertical-align: middle;
+}
+
+.settings-access-table td:last-child {
+  width: 160px;
+}
+
+.settings-access-table + .muted {
+  margin: 0.55rem 0 0;
+}
+
 .form-actions {
   display: flex;
-  gap: 0.5rem;
+  gap: 0.75rem;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
 }
 
 .form-grid > .form-actions {
@@ -689,24 +755,59 @@ th {
   backdrop-filter: blur(2px);
   display: grid;
   place-items: center;
-  padding: 1rem;
+  padding: 1.25rem;
   z-index: 40;
 }
 
 .modal {
   width: min(520px, 100%);
+  max-height: min(88vh, 760px);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 18px;
-  padding: 1.25rem;
+  padding: 1.35rem 1.45rem 1.3rem;
   box-shadow: 0 20px 50px rgba(13, 23, 40, 0.22);
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.9rem;
+  overflow: hidden;
 }
 
 .modal h3 {
   margin: 0;
+  flex-shrink: 0;
+}
+
+.modal form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 0.2rem;
+}
+
+.modal textarea {
+  resize: vertical;
+  min-height: 4.5rem;
+}
+
+.modal .form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  flex-shrink: 0;
+  gap: 0.75rem;
+  margin-top: 0.15rem;
+  padding: 1rem 0 0.1rem;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.modal .form-actions .btn {
+  min-width: 7.25rem;
 }
 
 .checkbox-row {
@@ -748,40 +849,20 @@ label.checkbox {
 }
 
 .hint {
-  margin: 0;
+  margin: 0 0 0.65rem;
   color: var(--muted);
   font-size: 0.85rem;
 }
 
-.report-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.75rem;
-  margin-bottom: 1rem;
-}
-
-.report-card {
-  text-align: left;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  border-radius: var(--radius);
-  padding: 0.9rem;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
-}
-
-.report-card span {
+.report-empty {
+  margin: 0;
+  padding: 2.25rem 1rem;
+  text-align: center;
   color: var(--muted);
-  font-size: 0.88rem;
 }
 
-.report-card.active,
-.report-card:hover {
-  border-color: var(--brand);
-  background: var(--brand-soft);
+.report-table {
+  max-height: calc(100vh - 280px);
 }
 
 .table-scroll {
@@ -797,8 +878,7 @@ label.checkbox {
 }
 
 @media (max-width: 1100px) {
-  .stat-grid,
-  .report-grid {
+  .stat-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
@@ -833,16 +913,13 @@ label.checkbox {
     overflow: visible;
   }
 
-  .main:has(.settings-page),
-  .settings-page {
-    height: auto;
-    overflow: visible;
-  }
-
   .stat-grid,
-  .report-grid,
   .form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .report-tabs {
+    flex-wrap: wrap;
   }
 
   .page-header {

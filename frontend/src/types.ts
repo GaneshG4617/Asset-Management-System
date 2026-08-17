@@ -1,9 +1,22 @@
+export type ModuleKey =
+  | 'dashboard'
+  | 'employees'
+  | 'vendors'
+  | 'assets'
+  | 'assignments'
+  | 'repairs'
+  | 'returns'
+  | 'reports';
+
+export type AccessLevel = 'read' | 'write';
+
 export interface User {
   id: number;
   email: string;
   full_name: string;
   role: string;
   is_active: boolean;
+  permissions: Partial<Record<ModuleKey, AccessLevel | 'none'>>;
 }
 
 export interface Employee {

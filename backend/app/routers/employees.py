@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import require_read, require_write
 from app.models.asset import Asset, AssetAssignment, AssetHistory, AssetReturn
 from app.models.employee import Employee
 from app.models.user import User
@@ -22,7 +22,7 @@ def list_employees(
     status: str | None = None,
     department: str | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("employees")),
 ):
     query = db.query(Employee)
     if q:
@@ -43,7 +43,7 @@ def list_employees(
 def create_employee(
     body: EmployeeCreate,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_write("employees")),
 ):
     if db.query(Employee).filter(Employee.email == body.email).first():
         raise HTTPException(status_code=400, detail="Email already exists")
@@ -72,7 +72,7 @@ def create_employee(
 def get_employee(
     employee_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("employees")),
 ):
     emp = db.query(Employee).filter(Employee.id == employee_id).first()
     if not emp:
@@ -114,7 +114,7 @@ def update_employee(
     employee_id: int,
     body: EmployeeUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_write("employees")),
 ):
     emp = db.query(Employee).filter(Employee.id == employee_id).first()
     if not emp:
@@ -151,7 +151,7 @@ def update_employee(
 def delete_employee(
     employee_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_write("employees")),
 ):
     emp = db.query(Employee).filter(Employee.id == employee_id).first()
     if not emp:

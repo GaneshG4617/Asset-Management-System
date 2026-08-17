@@ -4,6 +4,8 @@ const COLORS: Record<string, string> = {
   UNDER_REPAIR: 'badge-amber',
   DUMPED: 'badge-slate',
   LOST: 'badge-red',
+  Admin: 'badge-blue',
+  User: 'badge-slate',
   Active: 'badge-green',
   Inactive: 'badge-slate',
   'In Progress': 'badge-amber',

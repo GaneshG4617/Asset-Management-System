@@ -1,44 +1,51 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import PageHeader from '../components/PageHeader';
 
 const REPORTS = [
   {
     key: 'complete-assets',
+    tab: 'All assets',
     title: 'Complete Asset Report',
     description: 'All assets with type, vendor, status, and current employee',
   },
   {
     key: 'employee-assets',
+    tab: 'By employee',
     title: 'Employee Asset Report',
     description: 'Currently assigned assets by employee',
   },
   {
     key: 'vendor-assets',
+    tab: 'By vendor',
     title: 'Vendor Asset Report',
     description: 'Assets grouped by purchase vendor and cost',
   },
   {
     key: 'repairs',
+    tab: 'Repairs',
     title: 'Repair Report',
     description: 'Repair tickets with problem, cost, and status',
   },
   {
     key: 'dumped',
+    tab: 'Dumped',
     title: 'Dumped Asset Report',
     description: 'Disposed assets with dump reason',
   },
 ] as const;
 
+type ReportKey = (typeof REPORTS)[number]['key'];
+
 export default function Reports() {
-  const [active, setActive] = useState<(typeof REPORTS)[number]['key']>('complete-assets');
+  const [active, setActive] = useState<ReportKey>('complete-assets');
   const [rows, setRows] = useState<Record<string, string>[]>([]);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
-  async function load(key: (typeof REPORTS)[number]['key']) {
+  async function load(key: ReportKey) {
     setActive(key);
     setLoading(true);
     setError('');
@@ -52,6 +59,10 @@ export default function Reports() {
       setLoading(false);
     }
   }
+
+  useEffect(() => {
+    void load('complete-assets');
+  }, []);
 
   async function download(format: 'xlsx' | 'pdf') {
     setDownloadOpen(false);
@@ -72,69 +83,77 @@ export default function Reports() {
     }
   }
 
+  const current = REPORTS.find((r) => r.key === active);
   const columns = rows[0] ? Object.keys(rows[0]) : [];
 
   return (
     <div>
-      <PageHeader title="Reports" subtitle="Five core operational reports" />
+      <PageHeader title="Reports" subtitle="Operational reports you can view and download" />
       {error ? <div className="alert error">{error}</div> : null}
 
-      <div className="report-grid">
+      <div className="report-tabs" role="tablist" aria-label="Report type">
         {REPORTS.map((r) => (
           <button
             key={r.key}
             type="button"
-            className={`report-card ${active === r.key ? 'active' : ''}`}
+            role="tab"
+            aria-selected={active === r.key}
+            className={active === r.key ? 'active' : ''}
             onClick={() => void load(r.key)}
           >
-            <strong>{r.title}</strong>
-            <span>{r.description}</span>
+            {r.tab}
           </button>
         ))}
       </div>
 
       <section className="panel">
         <div className="panel-toolbar">
-          <h2>{REPORTS.find((r) => r.key === active)?.title}</h2>
+          <div>
+            <h2>{current?.title}</h2>
+            <p className="muted">{current?.description}</p>
+          </div>
           <div className="page-actions">
-            <button type="button" className="btn" onClick={() => void load(active)}>
+            <button type="button" className="btn" onClick={() => void load(active)} disabled={loading}>
               Refresh
             </button>
             <button
               type="button"
               className="btn primary"
               onClick={() => setDownloadOpen(true)}
-              disabled={!rows.length || downloading}
+              disabled={!rows.length || downloading || loading}
             >
               {downloading ? 'Downloading…' : 'Download'}
             </button>
           </div>
         </div>
         {loading ? (
-          <p className="muted">Loading…</p>
+          <p className="report-empty">Loading report…</p>
         ) : rows.length === 0 ? (
-          <p className="muted">Select a report or no rows available.</p>
+          <p className="report-empty">No rows in this report yet.</p>
         ) : (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  {columns.map((c) => (
-                    <th key={c}>{c.replaceAll('_', ' ')}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row, idx) => (
-                  <tr key={idx}>
+          <>
+            <p className="hint">{rows.length} {rows.length === 1 ? 'row' : 'rows'}</p>
+            <div className="table-scroll report-table">
+              <table>
+                <thead>
+                  <tr>
                     {columns.map((c) => (
-                      <td key={c}>{row[c] ?? '—'}</td>
+                      <th key={c}>{c.replaceAll('_', ' ')}</th>
                     ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {rows.map((row, idx) => (
+                    <tr key={idx}>
+                      {columns.map((c) => (
+                        <td key={c}>{row[c] ?? '—'}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
 
@@ -142,7 +161,7 @@ export default function Reports() {
         <div className="modal-backdrop" onClick={() => setDownloadOpen(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h3>Download report</h3>
-            <p className="muted">Choose a file format for {REPORTS.find((r) => r.key === active)?.title}.</p>
+            <p className="muted">Choose a file format for {current?.title}.</p>
             <div className="form-actions">
               <button type="button" className="btn" onClick={() => setDownloadOpen(false)}>
                 Cancel

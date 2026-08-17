@@ -3,7 +3,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import require_read
 from app.models.asset import Asset, AssetHistory, AssetType
 from app.models.user import User
 from app.schemas.dashboard import DashboardOut, RecentActivity, StatusCount, TypeCount
@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 
 @router.get("", response_model=DashboardOut)
-def get_dashboard(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+def get_dashboard(db: Session = Depends(get_db), _: User = Depends(require_read("dashboard"))):
     total = db.query(func.count(Asset.id)).scalar() or 0
 
     status_rows = db.query(Asset.status, func.count(Asset.id)).group_by(Asset.status).all()

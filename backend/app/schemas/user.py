@@ -1,0 +1,20 @@
+from pydantic import BaseModel, EmailStr, Field
+
+from app.schemas.auth import UserOut
+
+
+class UserCreate(BaseModel):
+    email: EmailStr
+    full_name: str = Field(min_length=1, max_length=255)
+    password: str = Field(min_length=6)
+    permissions: dict[str, str] = {}
+
+
+class UserUpdate(BaseModel):
+    full_name: str | None = Field(default=None, min_length=1, max_length=255)
+    is_active: bool | None = None
+    permissions: dict[str, str] | None = None
+
+
+class UserListOut(UserOut):
+    pass

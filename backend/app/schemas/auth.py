@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 
 
 class Token(BaseModel):
@@ -12,10 +12,38 @@ class UserOut(BaseModel):
     full_name: str
     role: str
     is_active: bool
+    permissions: dict[str, str] = {}
 
     model_config = {"from_attributes": True}
 
 
 class PasswordChange(BaseModel):
     current_password: str
-    new_password: str
+    new_password: str = Field(min_length=6)
+
+
+class ForgotPasswordEmail(BaseModel):
+    email: EmailStr
+
+
+class ForgotPasswordOtp(BaseModel):
+    email: EmailStr
+    otp: str = Field(min_length=6, max_length=6)
+
+
+class PasswordReset(BaseModel):
+    reset_token: str
+    new_password: str = Field(min_length=6)
+
+
+class EmailExistsOut(BaseModel):
+    exists: bool = True
+
+
+class MessageOut(BaseModel):
+    message: str
+
+
+class ResetTokenOut(BaseModel):
+    reset_token: str
+    message: str = "OTP verified"

@@ -45,7 +45,7 @@ class Asset(Base):
     received_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     location: Mapped[str | None] = mapped_column(String(100), nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="AVAILABLE", index=True)
-    condition: Mapped[str] = mapped_column(String(50), nullable=False, default="Good")
+    condition: Mapped[str] = mapped_column(String(50), nullable=False, default="Refurbished")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     dumped_at: Mapped[date | None] = mapped_column(Date, nullable=True)
     dump_reason: Mapped[str | None] = mapped_column(Text, nullable=True)

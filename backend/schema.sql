@@ -50,12 +50,13 @@ CREATE TABLE users (
     full_name       VARCHAR(255) NOT NULL,
     hashed_password VARCHAR(255) NOT NULL,
     role            VARCHAR(50)  NOT NULL DEFAULT 'Admin',
+    permissions     JSONB        NOT NULL DEFAULT '{}'::jsonb,
     is_active       BOOLEAN      NOT NULL DEFAULT TRUE,
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
 
     CONSTRAINT uq_users_email UNIQUE (email),
-    CONSTRAINT ck_users_role CHECK (role IN ('Admin')),
+    CONSTRAINT ck_users_role CHECK (role IN ('Admin', 'User')),
     CONSTRAINT ck_users_email_format CHECK (position('@' IN email) > 1)
 );
 
@@ -66,6 +67,20 @@ BEFORE UPDATE ON users
 FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
 
 COMMENT ON TABLE users IS 'Application login accounts (IT Admin). Separate from employees.';
+
+CREATE TABLE password_reset_otps (
+    id          SERIAL PRIMARY KEY,
+    email       VARCHAR(255) NOT NULL,
+    otp_hash    VARCHAR(255) NOT NULL,
+    expires_at  TIMESTAMPTZ  NOT NULL,
+    attempts    INTEGER      NOT NULL DEFAULT 0,
+    used_at     TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX ix_password_reset_otps_email ON password_reset_otps (email);
+
+COMMENT ON TABLE password_reset_otps IS 'Hashed one-time codes for unauthenticated password resets.';
 
 -- =============================================================================
 -- 2) EMPLOYEES
@@ -215,7 +230,7 @@ CREATE TABLE assets (
     received_date   DATE           NULL,
     location        VARCHAR(100)   NULL,
     status          VARCHAR(50)    NOT NULL DEFAULT 'AVAILABLE',
-    condition       VARCHAR(50)    NOT NULL DEFAULT 'Good',
+    condition       VARCHAR(50)    NOT NULL DEFAULT 'Refurbished',
     notes           TEXT           NULL,
     dumped_at       DATE           NULL,
     dump_reason     TEXT           NULL,
@@ -232,7 +247,7 @@ CREATE TABLE assets (
         status IN ('AVAILABLE', 'ASSIGNED', 'UNDER_REPAIR', 'DUMPED', 'LOST')
     ),
     CONSTRAINT ck_assets_condition CHECK (
-        condition IN ('New', 'Good', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete')
+        condition IN ('New', 'Refurbished', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete')
     ),
     CONSTRAINT ck_assets_purchase_cost CHECK (
         purchase_cost IS NULL OR purchase_cost >= 0
@@ -340,7 +355,7 @@ CREATE TABLE asset_assignments (
         returned_date IS NULL OR returned_date >= assigned_date
     ),
     CONSTRAINT ck_asset_assignments_condition CHECK (
-        condition IS NULL OR condition IN ('New', 'Good', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete')
+        condition IS NULL OR condition IN ('New', 'Refurbished', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete')
     )
 );
 
@@ -378,7 +393,7 @@ CREATE TABLE asset_returns (
     CONSTRAINT fk_asset_returns_assignment
         FOREIGN KEY (assignment_id) REFERENCES asset_assignments (id) ON DELETE SET NULL,
     CONSTRAINT ck_asset_returns_condition CHECK (
-        condition IS NULL OR condition IN ('New', 'Good', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete')
+        condition IS NULL OR condition IN ('New', 'Refurbished', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete')
     )
 );
 

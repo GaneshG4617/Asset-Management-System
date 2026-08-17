@@ -54,7 +54,7 @@ class AssetCreate(BaseModel):
     purchase_cost: Decimal | None = None
     received_date: date | None = None
     location: str | None = None
-    condition: str = "Good"
+    condition: str = "Refurbished"
     specifications: AssetSpecBase | None = None
 
 
@@ -137,14 +137,14 @@ class AssignRequest(BaseModel):
     asset_id: int
     employee_id: int
     assigned_date: date
-    condition: str | None = "Good"
+    condition: str | None = "Refurbished"
     remarks: str | None = None
 
 
 class ReturnRequest(BaseModel):
     asset_id: int
     return_date: date
-    condition: str | None = "Good"
+    condition: str | None = "Refurbished"
     accessories: dict[str, bool] | None = None
     remarks: str | None = None
 

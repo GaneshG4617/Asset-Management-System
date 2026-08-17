@@ -8,7 +8,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal, engine
-from app.routers import assets, auth, dashboard, employees, lifecycle, reports, vendors
+from app.routers import assets, auth, dashboard, employees, lifecycle, reports, users, vendors
 from app.seed import run_seed
 
 settings = get_settings()
@@ -49,6 +49,7 @@ async def database_unavailable_handler(_request: Request, _exc: OperationalError
 
 
 app.include_router(auth.router)
+app.include_router(users.router)
 app.include_router(employees.router)
 app.include_router(vendors.router)
 app.include_router(assets.router)

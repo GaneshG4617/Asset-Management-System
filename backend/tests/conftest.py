@@ -47,6 +47,7 @@ engine = create_engine(TEST_DATABASE_URL, pool_pre_ping=True)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 TABLES_IN_TRUNCATE_ORDER = (
+    "password_reset_otps",
     "asset_history",
     "asset_repairs",
     "asset_returns",

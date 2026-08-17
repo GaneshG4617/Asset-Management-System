@@ -31,6 +31,18 @@ class Settings(BaseSettings):
     # When true, inserts sample employees/assets on first empty DB
     seed_demo_data: bool = False
 
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    otp_expire_minutes: int = 10
+    otp_resend_seconds: int = 60
+
+    @property
+    def smtp_from_address(self) -> str:
+        return self.smtp_from.strip() or self.smtp_user
+
     @property
     def database_url(self) -> str:
         user = quote_plus(self.db_user)

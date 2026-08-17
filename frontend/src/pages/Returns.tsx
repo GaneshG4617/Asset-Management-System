@@ -1,10 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import PageHeader from '../components/PageHeader';
 import type { AssetListItem, AssetReturn } from '../types';
 
 export default function Returns() {
+  const { canRead, canWrite } = useAuth();
+  const canEdit = canWrite('returns');
   const [items, setItems] = useState<AssetReturn[]>([]);
   const [assigned, setAssigned] = useState<AssetListItem[]>([]);
   const [error, setError] = useState('');
@@ -13,7 +16,9 @@ export default function Returns() {
   async function load() {
     const [returns, assets] = await Promise.all([
       api<AssetReturn[]>('/api/returns'),
-      api<AssetListItem[]>('/api/assets?status=ASSIGNED'),
+      canRead('assets')
+        ? api<AssetListItem[]>('/api/assets?status=ASSIGNED')
+        : Promise.resolve([] as AssetListItem[]),
     ]);
     setItems(returns);
     setAssigned(assets);
@@ -57,14 +62,16 @@ export default function Returns() {
         title="Returns"
         subtitle="Employees returning assets to inventory"
         actions={
-          <button type="button" className="btn primary" onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Cancel' : 'Return asset'}
-          </button>
+          canEdit ? (
+            <button type="button" className="btn primary" onClick={() => setShowForm((v) => !v)}>
+              {showForm ? 'Cancel' : 'Return asset'}
+            </button>
+          ) : undefined
         }
       />
       {error ? <div className="alert error">{error}</div> : null}
 
-      {showForm ? (
+      {showForm && canEdit ? (
         <form className="panel form-grid" onSubmit={onSubmit}>
           <label>
             Assigned asset
@@ -83,8 +90,8 @@ export default function Returns() {
           </label>
           <label>
             Condition
-            <select name="condition" defaultValue="Good">
-              <option>Good</option>
+            <select name="condition" defaultValue="Refurbished">
+              <option>Refurbished</option>
               <option>Fair</option>
               <option>Damaged</option>
             </select>
