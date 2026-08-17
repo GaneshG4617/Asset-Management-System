@@ -35,6 +35,8 @@ export default function Reports() {
   const [rows, setRows] = useState<Record<string, string>[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [downloadOpen, setDownloadOpen] = useState(false);
+  const [downloading, setDownloading] = useState(false);
 
   async function load(key: (typeof REPORTS)[number]['key']) {
     setActive(key);
@@ -51,20 +53,23 @@ export default function Reports() {
     }
   }
 
-  function downloadCsv() {
-    void (async () => {
-      try {
-        const blob = await api<Blob>(`/api/reports/${active}?format=csv`);
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${active}.csv`;
-        a.click();
-        URL.revokeObjectURL(url);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'CSV download failed');
-      }
-    })();
+  async function download(format: 'xlsx' | 'pdf') {
+    setDownloadOpen(false);
+    setDownloading(true);
+    setError('');
+    try {
+      const blob = await api<Blob>(`/api/reports/${active}?format=${format}`);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${active.replaceAll('-', '_')}.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Download failed');
+    } finally {
+      setDownloading(false);
+    }
   }
 
   const columns = rows[0] ? Object.keys(rows[0]) : [];
@@ -95,8 +100,13 @@ export default function Reports() {
             <button type="button" className="btn" onClick={() => void load(active)}>
               Refresh
             </button>
-            <button type="button" className="btn primary" onClick={downloadCsv} disabled={!rows.length}>
-              Export CSV
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => setDownloadOpen(true)}
+              disabled={!rows.length || downloading}
+            >
+              {downloading ? 'Downloading…' : 'Download'}
             </button>
           </div>
         </div>
@@ -127,6 +137,26 @@ export default function Reports() {
           </div>
         )}
       </section>
+
+      {downloadOpen ? (
+        <div className="modal-backdrop" onClick={() => setDownloadOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Download report</h3>
+            <p className="muted">Choose a file format for {REPORTS.find((r) => r.key === active)?.title}.</p>
+            <div className="form-actions">
+              <button type="button" className="btn" onClick={() => setDownloadOpen(false)}>
+                Cancel
+              </button>
+              <button type="button" className="btn primary" onClick={() => void download('xlsx')}>
+                Excel
+              </button>
+              <button type="button" className="btn primary" onClick={() => void download('pdf')}>
+                PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

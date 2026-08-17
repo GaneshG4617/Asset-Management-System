@@ -62,7 +62,12 @@ export async function api<T>(
   }
   if (res.status === 204) return undefined as T;
   const contentType = res.headers.get('content-type') || '';
-  if (contentType.includes('text/csv')) {
+  if (
+    contentType.includes('text/csv') ||
+    contentType.includes('application/pdf') ||
+    contentType.includes('spreadsheetml') ||
+    contentType.includes('ms-excel')
+  ) {
     return (await res.blob()) as T;
   }
   return res.json();

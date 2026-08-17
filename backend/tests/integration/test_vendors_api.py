@@ -66,5 +66,13 @@ def test_get_nonexistent_vendor(client: TestClient, auth_headers: dict):
 
 
 @pytest.mark.integration
+def test_delete_vendor(client: TestClient, auth_headers: dict, vendor_a: Vendor):
+    response = client.delete(f"/api/vendors/{vendor_a.id}", headers=auth_headers)
+    assert response.status_code == 204
+    listed = client.get("/api/vendors", headers=auth_headers)
+    assert all(v["id"] != vendor_a.id for v in listed.json())
+
+
+@pytest.mark.integration
 def test_vendors_require_auth(client: TestClient):
     assert client.get("/api/vendors").status_code == 401

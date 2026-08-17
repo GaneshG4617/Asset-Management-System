@@ -33,6 +33,22 @@ def test_create_and_list_employee(client: TestClient, auth_headers: dict):
 
 
 @pytest.mark.integration
+def test_create_employee_requires_code(client: TestClient, auth_headers: dict):
+    response = client.post(
+        "/api/employees",
+        headers=auth_headers,
+        json={
+            "name": "No Code",
+            "email": "nocode@company.com",
+            "department": "IT",
+            "designation": "Eng",
+            "location": "Pune",
+        },
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.integration
 def test_duplicate_employee_email_rejected(
     client: TestClient, auth_headers: dict, employee_a: Employee
 ):
@@ -40,6 +56,7 @@ def test_duplicate_employee_email_rejected(
         "/api/employees",
         headers=auth_headers,
         json={
+            "employee_code": "EMPCLONE",
             "name": "Clone",
             "email": employee_a.email,
             "department": "IT",
@@ -72,6 +89,23 @@ def test_get_and_update_employee(
 def test_get_nonexistent_employee(client: TestClient, auth_headers: dict):
     response = client.get("/api/employees/99999", headers=auth_headers)
     assert response.status_code == 404
+
+
+@pytest.mark.integration
+def test_delete_employee(client: TestClient, auth_headers: dict, employee_b: Employee):
+    response = client.delete(f"/api/employees/{employee_b.id}", headers=auth_headers)
+    assert response.status_code == 204
+    listed = client.get("/api/employees", headers=auth_headers)
+    assert all(e["id"] != employee_b.id for e in listed.json())
+
+
+@pytest.mark.integration
+def test_delete_employee_blocked_when_assigned(
+    client: TestClient, auth_headers: dict, employee_a: Employee, assigned_asset
+):
+    response = client.delete(f"/api/employees/{employee_a.id}", headers=auth_headers)
+    assert response.status_code == 400
+    assert "Return all assigned assets" in response.json()["detail"]
 
 
 @pytest.mark.integration

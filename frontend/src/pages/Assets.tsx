@@ -13,27 +13,7 @@ export default function Assets() {
   const [status, setStatus] = useState('');
   const [assetTypeId, setAssetTypeId] = useState('');
   const [vendorId, setVendorId] = useState('');
-  const [brand, setBrand] = useState('');
   const [error, setError] = useState('');
-
-  async function load() {
-    const params = new URLSearchParams();
-    if (q) params.set('q', q);
-    if (status) params.set('status', status);
-    if (assetTypeId) params.set('asset_type_id', assetTypeId);
-    if (vendorId) params.set('vendor_id', vendorId);
-    if (brand) params.set('brand', brand);
-    setItems(await api<AssetListItem[]>(`/api/assets?${params}`));
-  }
-
-  useEffect(() => {
-    Promise.all([
-      api<AssetType[]>('/api/assets/types'),
-      api<Vendor[]>('/api/vendors'),
-      load(),
-    ]).catch((e) => setError(e.message));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     api<AssetType[]>('/api/assets/types')
@@ -46,9 +26,25 @@ export default function Assets() {
         );
         setTypes([...normal, ...other]);
       })
-      .catch(() => undefined);
-    api<Vendor[]>('/api/vendors').then(setVendors).catch(() => undefined);
+      .catch((e) => setError(e.message));
+    api<Vendor[]>('/api/vendors').then(setVendors).catch((e) => setError(e.message));
   }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (status) params.set('status', status);
+    if (assetTypeId) params.set('asset_type_id', assetTypeId);
+    if (vendorId) params.set('vendor_id', vendorId);
+
+    const timer = window.setTimeout(() => {
+      api<AssetListItem[]>(`/api/assets?${params}`)
+        .then(setItems)
+        .catch((e) => setError(e.message));
+    }, q ? 250 : 0);
+
+    return () => window.clearTimeout(timer);
+  }, [q, status, assetTypeId, vendorId]);
 
   return (
     <div>
@@ -65,10 +61,9 @@ export default function Assets() {
 
       <div className="toolbar filters">
         <input
-          placeholder="Asset ID, serial, employee, brand, model, vendor…"
+          placeholder="Search here"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && void load()}
         />
         <select value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">All statuses</option>
@@ -94,10 +89,6 @@ export default function Assets() {
             </option>
           ))}
         </select>
-        <input placeholder="Brand" value={brand} onChange={(e) => setBrand(e.target.value)} />
-        <button type="button" className="btn" onClick={() => void load()}>
-          Apply
-        </button>
       </div>
 
       <section className="panel">
