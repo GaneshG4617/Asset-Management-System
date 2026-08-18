@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { formatAssetTypeName } from '../format';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import type { DashboardData } from '../types';
@@ -18,6 +19,19 @@ export default function Dashboard() {
   }, []);
 
   const statusMap = Object.fromEntries((data?.by_status || []).map((s) => [s.status, s.count]));
+  const featuredTypes = [
+    { type_code: 'LAPTOP', type_name: 'Laptop' },
+    { type_code: 'DESKTOP', type_name: 'Desktop' },
+  ];
+  const typeRows = data
+    ? [
+        ...featuredTypes.map((featured) => {
+          const match = data.by_type.find((t) => t.type_code === featured.type_code);
+          return match ?? { ...featured, count: 0 };
+        }),
+        ...data.by_type.filter((t) => t.type_code !== 'LAPTOP' && t.type_code !== 'DESKTOP'),
+      ]
+    : [];
 
   return (
     <div>
@@ -43,22 +57,29 @@ export default function Dashboard() {
           <div className="two-col">
             <section className="panel">
               <h2>Asset types</h2>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Type</th>
-                    <th>Count</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.by_type.map((t) => (
-                    <tr key={t.type_code}>
-                      <td>{t.type_name}</td>
-                      <td>{t.count}</td>
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Type</th>
+                      <th>Count</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {typeRows.map((t) => (
+                      <tr
+                        key={t.type_code}
+                        className={
+                          t.type_code === 'LAPTOP' || t.type_code === 'DESKTOP' ? 'row-featured' : undefined
+                        }
+                      >
+                        <td>{formatAssetTypeName(t.type_name)}</td>
+                        <td>{t.count}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </section>
 
             <section className="panel">

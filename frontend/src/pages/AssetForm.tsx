@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { formatAssetTypeName } from '../format';
 import PageHeader from '../components/PageHeader';
 import type { AssetDetail, AssetType, Vendor } from '../types';
 
@@ -12,13 +13,101 @@ type SpecField = {
   options?: string[];
 };
 
+type SpecSection = {
+  heading: string;
+  fields: SpecField[];
+};
+
 type TypeProfile = {
   heading: string;
   brandLabel: string;
   modelLabel: string;
   serialLabel: string;
+  help?: string;
   specs: SpecField[];
+  sections?: SpecSection[];
 };
+
+const SPEC_COLUMNS = new Set([
+  'processor',
+  'generation',
+  'ram',
+  'ram_type',
+  'storage',
+  'storage_type',
+  'gpu',
+  'gpu_memory',
+  'operating_system',
+  'screen_size',
+  'resolution',
+  'panel_type',
+  'ports',
+  'connection_type',
+  'storage_capacity',
+  'interface',
+  'cable_type',
+  'length',
+  'connector',
+]);
+
+const NOT_APPLICABLE = 'Not Applicable';
+const ENTER_MANUALLY = '__enter_manually__';
+
+const PROCESSOR_OPTIONS = [
+  'Intel Core i3',
+  'Intel Core i5',
+  'Intel Core i7',
+  'Intel Core i9',
+  'AMD Ryzen 3',
+  'AMD Ryzen 5',
+  'AMD Ryzen 7',
+  'AMD Ryzen 9',
+  'Apple M1',
+  'Apple M2',
+  'Apple M3',
+];
+
+const GENERATION_OPTIONS = [
+  '8th Gen',
+  '9th Gen',
+  '10th Gen',
+  '11th Gen',
+  '12th Gen',
+  '13th Gen',
+  '14th Gen',
+  'Ryzen 5000',
+  'Ryzen 7000',
+  'Ryzen 8000',
+];
+
+const RAM_SIZE_OPTIONS = ['4 GB', '8 GB', '16 GB', '32 GB', '64 GB'];
+const RAM_TYPE_OPTIONS = ['DDR3', 'DDR4', 'DDR5'];
+const STORAGE_SIZE_OPTIONS = ['128 GB', '256 GB', '512 GB', '1 TB', '2 TB'];
+const STORAGE_TYPE_OPTIONS = ['SSD', 'HDD', 'NVMe'];
+const GPU_OPTIONS = ['Integrated', 'Intel Iris Xe', 'NVIDIA GeForce GTX', 'NVIDIA GeForce RTX', 'AMD Radeon'];
+const GPU_MEMORY_OPTIONS = ['Shared', '2 GB', '4 GB', '6 GB', '8 GB', '12 GB', '16 GB'];
+const OS_OPTIONS = ['Windows 10', 'Windows 10 Pro', 'Windows 11', 'Windows 11 Pro', 'Ubuntu', 'macOS'];
+const LAPTOP_SCREEN_OPTIONS = ['13 inch', '14 inch', '15.6 inch', '16 inch', '17 inch'];
+const DESKTOP_SCREEN_OPTIONS = ['19 inch', '21.5 inch', '22 inch', '24 inch', '27 inch', '32 inch'];
+const RESOLUTION_OPTIONS = ['1366x768', '1920x1080', '2560x1440', '3840x2160'];
+const PANEL_OPTIONS = ['IPS', 'VA', 'TN', 'OLED'];
+const CONNECTION_OPTIONS = ['Wired', 'Wireless', 'Bluetooth'];
+const ADAPTER_WATTAGE_OPTIONS = ['45W', '65W', '90W', '100W', '120W', '135W', '180W'];
+const ADAPTER_CONNECTOR_OPTIONS = ['USB-C', 'Barrel 4.5 mm', 'Barrel 7.4 mm', 'MagSafe'];
+const SCREEN_BRAND_OPTIONS = ['Dell', 'HP', 'Lenovo', 'Samsung', 'LG', 'Acer', 'ASUS'];
+const PERIPHERAL_BRAND_OPTIONS = ['Dell', 'HP', 'Lenovo', 'Logitech', 'Microsoft'];
+
+const computerSpecs: SpecField[] = [
+  { key: 'processor', label: 'Processor', options: PROCESSOR_OPTIONS },
+  { key: 'generation', label: 'Generation', options: GENERATION_OPTIONS },
+  { key: 'ram', label: 'RAM', options: RAM_SIZE_OPTIONS },
+  { key: 'ram_type', label: 'RAM type', options: RAM_TYPE_OPTIONS },
+  { key: 'storage', label: 'Storage', options: STORAGE_SIZE_OPTIONS },
+  { key: 'storage_type', label: 'Storage type', options: STORAGE_TYPE_OPTIONS },
+  { key: 'gpu', label: 'GPU', options: GPU_OPTIONS },
+  { key: 'gpu_memory', label: 'GPU memory', options: GPU_MEMORY_OPTIONS },
+  { key: 'operating_system', label: 'Operating system', options: OS_OPTIONS },
+];
 
 function profileFor(code: string | undefined): TypeProfile {
   const computer: TypeProfile = {
@@ -26,22 +115,85 @@ function profileFor(code: string | undefined): TypeProfile {
     brandLabel: 'Brand',
     modelLabel: 'Model',
     serialLabel: 'Serial number',
-    specs: [
-      { key: 'processor', label: 'Processor', placeholder: 'e.g. Intel i5' },
-      { key: 'generation', label: 'Generation', placeholder: 'e.g. 12th Gen' },
-      { key: 'ram', label: 'RAM', placeholder: 'e.g. 16 GB' },
-      { key: 'ram_type', label: 'RAM type', options: ['DDR3', 'DDR4', 'DDR5'] },
-      { key: 'storage', label: 'Storage', placeholder: 'e.g. 512 GB' },
-      { key: 'storage_type', label: 'Storage type', options: ['SSD', 'HDD', 'NVMe'] },
-      { key: 'gpu', label: 'GPU' },
-      { key: 'gpu_memory', label: 'GPU memory' },
-      { key: 'operating_system', label: 'Operating system' },
-    ],
+    specs: computerSpecs,
   };
 
   switch (code) {
     case 'CPU':
       return computer;
+    case 'LAPTOP':
+      return {
+        heading: 'Laptop specifications',
+        brandLabel: 'Brand',
+        modelLabel: 'Model',
+        serialLabel: 'Serial number',
+        help: 'Register the laptop and its adapter together.',
+        specs: [
+          ...computerSpecs,
+          { key: 'screen_size', label: 'Screen size', options: LAPTOP_SCREEN_OPTIONS },
+          { key: 'resolution', label: 'Resolution', options: RESOLUTION_OPTIONS },
+        ],
+        sections: [
+          {
+            heading: 'Adapter',
+            fields: [
+              { key: 'adapter_brand', label: 'Adapter brand', options: SCREEN_BRAND_OPTIONS },
+              { key: 'adapter_model', label: 'Adapter model' },
+              { key: 'adapter_wattage', label: 'Wattage', options: ADAPTER_WATTAGE_OPTIONS },
+              { key: 'adapter_connector', label: 'Connector', options: ADAPTER_CONNECTOR_OPTIONS },
+            ],
+          },
+        ],
+      };
+    case 'DESKTOP':
+      return {
+        heading: 'Desktop kit',
+        brandLabel: 'Brand',
+        modelLabel: 'Model',
+        serialLabel: 'Serial number',
+        help: 'A desktop kit includes screen, CPU, keyboard, and mouse.',
+        specs: [],
+        sections: [
+          {
+            heading: 'CPU',
+            fields: computerSpecs,
+          },
+          {
+            heading: 'Screen',
+            fields: [
+              { key: 'screen_brand', label: 'Screen brand', options: SCREEN_BRAND_OPTIONS },
+              { key: 'screen_model', label: 'Screen model' },
+              { key: 'screen_size', label: 'Screen size', options: DESKTOP_SCREEN_OPTIONS },
+              { key: 'resolution', label: 'Resolution', options: RESOLUTION_OPTIONS },
+              { key: 'panel_type', label: 'Panel type', options: PANEL_OPTIONS },
+            ],
+          },
+          {
+            heading: 'Keyboard',
+            fields: [
+              { key: 'keyboard_brand', label: 'Keyboard brand', options: PERIPHERAL_BRAND_OPTIONS },
+              { key: 'keyboard_model', label: 'Keyboard model' },
+              {
+                key: 'keyboard_connection',
+                label: 'Connection',
+                options: CONNECTION_OPTIONS,
+              },
+            ],
+          },
+          {
+            heading: 'Mouse',
+            fields: [
+              { key: 'mouse_brand', label: 'Mouse brand', options: PERIPHERAL_BRAND_OPTIONS },
+              { key: 'mouse_model', label: 'Mouse model' },
+              {
+                key: 'mouse_connection',
+                label: 'Connection',
+                options: CONNECTION_OPTIONS,
+              },
+            ],
+          },
+        ],
+      };
     case 'MONITOR':
       return {
         heading: 'Monitor specifications',
@@ -49,10 +201,10 @@ function profileFor(code: string | undefined): TypeProfile {
         modelLabel: 'Model',
         serialLabel: 'Serial number',
         specs: [
-          { key: 'screen_size', label: 'Screen size', placeholder: 'e.g. 24 inch' },
-          { key: 'resolution', label: 'Resolution', placeholder: 'e.g. 1920x1080' },
-          { key: 'panel_type', label: 'Panel type', options: ['IPS', 'VA', 'TN', 'OLED'] },
-          { key: 'ports', label: 'Ports', placeholder: 'e.g. HDMI, DP, VGA' },
+          { key: 'screen_size', label: 'Screen size', options: DESKTOP_SCREEN_OPTIONS },
+          { key: 'resolution', label: 'Resolution', options: RESOLUTION_OPTIONS },
+          { key: 'panel_type', label: 'Panel type', options: PANEL_OPTIONS },
+          { key: 'ports', label: 'Ports', options: ['HDMI', 'DisplayPort', 'HDMI + DP', 'HDMI + VGA', 'Multiple'] },
         ],
       };
     case 'KEYBD':
@@ -79,8 +231,8 @@ function profileFor(code: string | undefined): TypeProfile {
         modelLabel: 'Model',
         serialLabel: 'Serial number',
         specs: [
-          { key: 'storage_capacity', label: 'Capacity', placeholder: 'e.g. 1 TB' },
-          { key: 'storage_type', label: 'Type', options: ['SSD', 'HDD', 'NVMe'] },
+          { key: 'storage_capacity', label: 'Capacity', options: STORAGE_SIZE_OPTIONS },
+          { key: 'storage_type', label: 'Type', options: STORAGE_TYPE_OPTIONS },
           { key: 'interface', label: 'Interface', options: ['SATA', 'NVMe', 'USB', 'PCIe'] },
         ],
       };
@@ -91,9 +243,9 @@ function profileFor(code: string | undefined): TypeProfile {
         modelLabel: 'Model',
         serialLabel: 'Serial number',
         specs: [
-          { key: 'storage_capacity', label: 'Capacity', placeholder: 'e.g. 8 GB' },
-          { key: 'ram_type', label: 'RAM type', options: ['DDR3', 'DDR4', 'DDR5'] },
-          { key: 'interface', label: 'Interface', placeholder: 'e.g. DIMM, SODIMM' },
+          { key: 'storage_capacity', label: 'Capacity', options: RAM_SIZE_OPTIONS },
+          { key: 'ram_type', label: 'RAM type', options: RAM_TYPE_OPTIONS },
+          { key: 'interface', label: 'Interface', options: ['DIMM', 'SODIMM'] },
         ],
       };
     case 'PWRCABLE':
@@ -197,6 +349,86 @@ function profileFor(code: string | undefined): TypeProfile {
   }
 }
 
+function isListedSpec(value: string, options: string[]) {
+  return !value || value === NOT_APPLICABLE || options.includes(value);
+}
+
+function SpecInput({
+  field,
+  specs,
+  setSpecs,
+}: {
+  field: SpecField;
+  specs: Record<string, string>;
+  setSpecs: (next: Record<string, string>) => void;
+}) {
+  const value = specs[field.key] || '';
+  const [forcedManual, setForcedManual] = useState(false);
+  const setValue = (next: string) => setSpecs({ ...specs, [field.key]: next });
+
+  if (!field.options) {
+    return (
+      <label>
+        {field.label}
+        <input value={value} onChange={(e) => setValue(e.target.value)} placeholder={field.placeholder} />
+      </label>
+    );
+  }
+
+  const listed = isListedSpec(value, field.options);
+  const manual = forcedManual || Boolean(value && !listed);
+
+  return (
+    <label>
+      <span className="spec-choice-head">
+        {field.label}
+        {manual ? (
+          <button
+            type="button"
+            className="spec-choice-back"
+            onClick={() => {
+              setForcedManual(false);
+              setValue('');
+            }}
+          >
+            Choose from list
+          </button>
+        ) : null}
+      </span>
+      {manual ? (
+        <input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder="Type the specification"
+          autoFocus={forcedManual}
+        />
+      ) : (
+        <select
+          value={listed ? value : ''}
+          onChange={(e) => {
+            if (e.target.value === ENTER_MANUALLY) {
+              setForcedManual(true);
+              setValue('');
+              return;
+            }
+            setForcedManual(false);
+            setValue(e.target.value);
+          }}
+        >
+          <option value="">Select</option>
+          <option value={NOT_APPLICABLE}>{NOT_APPLICABLE}</option>
+          {field.options.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+          <option value={ENTER_MANUALLY}>Enter manually</option>
+        </select>
+      )}
+    </label>
+  );
+}
+
 export default function AssetForm() {
   const navigate = useNavigate();
   const { canRead } = useAuth();
@@ -264,10 +496,21 @@ export default function AssetForm() {
       return;
     }
     try {
-      const specPayload: Record<string, unknown> = {
-        ...Object.fromEntries(Object.entries(specs).filter(([, v]) => v.trim() !== '')),
-      };
-      if (notes.trim()) specPayload.other_details = { notes: notes.trim() };
+      const columns: Record<string, string> = {};
+      const extra: Record<string, string> = {};
+      for (const [key, value] of Object.entries(specs)) {
+        if (!value.trim()) continue;
+        if (SPEC_COLUMNS.has(key)) columns[key] = value.trim();
+        else extra[key] = value.trim();
+      }
+      if (notes.trim()) extra.notes = notes.trim();
+      const specPayload =
+        Object.keys(columns).length || Object.keys(extra).length
+          ? {
+              ...columns,
+              ...(Object.keys(extra).length ? { other_details: extra } : {}),
+            }
+          : null;
 
       const created = await api<AssetDetail>('/api/assets', {
         method: 'POST',
@@ -283,7 +526,7 @@ export default function AssetForm() {
           received_date: form.received_date || null,
           location: form.location || null,
           condition: form.condition,
-          specifications: Object.keys(specPayload).length ? specPayload : null,
+          specifications: specPayload,
         }),
       });
       navigate(`/assets/${created.id}`);
@@ -311,7 +554,7 @@ export default function AssetForm() {
             <option value="">Select asset type</option>
             {types.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.name}
+                {formatAssetTypeName(t.name)}
               </option>
             ))}
           </select>
@@ -410,32 +653,13 @@ export default function AssetForm() {
               </select>
             </label>
 
+            {profile.help ? <p className="muted full">{profile.help}</p> : null}
+
             {profile.specs.length > 0 || isOtherType ? (
               <>
                 <h3 className="full">{profile.heading}</h3>
                 {profile.specs.map((field) => (
-                  <label key={field.key}>
-                    {field.label}
-                    {field.options ? (
-                      <select
-                        value={specs[field.key] || ''}
-                        onChange={(e) => setSpecs({ ...specs, [field.key]: e.target.value })}
-                      >
-                        <option value="">Select</option>
-                        {field.options.map((option) => (
-                          <option key={option} value={option}>
-                            {option}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        value={specs[field.key] || ''}
-                        onChange={(e) => setSpecs({ ...specs, [field.key]: e.target.value })}
-                        placeholder={field.placeholder}
-                      />
-                    )}
-                  </label>
+                  <SpecInput key={field.key} field={field} specs={specs} setSpecs={setSpecs} />
                 ))}
                 {isOtherType ? (
                   <label className="full">
@@ -449,6 +673,15 @@ export default function AssetForm() {
                 ) : null}
               </>
             ) : null}
+
+            {profile.sections?.map((section) => (
+              <div key={section.heading} className="full form-grid">
+                <h3 className="full">{section.heading}</h3>
+                {section.fields.map((field) => (
+                  <SpecInput key={field.key} field={field} specs={specs} setSpecs={setSpecs} />
+                ))}
+              </div>
+            ))}
 
             <div className="form-actions full">
               <button className="btn primary" type="submit">

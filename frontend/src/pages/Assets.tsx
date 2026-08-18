@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { formatAssetTypeName } from '../format';
+import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import type { AssetListItem, AssetType, Vendor } from '../types';
@@ -72,30 +74,36 @@ export default function Assets() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
-        <select value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">All statuses</option>
-          {['AVAILABLE', 'ASSIGNED', 'UNDER_REPAIR', 'DUMPED', 'LOST'].map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
-        <select value={assetTypeId} onChange={(e) => setAssetTypeId(e.target.value)}>
-          <option value="">All types</option>
-          {types.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-        <select value={vendorId} onChange={(e) => setVendorId(e.target.value)}>
-          <option value="">All vendors</option>
-          {vendors.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.name}
-            </option>
-          ))}
-        </select>
+        <FilterMenu
+          label="Status"
+          value={status}
+          options={[
+            { value: '', label: 'All' },
+            ...['AVAILABLE', 'ASSIGNED', 'UNDER_REPAIR', 'DUMPED', 'LOST'].map((s) => ({
+              value: s,
+              label: s.replaceAll('_', ' '),
+            })),
+          ]}
+          onChange={setStatus}
+        />
+        <FilterMenu
+          label="Type"
+          value={assetTypeId}
+          options={[
+            { value: '', label: 'All' },
+            ...types.map((t) => ({ value: String(t.id), label: formatAssetTypeName(t.name) })),
+          ]}
+          onChange={setAssetTypeId}
+        />
+        <FilterMenu
+          label="Vendor"
+          value={vendorId}
+          options={[
+            { value: '', label: 'All' },
+            ...vendors.map((v) => ({ value: String(v.id), label: v.name })),
+          ]}
+          onChange={setVendorId}
+        />
       </div>
 
       <section className="panel">
@@ -124,7 +132,7 @@ export default function Assets() {
                   <td>
                     <Link to={`/assets/${a.id}`}>{a.asset_code}</Link>
                   </td>
-                  <td>{a.asset_type_name}</td>
+                  <td>{formatAssetTypeName(a.asset_type_name)}</td>
                   <td>
                     {a.brand} {a.model}
                   </td>

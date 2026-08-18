@@ -52,6 +52,8 @@ ASSET_TYPES = [
     ("BLUESPK", "blue speaker"),
     ("CART2PK", "cartridges 2 pack"),
     ("CPU", "CPU"),
+    ("LAPTOP", "Laptop"),
+    ("DESKTOP", "Desktop"),
     ("OTHER", "Other"),
 ]
 
@@ -165,7 +167,7 @@ def _seed_demo(db: Session) -> None:
         )
         db.add(asset)
         db.flush()
-        if atype.code in ("LAP", "CPU"):
+        if atype.code in ("LAP", "LAPTOP", "CPU"):
             db.add(
                 AssetSpecification(
                     asset_id=asset.id,
