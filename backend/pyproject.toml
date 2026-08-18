@@ -1,0 +1,89 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "asset-management-system"
+version = "1.0.0"
+description = "Asset Tracking & Lifecycle Management — track physical assets from purchase through assignment, repair, return, and disposal."
+requires-python = ">=3.11"
+license = { text = "Proprietary" }
+authors = [{ name = "Techberry Infotech" }]
+keywords = [
+    "asset-management",
+    "fastapi",
+    "postgresql",
+    "inventory",
+    "lifecycle",
+]
+classifiers = [
+    "Framework :: FastAPI",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Operating System :: OS Independent",
+    "Private :: Do Not Upload",
+]
+dependencies = [
+    "fastapi==0.115.6",
+    "uvicorn[standard]==0.34.0",
+    "sqlalchemy==2.0.36",
+    "alembic==1.14.0",
+    "pydantic==2.10.3",
+    "pydantic-settings==2.6.1",
+    "python-jose[cryptography]==3.3.0",
+    "bcrypt==4.2.1",
+    "python-multipart==0.0.20",
+    "email-validator==2.2.0",
+    "psycopg2-binary==2.9.10",
+    "openpyxl==3.1.5",
+    "reportlab==4.2.5",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest==8.3.4",
+    "pytest-cov==6.0.0",
+    "httpx==0.28.1",
+]
+dev = [
+    "pytest==8.3.4",
+    "pytest-cov==6.0.0",
+    "httpx==0.28.1",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+exclude = ["tests*", "alembic*", "data*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "-ra",
+    "--strict-markers",
+    "--tb=short",
+]
+markers = [
+    "unit: Unit tests for services and helpers",
+    "integration: API integration tests",
+    "lifecycle: End-to-end asset lifecycle tests",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+omit = [
+    "app/seed.py",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+fail_under = 0

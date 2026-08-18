@@ -16,10 +16,14 @@ _DATE_FORMATS = ("%d %b %Y", "%d %B %Y", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y")
 def default_workbook_path() -> Path:
     backend_dir = Path(__file__).resolve().parents[2]
     repo_root = backend_dir.parent
-    for candidate in (repo_root / "Active Employee.xlsx", backend_dir / "Active Employee.xlsx"):
+    for candidate in (
+        backend_dir / "data" / "Active Employee.xlsx",
+        repo_root / "Active Employee.xlsx",
+        backend_dir / "Active Employee.xlsx",
+    ):
         if candidate.is_file():
             return candidate
-    return repo_root / "Active Employee.xlsx"
+    return backend_dir / "data" / "Active Employee.xlsx"
 
 
 def _clean(value: object) -> str:
