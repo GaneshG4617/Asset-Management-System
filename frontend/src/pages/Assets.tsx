@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { formatAssetTypeName } from '../format';
@@ -11,11 +11,12 @@ import type { AssetListItem, AssetType, Vendor } from '../types';
 export default function Assets() {
   const { canRead, canWrite } = useAuth();
   const canEdit = canWrite('assets');
+  const [params] = useSearchParams();
   const [items, setItems] = useState<AssetListItem[]>([]);
   const [types, setTypes] = useState<AssetType[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(params.get('status') || '');
   const [assetTypeId, setAssetTypeId] = useState('');
   const [vendorId, setVendorId] = useState('');
   const [error, setError] = useState('');
@@ -36,6 +37,10 @@ export default function Assets() {
       api<Vendor[]>('/api/vendors').then(setVendors).catch((e) => setError(e.message));
     }
   }, [canRead]);
+
+  useEffect(() => {
+    setStatus(params.get('status') || '');
+  }, [params]);
 
   useEffect(() => {
     const params = new URLSearchParams();
