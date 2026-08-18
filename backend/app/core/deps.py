@@ -2,6 +2,14 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
+from app.core.access import (
+    FORBIDDEN_ADMIN,
+    FORBIDDEN_READ,
+    FORBIDDEN_WRITE,
+    can_read,
+    can_write,
+    is_admin,
+)
 from app.core.database import get_db
 from app.core.security import decode_access_token
 from app.models.user import User
@@ -28,3 +36,27 @@ def get_current_user(
     if not user or not user.is_active:
         raise credentials_exception
     return user
+
+
+def require_admin(current_user: User = Depends(get_current_user)) -> User:
+    if not is_admin(current_user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=FORBIDDEN_ADMIN)
+    return current_user
+
+
+def require_read(module: str):
+    def checker(current_user: User = Depends(get_current_user)) -> User:
+        if not can_read(current_user, module):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=FORBIDDEN_READ)
+        return current_user
+
+    return checker
+
+
+def require_write(module: str):
+    def checker(current_user: User = Depends(get_current_user)) -> User:
+        if not can_write(current_user, module):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=FORBIDDEN_WRITE)
+        return current_user
+
+    return checker

@@ -116,7 +116,7 @@ def test_complete_asset_lifecycle(
             "asset_id": asset_id,
             "employee_id": emp_a_id,
             "assigned_date": "2025-02-01",
-            "condition": "Good",
+            "condition": "Refurbished",
         },
     )
     assert assign_resp.status_code == 201, assign_resp.text
@@ -131,7 +131,7 @@ def test_complete_asset_lifecycle(
         json={
             "asset_id": asset_id,
             "return_date": "2025-03-01",
-            "condition": "Good",
+            "condition": "Refurbished",
             "accessories": {"charger": True},
         },
     )

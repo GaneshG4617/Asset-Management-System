@@ -3,7 +3,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import require_read, require_write
 from app.models.asset import Asset, AssetAssignment, AssetSpecification, AssetType
 from app.models.employee import Employee
 from app.models.user import User
@@ -20,6 +20,7 @@ from app.schemas.asset import (
 )
 from app.services.codes import next_asset_code, resolve_or_create_asset_type
 from app.services.history import append_history
+from app.services.labels import format_asset_type_name
 
 router = APIRouter(prefix="/api/assets", tags=["assets"])
 
@@ -35,7 +36,7 @@ def _serialize_list_item(db: Session, asset: Asset) -> AssetListItem:
         id=asset.id,
         asset_code=asset.asset_code,
         asset_type_code=asset.asset_type.code,
-        asset_type_name=asset.asset_type.name,
+        asset_type_name=format_asset_type_name(asset.asset_type.name),
         brand=asset.brand,
         model=asset.model,
         serial_number=asset.serial_number,
@@ -50,16 +51,19 @@ def _serialize_list_item(db: Session, asset: Asset) -> AssetListItem:
 
 
 @router.get("/types", response_model=list[AssetTypeOut])
-def list_asset_types(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+def list_asset_types(db: Session = Depends(get_db), _: User = Depends(require_read("assets"))):
     types = (
         db.query(AssetType)
         .filter(AssetType.is_active.is_(True))
         .order_by(func.lower(AssetType.name))
         .all()
     )
-    # Always keep Other at the very end of the list
-    normal = [t for t in types if (t.code or "").upper() != "OTHER" and (t.name or "").strip().lower() != "other"]
-    other = [t for t in types if (t.code or "").upper() == "OTHER" or (t.name or "").strip().lower() == "other"]
+    formatted = [
+        AssetTypeOut(id=t.id, code=t.code, name=format_asset_type_name(t.name)) for t in types
+    ]
+    normal = [t for t in formatted if t.code.upper() != "OTHER" and t.name.strip().lower() != "other"]
+    other = [t for t in formatted if t.code.upper() == "OTHER" or t.name.strip().lower() == "other"]
+    normal.sort(key=lambda t: t.name.lower())
     return normal + other
 
 
@@ -76,7 +80,7 @@ def list_assets(
     purchase_date_from: str | None = None,
     purchase_date_to: str | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("assets")),
 ):
     query = db.query(Asset).options(
         joinedload(Asset.asset_type),
@@ -102,14 +106,24 @@ def list_assets(
                 .all()
             ]
         vendor_ids = [v.id for v in db.query(Vendor).filter(Vendor.name.ilike(like)).all()]
+        type_ids = [
+            t.id
+            for t in db.query(AssetType)
+            .filter((AssetType.name.ilike(like)) | (AssetType.code.ilike(like)))
+            .all()
+        ]
         filters = [
             Asset.asset_code.ilike(like),
             Asset.serial_number.ilike(like),
             Asset.brand.ilike(like),
             Asset.model.ilike(like),
+            Asset.status.ilike(like),
+            Asset.location.ilike(like),
         ]
         if vendor_ids:
             filters.append(Asset.vendor_id.in_(vendor_ids))
+        if type_ids:
+            filters.append(Asset.asset_type_id.in_(type_ids))
         if asset_ids_from_emp:
             filters.append(Asset.id.in_(asset_ids_from_emp))
         from sqlalchemy import or_
@@ -145,7 +159,7 @@ def list_assets(
 def create_asset(
     body: AssetCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_write("assets")),
 ):
     asset_type = db.query(AssetType).filter(AssetType.id == body.asset_type_id).first()
     if not asset_type:
@@ -223,7 +237,7 @@ def create_asset(
 def get_asset(
     asset_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("assets")),
 ):
     from app.models.asset import AssetHistory
 
@@ -278,7 +292,11 @@ def get_asset(
     return AssetDetail(
         id=asset.id,
         asset_code=asset.asset_code,
-        asset_type=AssetTypeOut.model_validate(asset.asset_type),
+        asset_type=AssetTypeOut(
+            id=asset.asset_type.id,
+            code=asset.asset_type.code,
+            name=format_asset_type_name(asset.asset_type.name),
+        ),
         vendor_id=asset.vendor_id,
         vendor_name=asset.vendor.name if asset.vendor else None,
         brand=asset.brand,
@@ -301,7 +319,7 @@ def update_asset(
     asset_id: int,
     body: AssetUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_write("assets")),
 ):
     asset = db.query(Asset).filter(Asset.id == asset_id).first()
     if not asset:

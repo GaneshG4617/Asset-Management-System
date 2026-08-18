@@ -24,7 +24,7 @@ def test_available_asset_can_be_assigned(
             asset_id=available_asset.id,
             employee_id=employee_a.id,
             assigned_date=date(2025, 5, 1),
-            condition="Good",
+            condition="Refurbished",
             remarks="Desk setup",
         ),
         performed_by="Admin User",

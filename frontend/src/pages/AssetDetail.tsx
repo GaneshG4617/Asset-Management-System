@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
+import { formatAssetTypeName } from '../format';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import type { AssetDetail as AssetDetailType, Employee } from '../types';
@@ -9,6 +11,7 @@ type Modal = 'return' | 'reassign' | 'repair' | 'dump' | null;
 
 export default function AssetDetail() {
   const { id } = useParams();
+  const { canRead, canWrite } = useAuth();
   const [asset, setAsset] = useState<AssetDetailType | null>(null);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [error, setError] = useState('');
@@ -21,9 +24,15 @@ export default function AssetDetail() {
   }
 
   useEffect(() => {
-    Promise.all([load(), api<Employee[]>('/api/employees')])
-      .then(([, emps]) => setEmployees(emps.filter((e) => e.status === 'Active')))
-      .catch((e) => setError(e.message));
+    const requests: Promise<unknown>[] = [load()];
+    if (canRead('employees')) {
+      requests.push(
+        api<Employee[]>('/api/employees').then((emps) =>
+          setEmployees(emps.filter((e) => e.status === 'Active')),
+        ),
+      );
+    }
+    Promise.all(requests).catch((e) => setError(e.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -147,10 +156,18 @@ export default function AssetDetail() {
 
   const today = new Date().toISOString().slice(0, 10);
   const specEntries = asset.specifications
-    ? Object.entries(asset.specifications).filter(
-        ([k, v]) =>
-          !['id', 'asset_id', 'other_details'].includes(k) && v !== null && v !== undefined && v !== '',
-      )
+    ? [
+        ...Object.entries(asset.specifications).filter(
+          ([k, v]) =>
+            !['id', 'asset_id', 'other_details'].includes(k) &&
+            v !== null &&
+            v !== undefined &&
+            v !== '',
+        ),
+        ...Object.entries(asset.specifications.other_details || {}).filter(
+          ([, v]) => v !== null && v !== undefined && v !== '',
+        ),
+      ]
     : [];
 
   return (
@@ -176,27 +193,27 @@ export default function AssetDetail() {
           </p>
         </div>
         <div className="action-row">
-          {canAssign ? (
+          {canAssign && canWrite('assignments') ? (
             <Link className="btn primary" to={`/assignments?asset_id=${asset.id}`}>
               Assign
             </Link>
           ) : null}
-          {canReturn ? (
+          {canReturn && canWrite('returns') ? (
             <button type="button" className="btn" onClick={() => setModal('return')}>
               Return
             </button>
           ) : null}
-          {canReassign ? (
+          {canReassign && canWrite('assignments') ? (
             <button type="button" className="btn" onClick={() => setModal('reassign')}>
               Reassign
             </button>
           ) : null}
-          {canRepair ? (
-            <button type="button" className="btn" onClick={() => setModal('repair')}>
+          {canRepair && canWrite('repairs') ? (
+            <button type="button" className="btn primary" onClick={() => setModal('repair')}>
               Repair
             </button>
           ) : null}
-          {canDump ? (
+          {canDump && canWrite('assets') ? (
             <button type="button" className="btn danger" onClick={() => setModal('dump')}>
               Dump
             </button>
@@ -210,7 +227,7 @@ export default function AssetDetail() {
           <dl className="detail-list">
             <div>
               <dt>Type</dt>
-              <dd>{asset.asset_type.name}</dd>
+              <dd>{formatAssetTypeName(asset.asset_type.name)}</dd>
             </div>
             <div>
               <dt>Serial</dt>
@@ -317,8 +334,8 @@ export default function AssetDetail() {
                 </label>
                 <label>
                   Condition
-                  <select name="condition" defaultValue="Good">
-                    <option>Good</option>
+                  <select name="condition" defaultValue="Refurbished">
+                    <option>Refurbished</option>
                     <option>Fair</option>
                     <option>Damaged</option>
                   </select>

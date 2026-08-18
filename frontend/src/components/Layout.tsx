@@ -1,25 +1,42 @@
+import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import type { ModuleKey } from '../types';
 import BrandLogo from './BrandLogo';
 
-const links = [
-  { to: '/', label: 'Dashboard', end: true },
-  { to: '/employees', label: 'Employees' },
-  { to: '/vendors', label: 'Vendors' },
-  { to: '/assets', label: 'Assets' },
-  { to: '/assignments', label: 'Assignments' },
-  { to: '/repairs', label: 'Repairs' },
-  { to: '/returns', label: 'Returns' },
-  { to: '/reports', label: 'Reports' },
+const links: { to: string; label: string; end?: boolean; module?: ModuleKey }[] = [
+  { to: '/', label: 'Dashboard', end: true, module: 'dashboard' },
+  { to: '/employees', label: 'Employees', module: 'employees' },
+  { to: '/vendors', label: 'Vendors', module: 'vendors' },
+  { to: '/assets', label: 'Assets', module: 'assets' },
+  { to: '/assignments', label: 'Assignments', module: 'assignments' },
+  { to: '/repairs', label: 'Repairs', module: 'repairs' },
+  { to: '/returns', label: 'Returns', module: 'returns' },
+  { to: '/reports', label: 'Reports', module: 'reports' },
   { to: '/settings', label: 'Settings' },
 ];
 
+function IconMenu() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+      <path d="M4 7h16M4 12h16M4 17h16" />
+    </svg>
+  );
+}
+
 export default function Layout() {
-  const { logout } = useAuth();
+  const { logout, canRead } = useAuth();
   const navigate = useNavigate();
+  const visible = links.filter((link) => !link.module || canRead(link.module));
+  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem('ams-sidebar') !== 'hidden');
+
+  function setOpen(next: boolean) {
+    setSidebarOpen(next);
+    localStorage.setItem('ams-sidebar', next ? 'open' : 'hidden');
+  }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${sidebarOpen ? '' : ' is-collapsed'}`}>
       <aside className="sidebar">
         <div className="brand">
           <BrandLogo size={38} />
@@ -27,9 +44,18 @@ export default function Layout() {
             <strong>Asset Management</strong>
             <small>Lifecycle Tracking</small>
           </div>
+          <button
+            type="button"
+            className="sidebar-toggle"
+            aria-label="Hide sidebar"
+            aria-expanded={sidebarOpen}
+            onClick={() => setOpen(false)}
+          >
+            <IconMenu />
+          </button>
         </div>
         <nav>
-          {links.map((link) => (
+          {visible.map((link) => (
             <NavLink
               key={link.to}
               to={link.to}
@@ -54,6 +80,16 @@ export default function Layout() {
       <main className="main">
         <Outlet />
       </main>
+      {!sidebarOpen ? (
+        <button
+          type="button"
+          className="sidebar-fab"
+          aria-label="Show sidebar"
+          onClick={() => setOpen(true)}
+        >
+          <IconMenu />
+        </button>
+      ) : null}
     </div>
   );
 }

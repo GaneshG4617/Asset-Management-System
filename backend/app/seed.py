@@ -9,6 +9,7 @@ from app.models.asset import Asset, AssetAssignment, AssetSpecification, AssetTy
 from app.models.employee import Employee
 from app.models.user import User
 from app.models.vendor import Vendor
+from app.services.employee_import import import_active_employees
 from app.services.history import append_history
 
 # Unique asset types (duplicates from source list removed)
@@ -52,6 +53,8 @@ ASSET_TYPES = [
     ("BLUESPK", "blue speaker"),
     ("CART2PK", "cartridges 2 pack"),
     ("CPU", "CPU"),
+    ("LAPTOP", "Laptop"),
+    ("DESKTOP", "Desktop"),
     ("OTHER", "Other"),
 ]
 
@@ -68,6 +71,7 @@ def run_seed(db: Session, with_demo: bool | None = None) -> None:
                 full_name="IT Admin",
                 hashed_password=hash_password(settings.admin_password),
                 role="Admin",
+                permissions={},
                 is_active=True,
             )
         )
@@ -77,6 +81,8 @@ def run_seed(db: Session, with_demo: bool | None = None) -> None:
             db.add(AssetType(code=code, name=name, is_active=True))
 
     db.commit()
+
+    import_active_employees(db)
 
     if with_demo and db.query(Employee).count() == 0:
         _seed_demo(db)
@@ -160,11 +166,11 @@ def _seed_demo(db: Session) -> None:
             received_date=today - timedelta(days=25),
             location="Mumbai Office",
             status=status,
-            condition="Good",
+            condition="Refurbished",
         )
         db.add(asset)
         db.flush()
-        if atype.code in ("LAP", "CPU"):
+        if atype.code in ("LAP", "LAPTOP", "CPU"):
             db.add(
                 AssetSpecification(
                     asset_id=asset.id,
@@ -223,7 +229,7 @@ def _seed_demo(db: Session) -> None:
                 employee_id=rahul.id,
                 assigned_date=today - timedelta(days=5),
                 assigned_by="IT Admin",
-                condition="Good",
+                condition="Refurbished",
                 remarks="Demo assignment",
             )
         )

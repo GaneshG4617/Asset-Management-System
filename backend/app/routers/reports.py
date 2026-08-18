@@ -1,5 +1,6 @@
 import csv
 import io
+from datetime import date, timedelta
 from typing import Any
 from xml.sax.saxutils import escape
 
@@ -13,18 +14,76 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from sqlalchemy import Date, cast, func
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import require_read
 from app.models.asset import Asset, AssetAssignment, AssetRepair
 from app.models.employee import Employee
 from app.models.user import User
 from app.models.vendor import Vendor
+from app.services.labels import format_asset_type_name
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+ALLOWED_PERIODS = ("all", "daily", "weekly", "monthly", "yearly")
+PERIOD_LABELS = {
+    "all": "All time",
+    "daily": "Daily",
+    "weekly": "Weekly",
+    "monthly": "Monthly",
+    "yearly": "Yearly",
+}
+
+
+def _normalize_period(period: str) -> str:
+    value = (period or "all").strip().lower()
+    if value not in ALLOWED_PERIODS:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid period. Use all, daily, weekly, monthly, or yearly.",
+        )
+    return value
+
+
+def period_start(period: str, today: date | None = None) -> date | None:
+    period = _normalize_period(period)
+    today = today or date.today()
+    if period == "all":
+        return None
+    if period == "daily":
+        return today
+    if period == "weekly":
+        return today - timedelta(days=today.weekday())
+    if period == "monthly":
+        return today.replace(day=1)
+    return today.replace(month=1, day=1)
+
+
+def _filter_period(query, column, period: str):
+    start = period_start(period)
+    if start is None:
+        return query
+    return query.filter(column.isnot(None), column >= start)
+
+
+def _asset_event_date():
+    return func.coalesce(Asset.purchase_date, cast(Asset.created_at, Date))
+
+
+def _report_title(base: str, period: str) -> str:
+    period = _normalize_period(period)
+    if period == "all":
+        return base
+    return f"{base} ({PERIOD_LABELS[period]})"
+
+
+def _stem(base: str, period: str) -> str:
+    period = _normalize_period(period)
+    return base if period == "all" else f"{base}_{period}"
 
 
 def _cells(values: list[Any]) -> list[str]:
@@ -173,12 +232,17 @@ def _export(
 @router.get("/complete-assets")
 def complete_asset_report(
     format: str = Query("json"),
+    period: str = Query("all"),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("reports")),
 ):
+    period = _normalize_period(period)
     assets = (
-        db.query(Asset)
-        .options(joinedload(Asset.asset_type), joinedload(Asset.vendor))
+        _filter_period(
+            db.query(Asset).options(joinedload(Asset.asset_type), joinedload(Asset.vendor)),
+            _asset_event_date(),
+            period,
+        )
         .order_by(Asset.asset_code)
         .all()
     )
@@ -193,7 +257,7 @@ def complete_asset_report(
         rows_data.append(
             {
                 "asset_code": a.asset_code,
-                "asset_type": a.asset_type.name,
+                "asset_type": format_asset_type_name(a.asset_type.name),
                 "brand": a.brand,
                 "model": a.model,
                 "serial_number": a.serial_number,
@@ -228,7 +292,13 @@ def complete_asset_report(
         ]
         for r in rows_data
     ]
-    exported = _export(format, "complete_assets", "Complete Asset Report", headers, table_rows)
+    exported = _export(
+        format,
+        _stem("complete_assets", period),
+        _report_title("Complete Asset Report", period),
+        headers,
+        table_rows,
+    )
     if exported is not None:
         return exported
     return rows_data
@@ -237,17 +307,23 @@ def complete_asset_report(
 @router.get("/employee-assets")
 def employee_asset_report(
     format: str = Query("json"),
+    period: str = Query("all"),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("reports")),
 ):
+    period = _normalize_period(period)
     asns = (
-        db.query(AssetAssignment)
-        .join(Employee)
-        .options(
-            joinedload(AssetAssignment.asset).joinedload(Asset.asset_type),
-            joinedload(AssetAssignment.employee),
+        _filter_period(
+            db.query(AssetAssignment)
+            .join(Employee)
+            .options(
+                joinedload(AssetAssignment.asset).joinedload(Asset.asset_type),
+                joinedload(AssetAssignment.employee),
+            )
+            .filter(AssetAssignment.returned_date.is_(None)),
+            AssetAssignment.assigned_date,
+            period,
         )
-        .filter(AssetAssignment.returned_date.is_(None))
         .order_by(Employee.name)
         .all()
     )
@@ -257,7 +333,7 @@ def employee_asset_report(
             "employee_name": a.employee.name,
             "department": a.employee.department,
             "asset_code": a.asset.asset_code,
-            "asset_type": a.asset.asset_type.name,
+            "asset_type": format_asset_type_name(a.asset.asset_type.name),
             "assigned_date": a.assigned_date.isoformat(),
         }
         for a in asns
@@ -274,7 +350,13 @@ def employee_asset_report(
         ]
         for r in rows_data
     ]
-    exported = _export(format, "employee_assets", "Employee Asset Report", headers, table_rows)
+    exported = _export(
+        format,
+        _stem("employee_assets", period),
+        _report_title("Employee Asset Report", period),
+        headers,
+        table_rows,
+    )
     if exported is not None:
         return exported
     return rows_data
@@ -283,14 +365,20 @@ def employee_asset_report(
 @router.get("/vendor-assets")
 def vendor_asset_report(
     format: str = Query("json"),
+    period: str = Query("all"),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("reports")),
 ):
+    period = _normalize_period(period)
     assets = (
-        db.query(Asset)
-        .options(joinedload(Asset.asset_type), joinedload(Asset.vendor))
-        .filter(Asset.vendor_id.isnot(None))
-        .join(Vendor)
+        _filter_period(
+            db.query(Asset)
+            .options(joinedload(Asset.asset_type), joinedload(Asset.vendor))
+            .filter(Asset.vendor_id.isnot(None))
+            .join(Vendor),
+            _asset_event_date(),
+            period,
+        )
         .order_by(Vendor.name)
         .all()
     )
@@ -298,7 +386,7 @@ def vendor_asset_report(
         {
             "vendor": a.vendor.name if a.vendor else "",
             "asset_code": a.asset_code,
-            "asset_type": a.asset_type.name,
+                "asset_type": format_asset_type_name(a.asset_type.name),
             "purchase_date": a.purchase_date.isoformat() if a.purchase_date else "",
             "purchase_cost": str(a.purchase_cost) if a.purchase_cost is not None else "",
         }
@@ -309,7 +397,13 @@ def vendor_asset_report(
         [r["vendor"], r["asset_code"], r["asset_type"], r["purchase_date"], r["purchase_cost"]]
         for r in rows_data
     ]
-    exported = _export(format, "vendor_assets", "Vendor Asset Report", headers, table_rows)
+    exported = _export(
+        format,
+        _stem("vendor_assets", period),
+        _report_title("Vendor Asset Report", period),
+        headers,
+        table_rows,
+    )
     if exported is not None:
         return exported
     return rows_data
@@ -318,12 +412,17 @@ def vendor_asset_report(
 @router.get("/repairs")
 def repair_report(
     format: str = Query("json"),
+    period: str = Query("all"),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("reports")),
 ):
+    period = _normalize_period(period)
     repairs = (
-        db.query(AssetRepair)
-        .options(joinedload(AssetRepair.asset))
+        _filter_period(
+            db.query(AssetRepair).options(joinedload(AssetRepair.asset)),
+            AssetRepair.repair_date,
+            period,
+        )
         .order_by(AssetRepair.repair_date.desc())
         .all()
     )
@@ -357,7 +456,13 @@ def repair_report(
         ]
         for r in rows_data
     ]
-    exported = _export(format, "repairs", "Repair Report", headers, table_rows)
+    exported = _export(
+        format,
+        _stem("repairs", period),
+        _report_title("Repair Report", period),
+        headers,
+        table_rows,
+    )
     if exported is not None:
         return exported
     return rows_data
@@ -366,13 +471,19 @@ def repair_report(
 @router.get("/dumped")
 def dumped_report(
     format: str = Query("json"),
+    period: str = Query("all"),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("reports")),
 ):
+    period = _normalize_period(period)
     assets = (
-        db.query(Asset)
-        .options(joinedload(Asset.asset_type))
-        .filter(Asset.status == "DUMPED")
+        _filter_period(
+            db.query(Asset)
+            .options(joinedload(Asset.asset_type))
+            .filter(Asset.status == "DUMPED"),
+            Asset.dumped_at,
+            period,
+        )
         .order_by(Asset.asset_code)
         .all()
     )
@@ -381,7 +492,7 @@ def dumped_report(
         rows_data.append(
             {
                 "asset_code": a.asset_code,
-                "asset_type": a.asset_type.name,
+                "asset_type": format_asset_type_name(a.asset_type.name),
                 "purchase_date": a.purchase_date.isoformat() if a.purchase_date else "",
                 "purchase_cost": str(a.purchase_cost) if a.purchase_cost is not None else "",
                 "dump_date": a.dumped_at.isoformat() if a.dumped_at else "",
@@ -400,7 +511,13 @@ def dumped_report(
         ]
         for r in rows_data
     ]
-    exported = _export(format, "dumped_assets", "Dumped Asset Report", headers, table_rows)
+    exported = _export(
+        format,
+        _stem("dumped_assets", period),
+        _report_title("Dumped Asset Report", period),
+        headers,
+        table_rows,
+    )
     if exported is not None:
         return exported
     return rows_data

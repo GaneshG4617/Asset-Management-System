@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import require_read, require_write
 from app.models.asset import Asset
 from app.models.user import User
 from app.models.vendor import Vendor
@@ -17,7 +17,7 @@ def list_vendors(
     q: str | None = Query(None),
     status: str | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("vendors")),
 ):
     query = db.query(Vendor)
     if q:
@@ -26,6 +26,9 @@ def list_vendors(
             (Vendor.name.ilike(like))
             | (Vendor.vendor_code.ilike(like))
             | (Vendor.contact_person.ilike(like))
+            | (Vendor.phone.ilike(like))
+            | (Vendor.email.ilike(like))
+            | (Vendor.status.ilike(like))
         )
     if status:
         query = query.filter(Vendor.status == status)
@@ -36,7 +39,7 @@ def list_vendors(
 def create_vendor(
     body: VendorCreate,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_write("vendors")),
 ):
     code = body.vendor_code or next_vendor_code(db)
     if db.query(Vendor).filter(Vendor.vendor_code == code).first():
@@ -61,7 +64,7 @@ def create_vendor(
 def get_vendor(
     vendor_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_read("vendors")),
 ):
     vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
     if not vendor:
@@ -97,7 +100,7 @@ def update_vendor(
     vendor_id: int,
     body: VendorUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_write("vendors")),
 ):
     vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
     if not vendor:
@@ -126,7 +129,7 @@ def update_vendor(
 def delete_vendor(
     vendor_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_write("vendors")),
 ):
     vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
     if not vendor:

@@ -1,9 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import { IconEdit, IconTrash } from '../components/icons';
 import PageHeader from '../components/PageHeader';
+import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
+import { matchesSearch } from '../search';
 import type { Vendor } from '../types';
 
 const emptyForm = {
@@ -29,6 +32,8 @@ function toForm(vendor: Vendor) {
 }
 
 export default function Vendors() {
+  const { canWrite } = useAuth();
+  const canEdit = canWrite('vendors');
   const [items, setItems] = useState<Vendor[]>([]);
   const [q, setQ] = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -37,14 +42,26 @@ export default function Vendors() {
   const [error, setError] = useState('');
 
   async function load() {
-    const params = new URLSearchParams();
-    if (q) params.set('q', q);
-    setItems(await api<Vendor[]>(`/api/vendors?${params}`));
+    setItems(await api<Vendor[]>('/api/vendors'));
   }
 
   useEffect(() => {
     void load().catch((e) => setError(e.message));
   }, []);
+
+  const visible = useMemo(
+    () =>
+      items.filter((vendor) =>
+        matchesSearch(q, [
+          vendor.vendor_code,
+          vendor.name,
+          vendor.contact_person,
+          vendor.phone,
+          vendor.status,
+        ]),
+      ),
+    [items, q],
+  );
 
   function closeForm() {
     setShowForm(false);
@@ -118,9 +135,11 @@ export default function Vendors() {
         title="Vendors"
         subtitle="Where assets came from"
         actions={
-          <button type="button" className="btn primary" onClick={startCreate}>
-            {showForm && editingId === null ? 'Cancel' : 'Add vendor'}
-          </button>
+          canEdit ? (
+            <button type="button" className="btn primary" onClick={startCreate}>
+              {showForm && editingId === null ? 'Cancel' : 'Add vendor'}
+            </button>
+          ) : undefined
         }
       />
       {error ? <div className="alert error">{error}</div> : null}
@@ -165,17 +184,11 @@ export default function Vendors() {
         </form>
       ) : null}
 
-      <div className="toolbar">
-        <input
-          placeholder="Search vendors…"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && void load()}
-        />
-        <button type="button" className="btn" onClick={() => void load()}>
-          Search
-        </button>
-      </div>
+      <SearchBar
+        value={q}
+        onChange={setQ}
+        placeholder="Search code, name, contact, phone, status"
+      />
 
       <section className="panel">
         <table className="table-align-center">
@@ -186,18 +199,18 @@ export default function Vendors() {
               <th>Contact</th>
               <th>Phone</th>
               <th>Status</th>
-              <th className="col-actions">Actions</th>
+              {canEdit ? <th className="col-actions">Actions</th> : null}
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 ? (
+            {visible.length === 0 ? (
               <tr>
-                <td colSpan={6} className="muted">
+                <td colSpan={canEdit ? 6 : 5} className="muted">
                   No vendors found.
                 </td>
               </tr>
             ) : (
-              items.map((vendor) => (
+              visible.map((vendor) => (
                 <tr key={vendor.id}>
                   <td>
                     <Link to={`/vendors/${vendor.id}`}>{vendor.vendor_code}</Link>
@@ -208,28 +221,30 @@ export default function Vendors() {
                   <td>
                     <StatusBadge status={vendor.status} />
                   </td>
-                  <td className="col-actions">
-                    <div className="table-actions">
-                      <button
-                        type="button"
-                        className="icon-btn edit"
-                        title="Edit"
-                        aria-label={`Edit ${vendor.name}`}
-                        onClick={() => startEdit(vendor)}
-                      >
-                        <IconEdit />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn delete"
-                        title="Delete"
-                        aria-label={`Delete ${vendor.name}`}
-                        onClick={() => void onDelete(vendor)}
-                      >
-                        <IconTrash />
-                      </button>
-                    </div>
-                  </td>
+                  {canEdit ? (
+                    <td className="col-actions">
+                      <div className="table-actions">
+                        <button
+                          type="button"
+                          className="icon-btn edit"
+                          title="Edit"
+                          aria-label={`Edit ${vendor.name}`}
+                          onClick={() => startEdit(vendor)}
+                        >
+                          <IconEdit />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn delete"
+                          title="Delete"
+                          aria-label={`Delete ${vendor.name}`}
+                          onClick={() => void onDelete(vendor)}
+                        >
+                          <IconTrash />
+                        </button>
+                      </div>
+                    </td>
+                  ) : null}
                 </tr>
               ))
             )}

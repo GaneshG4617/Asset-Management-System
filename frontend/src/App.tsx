@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth/AuthContext';
+import { canRead, canWrite, firstReadablePath } from './auth/access';
 import Layout from './components/Layout';
 import AssetDetail from './pages/AssetDetail';
 import AssetForm from './pages/AssetForm';
@@ -15,12 +16,34 @@ import Returns from './pages/Returns';
 import Settings from './pages/Settings';
 import VendorDetail from './pages/VendorDetail';
 import Vendors from './pages/Vendors';
+import type { ModuleKey } from './types';
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="boot">Loading…</div>;
   if (!user) return <Navigate to="/login" replace />;
   return children;
+}
+
+function ModuleRoute({
+  module,
+  write,
+  children,
+}: {
+  module: ModuleKey;
+  write?: boolean;
+  children: React.ReactNode;
+}) {
+  const { user } = useAuth();
+  const allowed = write ? canWrite(user, module) : canRead(user, module);
+  if (!allowed) return <Navigate to={firstReadablePath(user)} replace />;
+  return children;
+}
+
+function HomeRoute() {
+  const { user } = useAuth();
+  if (!canRead(user, 'dashboard')) return <Navigate to={firstReadablePath(user)} replace />;
+  return <Dashboard />;
 }
 
 export default function App() {
@@ -36,18 +59,95 @@ export default function App() {
             </Protected>
           }
         >
-          <Route index element={<Dashboard />} />
-          <Route path="employees" element={<Employees />} />
-          <Route path="employees/:id" element={<EmployeeDetail />} />
-          <Route path="vendors" element={<Vendors />} />
-          <Route path="vendors/:id" element={<VendorDetail />} />
-          <Route path="assets" element={<Assets />} />
-          <Route path="assets/new" element={<AssetForm />} />
-          <Route path="assets/:id" element={<AssetDetail />} />
-          <Route path="assignments" element={<Assignments />} />
-          <Route path="repairs" element={<Repairs />} />
-          <Route path="returns" element={<Returns />} />
-          <Route path="reports" element={<Reports />} />
+          <Route index element={<HomeRoute />} />
+          <Route
+            path="employees"
+            element={
+              <ModuleRoute module="employees">
+                <Employees />
+              </ModuleRoute>
+            }
+          />
+          <Route
+            path="employees/:id"
+            element={
+              <ModuleRoute module="employees">
+                <EmployeeDetail />
+              </ModuleRoute>
+            }
+          />
+          <Route
+            path="vendors"
+            element={
+              <ModuleRoute module="vendors">
+                <Vendors />
+              </ModuleRoute>
+            }
+          />
+          <Route
+            path="vendors/:id"
+            element={
+              <ModuleRoute module="vendors">
+                <VendorDetail />
+              </ModuleRoute>
+            }
+          />
+          <Route
+            path="assets"
+            element={
+              <ModuleRoute module="assets">
+                <Assets />
+              </ModuleRoute>
+            }
+          />
+          <Route
+            path="assets/new"
+            element={
+              <ModuleRoute module="assets" write>
+                <AssetForm />
+              </ModuleRoute>
+            }
+          />
+          <Route
+            path="assets/:id"
+            element={
+              <ModuleRoute module="assets">
+                <AssetDetail />
+              </ModuleRoute>
+            }
+          />
+          <Route
+            path="assignments"
+            element={
+              <ModuleRoute module="assignments">
+                <Assignments />
+              </ModuleRoute>
+            }
+          />
+          <Route
+            path="repairs"
+            element={
+              <ModuleRoute module="repairs">
+                <Repairs />
+              </ModuleRoute>
+            }
+          />
+          <Route
+            path="returns"
+            element={
+              <ModuleRoute module="returns">
+                <Returns />
+              </ModuleRoute>
+            }
+          />
+          <Route
+            path="reports"
+            element={
+              <ModuleRoute module="reports">
+                <Reports />
+              </ModuleRoute>
+            }
+          />
           <Route path="settings" element={<Settings />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

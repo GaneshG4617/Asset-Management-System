@@ -1,9 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import { IconEdit, IconTrash } from '../components/icons';
 import PageHeader from '../components/PageHeader';
+import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
+import { matchesSearch } from '../search';
 import type { Employee } from '../types';
 
 const emptyForm = {
@@ -31,6 +34,8 @@ function toForm(emp: Employee) {
 }
 
 export default function Employees() {
+  const { canWrite } = useAuth();
+  const canEdit = canWrite('employees');
   const [items, setItems] = useState<Employee[]>([]);
   const [q, setQ] = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -39,14 +44,27 @@ export default function Employees() {
   const [error, setError] = useState('');
 
   async function load() {
-    const params = new URLSearchParams();
-    if (q) params.set('q', q);
-    setItems(await api<Employee[]>(`/api/employees?${params}`));
+    setItems(await api<Employee[]>('/api/employees'));
   }
 
   useEffect(() => {
     void load().catch((e) => setError(e.message));
   }, []);
+
+  const visible = useMemo(
+    () =>
+      items.filter((emp) =>
+        matchesSearch(q, [
+          emp.employee_code,
+          emp.name,
+          emp.department,
+          emp.designation,
+          emp.location,
+          emp.status,
+        ]),
+      ),
+    [items, q],
+  );
 
   function closeForm() {
     setShowForm(false);
@@ -120,9 +138,11 @@ export default function Employees() {
         title="Employees"
         subtitle="People who can hold assets"
         actions={
-          <button type="button" className="btn primary" onClick={startCreate}>
-            {showForm && editingId === null ? 'Cancel' : 'Add employee'}
-          </button>
+          canEdit ? (
+            <button type="button" className="btn primary" onClick={startCreate}>
+              {showForm && editingId === null ? 'Cancel' : 'Add employee'}
+            </button>
+          ) : undefined
         }
       />
       {error ? <div className="alert error">{error}</div> : null}
@@ -175,17 +195,11 @@ export default function Employees() {
         </form>
       ) : null}
 
-      <div className="toolbar">
-        <input
-          placeholder="Search name, code, email…"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && void load()}
-        />
-        <button type="button" className="btn" onClick={() => void load()}>
-          Search
-        </button>
-      </div>
+      <SearchBar
+        value={q}
+        onChange={setQ}
+        placeholder="Search code, name, department, designation, location, status"
+      />
 
       <section className="panel">
         <table className="table-align-center">
@@ -197,18 +211,18 @@ export default function Employees() {
               <th>Designation</th>
               <th>Location</th>
               <th>Status</th>
-              <th className="col-actions">Actions</th>
+              {canEdit ? <th className="col-actions">Actions</th> : null}
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 ? (
+            {visible.length === 0 ? (
               <tr>
-                <td colSpan={7} className="muted">
+                <td colSpan={canEdit ? 7 : 6} className="muted">
                   No employees found.
                 </td>
               </tr>
             ) : (
-              items.map((emp) => (
+              visible.map((emp) => (
                 <tr key={emp.id}>
                   <td>
                     <Link to={`/employees/${emp.id}`}>{emp.employee_code}</Link>
@@ -220,28 +234,30 @@ export default function Employees() {
                   <td>
                     <StatusBadge status={emp.status} />
                   </td>
-                  <td className="col-actions">
-                    <div className="table-actions">
-                      <button
-                        type="button"
-                        className="icon-btn edit"
-                        title="Edit"
-                        aria-label={`Edit ${emp.name}`}
-                        onClick={() => startEdit(emp)}
-                      >
-                        <IconEdit />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn delete"
-                        title="Delete"
-                        aria-label={`Delete ${emp.name}`}
-                        onClick={() => void onDelete(emp)}
-                      >
-                        <IconTrash />
-                      </button>
-                    </div>
-                  </td>
+                  {canEdit ? (
+                    <td className="col-actions">
+                      <div className="table-actions">
+                        <button
+                          type="button"
+                          className="icon-btn edit"
+                          title="Edit"
+                          aria-label={`Edit ${emp.name}`}
+                          onClick={() => startEdit(emp)}
+                        >
+                          <IconEdit />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn delete"
+                          title="Delete"
+                          aria-label={`Delete ${emp.name}`}
+                          onClick={() => void onDelete(emp)}
+                        >
+                          <IconTrash />
+                        </button>
+                      </div>
+                    </td>
+                  ) : null}
                 </tr>
               ))
             )}

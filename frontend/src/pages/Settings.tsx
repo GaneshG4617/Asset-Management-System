@@ -1,10 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import AccountsPanel from '../components/settings/AccountsPanel';
 import PageHeader from '../components/PageHeader';
+import StatusBadge from '../components/StatusBadge';
+
+type Tab = 'profile' | 'users';
 
 export default function Settings() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
+  const [tab, setTab] = useState<Tab>('profile');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -29,34 +34,79 @@ export default function Settings() {
   }
 
   return (
-    <div className="settings-page">
-      <PageHeader title="Settings" subtitle="Account preferences" />
-      <section className="panel narrow">
-        <h2>Signed in as</h2>
-        <p>
-          <strong>{user?.full_name}</strong>
-          <br />
-          {user?.email} · {user?.role}
-        </p>
-      </section>
-      <form className="panel narrow form-grid" onSubmit={onSubmit}>
-        <h2 className="full">Change password</h2>
-        {message ? <div className="alert success full">{message}</div> : null}
-        {error ? <div className="alert error full">{error}</div> : null}
-        <label className="full">
-          Current password
-          <input name="current_password" type="password" required />
-        </label>
-        <label className="full">
-          New password
-          <input name="new_password" type="password" minLength={6} required />
-        </label>
-        <div className="form-actions full">
-          <button className="btn primary" type="submit">
-            Update password
+    <div>
+      <PageHeader
+        title="Settings"
+        subtitle={isAdmin ? 'Your account and workspace users' : 'Your account'}
+      />
+
+      {isAdmin ? (
+        <div className="settings-tabs" role="tablist" aria-label="Settings sections">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'profile'}
+            className={tab === 'profile' ? 'active' : ''}
+            onClick={() => setTab('profile')}
+          >
+            Profile
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'users'}
+            className={tab === 'users' ? 'active' : ''}
+            onClick={() => setTab('users')}
+          >
+            Users
           </button>
         </div>
-      </form>
+      ) : null}
+
+      {tab === 'profile' || !isAdmin ? (
+        <div className="two-col">
+          <section className="panel">
+            <h2>Account</h2>
+            <dl className="detail-list">
+              <div>
+                <dt>Name</dt>
+                <dd>{user?.full_name}</dd>
+              </div>
+              <div>
+                <dt>Email</dt>
+                <dd>{user?.email}</dd>
+              </div>
+              <div>
+                <dt>Role</dt>
+                <dd>
+                  <StatusBadge status={user?.role === 'Admin' ? 'Admin' : 'User'} />
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <form className="panel form-grid" onSubmit={onSubmit}>
+            <h2 className="full">Password</h2>
+            {message ? <div className="alert success full">{message}</div> : null}
+            {error ? <div className="alert error full">{error}</div> : null}
+            <label>
+              Current password
+              <input name="current_password" type="password" autoComplete="current-password" required />
+            </label>
+            <label>
+              New password
+              <input name="new_password" type="password" minLength={6} autoComplete="new-password" required />
+            </label>
+            <div className="form-actions">
+              <button className="btn primary" type="submit">
+                Update password
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : (
+        <AccountsPanel />
+      )}
     </div>
   );
 }

@@ -1,21 +1,29 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import PageHeader from '../components/PageHeader';
+import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
+import { matchesSearch } from '../search';
 import type { AssetListItem, Repair } from '../types';
 
 export default function Repairs() {
+  const { canRead, canWrite } = useAuth();
+  const canEdit = canWrite('repairs');
   const [items, setItems] = useState<Repair[]>([]);
   const [assets, setAssets] = useState<AssetListItem[]>([]);
   const [error, setError] = useState('');
+  const [q, setQ] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [completeId, setCompleteId] = useState<number | null>(null);
 
   async function load() {
     const [repairs, allAssets] = await Promise.all([
       api<Repair[]>('/api/repairs'),
-      api<AssetListItem[]>('/api/assets'),
+      canRead('assets')
+        ? api<AssetListItem[]>('/api/assets')
+        : Promise.resolve([] as AssetListItem[]),
     ]);
     setItems(repairs);
     setAssets(allAssets.filter((a) => !['DUMPED', 'UNDER_REPAIR'].includes(a.status)));
@@ -24,6 +32,24 @@ export default function Repairs() {
   useEffect(() => {
     void load().catch((e) => setError(e.message));
   }, []);
+
+  const visible = useMemo(
+    () =>
+      items.filter((r) =>
+        matchesSearch(q, [
+          r.asset_code,
+          r.brand,
+          r.model,
+          r.problem,
+          r.repair_date,
+          r.repair_vendor,
+          r.repair_cost,
+          r.repair_cost != null ? `₹${r.repair_cost}` : '',
+          r.status,
+        ]),
+      ),
+    [items, q],
+  );
 
   async function onCreate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -78,14 +104,16 @@ export default function Repairs() {
         title="Repairs"
         subtitle="Track assets sent for repair"
         actions={
-          <button type="button" className="btn primary" onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Cancel' : 'Send for repair'}
-          </button>
+          canEdit ? (
+            <button type="button" className="btn primary" onClick={() => setShowForm((v) => !v)}>
+              {showForm ? 'Cancel' : 'Send for repair'}
+            </button>
+          ) : undefined
         }
       />
       {error ? <div className="alert error">{error}</div> : null}
 
-      {showForm ? (
+      {showForm && canEdit ? (
         <form className="panel form-grid" onSubmit={onCreate}>
           <label>
             Asset
@@ -122,6 +150,12 @@ export default function Repairs() {
         </form>
       ) : null}
 
+      <SearchBar
+        value={q}
+        onChange={setQ}
+        placeholder="Search asset, problem, sent, vendor, cost, status"
+      />
+
       <section className="panel">
         <table>
           <thead>
@@ -136,14 +170,14 @@ export default function Repairs() {
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 ? (
+            {visible.length === 0 ? (
               <tr>
                 <td colSpan={7} className="muted">
-                  No repairs recorded.
+                  No repairs found.
                 </td>
               </tr>
             ) : (
-              items.map((r) => (
+              visible.map((r) => (
                 <tr key={r.id}>
                   <td>
                     <Link to={`/assets/${r.asset_id}`}>{r.asset_code}</Link>
@@ -156,7 +190,7 @@ export default function Repairs() {
                     <StatusBadge status={r.status} />
                   </td>
                   <td>
-                    {r.status !== 'Completed' ? (
+                    {canEdit && r.status !== 'Completed' ? (
                       <button type="button" className="btn" onClick={() => setCompleteId(r.id)}>
                         Complete
                       </button>

@@ -25,7 +25,7 @@ def test_assign_available_asset_via_api(
             "asset_id": available_asset.id,
             "employee_id": employee_a.id,
             "assigned_date": "2025-05-01",
-            "condition": "Good",
+            "condition": "Refurbished",
             "remarks": "Onboarding kit",
         },
     )
@@ -70,7 +70,7 @@ def test_return_assigned_asset_via_api(
         json={
             "asset_id": assigned_asset.id,
             "return_date": "2025-06-01",
-            "condition": "Good",
+            "condition": "Refurbished",
             "accessories": {"charger": True},
             "remarks": "OK",
         },

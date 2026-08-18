@@ -17,3 +17,21 @@ export function IconTrash() {
     </svg>
   );
 }
+
+export function IconEye() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.6 12s3.5-7 9.4-7 9.4 7 9.4 7-3.5 7-9.4 7-9.4-7-9.4-7Z" />
+      <circle cx="12" cy="12" r="2.4" />
+    </svg>
+  );
+}
+
+export function IconEyeOff() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m3 3 18 18M9.9 5.1A10 10 0 0 1 12 4.9c6 0 9.4 7.1 9.4 7.1a15 15 0 0 1-3.1 4M6.2 6.5A16 16 0 0 0 2.6 12S6 19.1 12 19.1c1.4 0 2.6-.3 3.7-.8" />
+      <path d="M9.9 9.9A2.4 2.4 0 0 0 12 14.4c.4 0 .8-.1 1.1-.3" />
+    </svg>
+  );
+}
