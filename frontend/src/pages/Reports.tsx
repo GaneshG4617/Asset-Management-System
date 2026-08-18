@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
 import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
+import SearchBar from '../components/SearchBar';
+import { matchesSearch } from '../search';
 
 const REPORTS = [
   {
@@ -61,10 +63,12 @@ export default function Reports() {
   const [loading, setLoading] = useState(true);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [q, setQ] = useState('');
 
   async function load(key: ReportKey, nextPeriod: Period = period) {
     setActive(key);
     setPeriod(nextPeriod);
+    if (key !== active || nextPeriod !== period) setQ('');
     setLoading(true);
     setError('');
     try {
@@ -104,7 +108,14 @@ export default function Reports() {
 
   const current = REPORTS.find((r) => r.key === active);
   const periodLabel = PERIODS.find((p) => p.value === period)?.label ?? 'All';
-  const columns = rows[0] ? Object.keys(rows[0]) : [];
+  const columns = useMemo(() => (rows[0] ? Object.keys(rows[0]) : []), [rows]);
+  const visible = useMemo(
+    () => rows.filter((row) => matchesSearch(q, columns.map((c) => row[c]))),
+    [rows, q, columns],
+  );
+  const searchPlaceholder = columns.length
+    ? `Search ${columns.map((c) => c.replaceAll('_', ' ')).join(', ').toLowerCase()}`
+    : 'Search report';
 
   return (
     <div>
@@ -160,8 +171,10 @@ export default function Reports() {
           <p className="report-empty">No rows in this report for {periodLabel.toLowerCase()}.</p>
         ) : (
           <>
+            <SearchBar value={q} onChange={setQ} placeholder={searchPlaceholder} />
             <p className="hint">
-              {rows.length} {rows.length === 1 ? 'row' : 'rows'} · {periodLabel}
+              {visible.length} {visible.length === 1 ? 'row' : 'rows'}
+              {q.trim() ? ` matching “${q.trim()}”` : ''} · {periodLabel}
             </p>
             <div className="table-scroll report-table">
               <table className="table-align-center">
@@ -173,13 +186,21 @@ export default function Reports() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((row, idx) => (
-                    <tr key={idx}>
-                      {columns.map((c) => (
-                        <td key={c}>{row[c] ?? '—'}</td>
-                      ))}
+                  {visible.length === 0 ? (
+                    <tr>
+                      <td colSpan={columns.length} className="muted">
+                        No rows found.
+                      </td>
                     </tr>
-                  ))}
+                  ) : (
+                    visible.map((row, idx) => (
+                      <tr key={idx}>
+                        {columns.map((c) => (
+                          <td key={c}>{row[c] ?? '—'}</td>
+                        ))}
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

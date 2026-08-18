@@ -31,6 +31,10 @@ def list_employees(
             (Employee.name.ilike(like))
             | (Employee.employee_code.ilike(like))
             | (Employee.email.ilike(like))
+            | (Employee.department.ilike(like))
+            | (Employee.designation.ilike(like))
+            | (Employee.location.ilike(like))
+            | (Employee.status.ilike(like))
         )
     if status:
         query = query.filter(Employee.status == status)

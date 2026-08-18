@@ -825,7 +825,8 @@ th {
   letter-spacing: 0.04em;
 }
 
-.toolbar {
+.toolbar,
+form.toolbar {
   display: flex;
   gap: 0.6rem;
   margin-bottom: 1rem;
@@ -863,6 +864,10 @@ th {
   box-shadow: 0 0 0 3px var(--brand-glow);
 }
 
+form.toolbar {
+  margin-bottom: 1rem;
+}
+
 .toolbar.filters {
   flex-wrap: nowrap;
   gap: 0.55rem;
@@ -880,6 +885,7 @@ th {
   flex: 1 1 auto;
   min-width: 240px;
   width: 100%;
+  text-overflow: ellipsis;
 }
 
 .toolbar.filters .filter-menu {

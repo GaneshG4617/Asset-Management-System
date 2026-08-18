@@ -1,10 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { IconEdit, IconTrash } from '../components/icons';
 import PageHeader from '../components/PageHeader';
+import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
+import { matchesSearch } from '../search';
 import type { Employee } from '../types';
 
 const emptyForm = {
@@ -42,14 +44,27 @@ export default function Employees() {
   const [error, setError] = useState('');
 
   async function load() {
-    const params = new URLSearchParams();
-    if (q) params.set('q', q);
-    setItems(await api<Employee[]>(`/api/employees?${params}`));
+    setItems(await api<Employee[]>('/api/employees'));
   }
 
   useEffect(() => {
     void load().catch((e) => setError(e.message));
   }, []);
+
+  const visible = useMemo(
+    () =>
+      items.filter((emp) =>
+        matchesSearch(q, [
+          emp.employee_code,
+          emp.name,
+          emp.department,
+          emp.designation,
+          emp.location,
+          emp.status,
+        ]),
+      ),
+    [items, q],
+  );
 
   function closeForm() {
     setShowForm(false);
@@ -180,17 +195,11 @@ export default function Employees() {
         </form>
       ) : null}
 
-      <div className="toolbar">
-        <input
-          placeholder="Search name, code, email…"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && void load()}
-        />
-        <button type="button" className="btn" onClick={() => void load()}>
-          Search
-        </button>
-      </div>
+      <SearchBar
+        value={q}
+        onChange={setQ}
+        placeholder="Search code, name, department, designation, location, status"
+      />
 
       <section className="panel">
         <table className="table-align-center">
@@ -206,14 +215,14 @@ export default function Employees() {
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 ? (
+            {visible.length === 0 ? (
               <tr>
                 <td colSpan={canEdit ? 7 : 6} className="muted">
                   No employees found.
                 </td>
               </tr>
             ) : (
-              items.map((emp) => (
+              visible.map((emp) => (
                 <tr key={emp.id}>
                   <td>
                     <Link to={`/employees/${emp.id}`}>{emp.employee_code}</Link>

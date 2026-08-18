@@ -106,14 +106,24 @@ def list_assets(
                 .all()
             ]
         vendor_ids = [v.id for v in db.query(Vendor).filter(Vendor.name.ilike(like)).all()]
+        type_ids = [
+            t.id
+            for t in db.query(AssetType)
+            .filter((AssetType.name.ilike(like)) | (AssetType.code.ilike(like)))
+            .all()
+        ]
         filters = [
             Asset.asset_code.ilike(like),
             Asset.serial_number.ilike(like),
             Asset.brand.ilike(like),
             Asset.model.ilike(like),
+            Asset.status.ilike(like),
+            Asset.location.ilike(like),
         ]
         if vendor_ids:
             filters.append(Asset.vendor_id.in_(vendor_ids))
+        if type_ids:
+            filters.append(Asset.asset_type_id.in_(type_ids))
         if asset_ids_from_emp:
             filters.append(Asset.id.in_(asset_ids_from_emp))
         from sqlalchemy import or_

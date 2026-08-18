@@ -9,6 +9,7 @@ from app.models.asset import Asset, AssetAssignment, AssetSpecification, AssetTy
 from app.models.employee import Employee
 from app.models.user import User
 from app.models.vendor import Vendor
+from app.services.employee_import import import_active_employees
 from app.services.history import append_history
 
 # Unique asset types (duplicates from source list removed)
@@ -80,6 +81,8 @@ def run_seed(db: Session, with_demo: bool | None = None) -> None:
             db.add(AssetType(code=code, name=name, is_active=True))
 
     db.commit()
+
+    import_active_employees(db)
 
     if with_demo and db.query(Employee).count() == 0:
         _seed_demo(db)

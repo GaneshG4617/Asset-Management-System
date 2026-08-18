@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { formatAssetTypeName } from '../format';
 import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
+import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
+import { matchesSearch } from '../search';
 import type { AssetListItem, AssetType, Vendor } from '../types';
 
 export default function Assets() {
@@ -43,20 +45,34 @@ export default function Assets() {
   }, [params]);
 
   useEffect(() => {
-    const params = new URLSearchParams();
-    if (q) params.set('q', q);
-    if (status) params.set('status', status);
-    if (assetTypeId) params.set('asset_type_id', assetTypeId);
-    if (vendorId) params.set('vendor_id', vendorId);
+    const query = new URLSearchParams();
+    if (status) query.set('status', status);
+    if (assetTypeId) query.set('asset_type_id', assetTypeId);
+    if (vendorId) query.set('vendor_id', vendorId);
+    api<AssetListItem[]>(`/api/assets?${query}`)
+      .then(setItems)
+      .catch((e) => setError(e.message));
+  }, [status, assetTypeId, vendorId]);
 
-    const timer = window.setTimeout(() => {
-      api<AssetListItem[]>(`/api/assets?${params}`)
-        .then(setItems)
-        .catch((e) => setError(e.message));
-    }, q ? 250 : 0);
-
-    return () => window.clearTimeout(timer);
-  }, [q, status, assetTypeId, vendorId]);
+  const visible = useMemo(
+    () =>
+      items.filter((a) =>
+        matchesSearch(q, [
+          a.asset_code,
+          a.asset_type_name,
+          a.asset_type_code,
+          a.brand,
+          a.model,
+          `${a.brand} ${a.model}`,
+          a.serial_number,
+          a.status,
+          a.current_employee_name,
+          a.current_employee_code,
+          a.location,
+        ]),
+      ),
+    [items, q],
+  );
 
   return (
     <div>
@@ -73,12 +89,11 @@ export default function Assets() {
       />
       {error ? <div className="alert error">{error}</div> : null}
 
-      <div className="toolbar filters">
-        <input
-          placeholder="Search here"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
+      <SearchBar
+        value={q}
+        onChange={setQ}
+        placeholder="Search asset ID, type, brand, model, serial, status, employee, location"
+      >
         <FilterMenu
           label="Status"
           value={status}
@@ -109,7 +124,7 @@ export default function Assets() {
           ]}
           onChange={setVendorId}
         />
-      </div>
+      </SearchBar>
 
       <section className="panel">
         <table>
@@ -125,14 +140,14 @@ export default function Assets() {
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 ? (
+            {visible.length === 0 ? (
               <tr>
                 <td colSpan={7} className="muted">
                   No assets found.
                 </td>
               </tr>
             ) : (
-              items.map((a) => (
+              visible.map((a) => (
                 <tr key={a.id}>
                   <td>
                     <Link to={`/assets/${a.id}`}>{a.asset_code}</Link>

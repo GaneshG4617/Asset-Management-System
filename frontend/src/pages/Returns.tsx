@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import PageHeader from '../components/PageHeader';
+import SearchBar from '../components/SearchBar';
+import { matchesSearch } from '../search';
 import type { AssetListItem, AssetReturn } from '../types';
 
 export default function Returns() {
@@ -11,6 +13,7 @@ export default function Returns() {
   const [items, setItems] = useState<AssetReturn[]>([]);
   const [assigned, setAssigned] = useState<AssetListItem[]>([]);
   const [error, setError] = useState('');
+  const [q, setQ] = useState('');
   const [showForm, setShowForm] = useState(false);
 
   async function load() {
@@ -27,6 +30,14 @@ export default function Returns() {
   useEffect(() => {
     void load().catch((e) => setError(e.message));
   }, []);
+
+  const visible = useMemo(
+    () =>
+      items.filter((r) =>
+        matchesSearch(q, [r.asset_code, r.employee_name, r.return_date, r.condition, r.remarks]),
+      ),
+    [items, q],
+  );
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -119,6 +130,12 @@ export default function Returns() {
         </form>
       ) : null}
 
+      <SearchBar
+        value={q}
+        onChange={setQ}
+        placeholder="Search asset, employee, return date, condition, remarks"
+      />
+
       <section className="panel">
         <table>
           <thead>
@@ -131,14 +148,14 @@ export default function Returns() {
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 ? (
+            {visible.length === 0 ? (
               <tr>
                 <td colSpan={5} className="muted">
-                  No returns yet.
+                  No returns found.
                 </td>
               </tr>
             ) : (
-              items.map((r) => (
+              visible.map((r) => (
                 <tr key={r.id}>
                   <td>
                     <Link to={`/assets/${r.asset_id}`}>{r.asset_code}</Link>
