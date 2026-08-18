@@ -62,15 +62,6 @@ export function IconAudit() {
   );
 }
 
-export function IconSearch() {
-  return (
-    <Svg>
-      <circle cx="11" cy="11" r="6.2" />
-      <path d="m16 16 4 4" />
-    </Svg>
-  );
-}
-
 export function IconMail() {
   return (
     <Svg>
@@ -112,15 +103,6 @@ export function IconAlert() {
     <Svg>
       <circle cx="12" cy="12" r="8.5" />
       <path d="M12 8.2v4.4M12 16.2h.01" />
-    </Svg>
-  );
-}
-
-export function IconShield() {
-  return (
-    <Svg>
-      <path d="M12 3.5 5.5 6.2v5.3c0 4.1 2.8 6.9 6.5 8.2 3.7-1.3 6.5-4.1 6.5-8.2V6.2L12 3.5Z" />
-      <path d="m9.2 12 1.9 1.9 3.7-3.8" />
     </Svg>
   );
 }
