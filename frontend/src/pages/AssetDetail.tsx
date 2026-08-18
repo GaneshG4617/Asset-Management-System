@@ -209,7 +209,7 @@ export default function AssetDetail() {
             </button>
           ) : null}
           {canRepair && canWrite('repairs') ? (
-            <button type="button" className="btn" onClick={() => setModal('repair')}>
+            <button type="button" className="btn primary" onClick={() => setModal('repair')}>
               Repair
             </button>
           ) : null}
