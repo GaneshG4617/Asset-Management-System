@@ -209,6 +209,8 @@ INSERT INTO asset_types (code, name) VALUES
     ('BLUESPK', 'blue speaker'),
     ('CART2PK', 'cartridges 2 pack'),
     ('CPU', 'CPU'),
+    ('LAPTOP', 'Laptop'),
+    ('DESKTOP', 'Desktop'),
     ('OTHER', 'Other')
 ON CONFLICT (code) DO NOTHING;
 

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import type { ModuleKey } from '../types';
@@ -15,13 +16,27 @@ const links: { to: string; label: string; end?: boolean; module?: ModuleKey }[] 
   { to: '/settings', label: 'Settings' },
 ];
 
+function IconMenu() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+      <path d="M4 7h16M4 12h16M4 17h16" />
+    </svg>
+  );
+}
+
 export default function Layout() {
   const { logout, canRead } = useAuth();
   const navigate = useNavigate();
   const visible = links.filter((link) => !link.module || canRead(link.module));
+  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem('ams-sidebar') !== 'hidden');
+
+  function setOpen(next: boolean) {
+    setSidebarOpen(next);
+    localStorage.setItem('ams-sidebar', next ? 'open' : 'hidden');
+  }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${sidebarOpen ? '' : ' is-collapsed'}`}>
       <aside className="sidebar">
         <div className="brand">
           <BrandLogo size={38} />
@@ -29,6 +44,15 @@ export default function Layout() {
             <strong>Asset Management</strong>
             <small>Lifecycle Tracking</small>
           </div>
+          <button
+            type="button"
+            className="sidebar-toggle"
+            aria-label="Hide sidebar"
+            aria-expanded={sidebarOpen}
+            onClick={() => setOpen(false)}
+          >
+            <IconMenu />
+          </button>
         </div>
         <nav>
           {visible.map((link) => (
@@ -56,6 +80,16 @@ export default function Layout() {
       <main className="main">
         <Outlet />
       </main>
+      {!sidebarOpen ? (
+        <button
+          type="button"
+          className="sidebar-fab"
+          aria-label="Show sidebar"
+          onClick={() => setOpen(true)}
+        >
+          <IconMenu />
+        </button>
+      ) : null}
     </div>
   );
 }

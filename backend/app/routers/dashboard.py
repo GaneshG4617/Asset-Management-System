@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
@@ -7,8 +7,11 @@ from app.core.deps import require_read
 from app.models.asset import Asset, AssetHistory, AssetType
 from app.models.user import User
 from app.schemas.dashboard import DashboardOut, RecentActivity, StatusCount, TypeCount
+from app.services.labels import format_asset_type_name
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
+
+FEATURED_TYPES = ("LAPTOP", "DESKTOP")
 
 
 @router.get("", response_model=DashboardOut)
@@ -21,11 +24,18 @@ def get_dashboard(db: Session = Depends(get_db), _: User = Depends(require_read(
     type_rows = (
         db.query(AssetType.code, AssetType.name, func.count(Asset.id))
         .outerjoin(Asset, Asset.asset_type_id == AssetType.id)
+        .filter(AssetType.is_active.is_(True))
         .group_by(AssetType.id)
-        .order_by(AssetType.name)
+        .order_by(
+            case((AssetType.code.in_(FEATURED_TYPES), 0), else_=1),
+            func.lower(AssetType.name),
+        )
         .all()
     )
-    by_type = [TypeCount(type_code=code, type_name=name, count=c) for code, name, c in type_rows]
+    by_type = [
+        TypeCount(type_code=code, type_name=format_asset_type_name(name), count=c)
+        for code, name, c in type_rows
+    ]
 
     recent = (
         db.query(AssetHistory)

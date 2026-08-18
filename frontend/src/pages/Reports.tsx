@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
+import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
+import SearchBar from '../components/SearchBar';
+import { matchesSearch } from '../search';
 
 const REPORTS = [
   {
@@ -35,22 +38,41 @@ const REPORTS = [
   },
 ] as const;
 
+const PERIODS = [
+  { value: 'all', label: 'All' },
+  { value: 'daily', label: 'Daily' },
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'yearly', label: 'Yearly' },
+] as const;
+
 type ReportKey = (typeof REPORTS)[number]['key'];
+type Period = (typeof PERIODS)[number]['value'];
+
+function reportQuery(key: ReportKey, period: Period, format?: string) {
+  const params = new URLSearchParams({ period });
+  if (format) params.set('format', format);
+  return `/api/reports/${key}?${params}`;
+}
 
 export default function Reports() {
   const [active, setActive] = useState<ReportKey>('complete-assets');
+  const [period, setPeriod] = useState<Period>('all');
   const [rows, setRows] = useState<Record<string, string>[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [q, setQ] = useState('');
 
-  async function load(key: ReportKey) {
+  async function load(key: ReportKey, nextPeriod: Period = period) {
     setActive(key);
+    setPeriod(nextPeriod);
+    if (key !== active || nextPeriod !== period) setQ('');
     setLoading(true);
     setError('');
     try {
-      const data = await api<Record<string, string>[]>(`/api/reports/${key}`);
+      const data = await api<Record<string, string>[]>(reportQuery(key, nextPeriod));
       setRows(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
@@ -61,7 +83,7 @@ export default function Reports() {
   }
 
   useEffect(() => {
-    void load('complete-assets');
+    void load('complete-assets', 'all');
   }, []);
 
   async function download(format: 'xlsx' | 'pdf') {
@@ -69,11 +91,12 @@ export default function Reports() {
     setDownloading(true);
     setError('');
     try {
-      const blob = await api<Blob>(`/api/reports/${active}?format=${format}`);
+      const blob = await api<Blob>(reportQuery(active, period, format));
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${active.replaceAll('-', '_')}.${format}`;
+      const suffix = period === 'all' ? '' : `_${period}`;
+      a.download = `${active.replaceAll('-', '_')}${suffix}.${format}`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
@@ -84,7 +107,15 @@ export default function Reports() {
   }
 
   const current = REPORTS.find((r) => r.key === active);
-  const columns = rows[0] ? Object.keys(rows[0]) : [];
+  const periodLabel = PERIODS.find((p) => p.value === period)?.label ?? 'All';
+  const columns = useMemo(() => (rows[0] ? Object.keys(rows[0]) : []), [rows]);
+  const visible = useMemo(
+    () => rows.filter((row) => matchesSearch(q, columns.map((c) => row[c]))),
+    [rows, q, columns],
+  );
+  const searchPlaceholder = columns.length
+    ? `Search ${columns.map((c) => c.replaceAll('_', ' ')).join(', ').toLowerCase()}`
+    : 'Search report';
 
   return (
     <div>
@@ -99,7 +130,7 @@ export default function Reports() {
             role="tab"
             aria-selected={active === r.key}
             className={active === r.key ? 'active' : ''}
-            onClick={() => void load(r.key)}
+            onClick={() => void load(r.key, period)}
           >
             {r.tab}
           </button>
@@ -113,7 +144,14 @@ export default function Reports() {
             <p className="muted">{current?.description}</p>
           </div>
           <div className="page-actions">
-            <button type="button" className="btn" onClick={() => void load(active)} disabled={loading}>
+            <FilterMenu
+              label="Filter"
+              value={period}
+              options={PERIODS.map((p) => ({ value: p.value, label: p.label }))}
+              onChange={(next) => void load(active, next as Period)}
+              disabled={loading}
+            />
+            <button type="button" className="btn" onClick={() => void load(active, period)} disabled={loading}>
               Refresh
             </button>
             <button
@@ -126,15 +164,20 @@ export default function Reports() {
             </button>
           </div>
         </div>
+
         {loading ? (
           <p className="report-empty">Loading report…</p>
         ) : rows.length === 0 ? (
-          <p className="report-empty">No rows in this report yet.</p>
+          <p className="report-empty">No rows in this report for {periodLabel.toLowerCase()}.</p>
         ) : (
           <>
-            <p className="hint">{rows.length} {rows.length === 1 ? 'row' : 'rows'}</p>
+            <SearchBar value={q} onChange={setQ} placeholder={searchPlaceholder} />
+            <p className="hint">
+              {visible.length} {visible.length === 1 ? 'row' : 'rows'}
+              {q.trim() ? ` matching “${q.trim()}”` : ''} · {periodLabel}
+            </p>
             <div className="table-scroll report-table">
-              <table>
+              <table className="table-align-center">
                 <thead>
                   <tr>
                     {columns.map((c) => (
@@ -143,13 +186,21 @@ export default function Reports() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((row, idx) => (
-                    <tr key={idx}>
-                      {columns.map((c) => (
-                        <td key={c}>{row[c] ?? '—'}</td>
-                      ))}
+                  {visible.length === 0 ? (
+                    <tr>
+                      <td colSpan={columns.length} className="muted">
+                        No rows found.
+                      </td>
                     </tr>
-                  ))}
+                  ) : (
+                    visible.map((row, idx) => (
+                      <tr key={idx}>
+                        {columns.map((c) => (
+                          <td key={c}>{row[c] ?? '—'}</td>
+                        ))}
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -161,7 +212,9 @@ export default function Reports() {
         <div className="modal-backdrop" onClick={() => setDownloadOpen(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h3>Download report</h3>
-            <p className="muted">Choose a file format for {current?.title}.</p>
+            <p className="muted">
+              {current?.title} · {periodLabel}. Choose Excel or PDF.
+            </p>
             <div className="form-actions">
               <button type="button" className="btn" onClick={() => setDownloadOpen(false)}>
                 Cancel

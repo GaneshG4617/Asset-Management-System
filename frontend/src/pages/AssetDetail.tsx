@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { formatAssetTypeName } from '../format';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import type { AssetDetail as AssetDetailType, Employee } from '../types';
@@ -155,10 +156,18 @@ export default function AssetDetail() {
 
   const today = new Date().toISOString().slice(0, 10);
   const specEntries = asset.specifications
-    ? Object.entries(asset.specifications).filter(
-        ([k, v]) =>
-          !['id', 'asset_id', 'other_details'].includes(k) && v !== null && v !== undefined && v !== '',
-      )
+    ? [
+        ...Object.entries(asset.specifications).filter(
+          ([k, v]) =>
+            !['id', 'asset_id', 'other_details'].includes(k) &&
+            v !== null &&
+            v !== undefined &&
+            v !== '',
+        ),
+        ...Object.entries(asset.specifications.other_details || {}).filter(
+          ([, v]) => v !== null && v !== undefined && v !== '',
+        ),
+      ]
     : [];
 
   return (
@@ -200,7 +209,7 @@ export default function AssetDetail() {
             </button>
           ) : null}
           {canRepair && canWrite('repairs') ? (
-            <button type="button" className="btn" onClick={() => setModal('repair')}>
+            <button type="button" className="btn primary" onClick={() => setModal('repair')}>
               Repair
             </button>
           ) : null}
@@ -218,7 +227,7 @@ export default function AssetDetail() {
           <dl className="detail-list">
             <div>
               <dt>Type</dt>
-              <dd>{asset.asset_type.name}</dd>
+              <dd>{formatAssetTypeName(asset.asset_type.name)}</dd>
             </div>
             <div>
               <dt>Serial</dt>

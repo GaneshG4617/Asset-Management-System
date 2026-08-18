@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import PageHeader from '../components/PageHeader';
+import SearchBar from '../components/SearchBar';
+import { matchesSearch } from '../search';
 import type { AssetListItem, Assignment, Employee } from '../types';
 
 export default function Assignments() {
@@ -13,6 +15,7 @@ export default function Assignments() {
   const [assets, setAssets] = useState<AssetListItem[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [error, setError] = useState('');
+  const [q, setQ] = useState('');
   const [showForm, setShowForm] = useState(canEdit && Boolean(params.get('asset_id')));
   const [form, setForm] = useState({
     asset_id: params.get('asset_id') || '',
@@ -40,6 +43,26 @@ export default function Assignments() {
   useEffect(() => {
     void load().catch((e) => setError(e.message));
   }, []);
+
+  const visible = useMemo(
+    () =>
+      items.filter((a) =>
+        matchesSearch(q, [
+          a.assignment_code,
+          a.asset_code,
+          a.brand,
+          a.model,
+          `${a.brand} ${a.model}`,
+          a.employee_name,
+          a.employee_code,
+          a.assigned_date,
+          a.returned_date,
+          a.is_current ? 'Current' : '',
+          a.assigned_by,
+        ]),
+      ),
+    [items, q],
+  );
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -145,6 +168,12 @@ export default function Assignments() {
         </form>
       ) : null}
 
+      <SearchBar
+        value={q}
+        onChange={setQ}
+        placeholder="Search assignment, asset, employee, assigned, returned, by"
+      />
+
       <section className="panel">
         <table>
           <thead>
@@ -158,14 +187,14 @@ export default function Assignments() {
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 ? (
+            {visible.length === 0 ? (
               <tr>
                 <td colSpan={6} className="muted">
-                  No assignments yet.
+                  No assignments found.
                 </td>
               </tr>
             ) : (
-              items.map((a) => (
+              visible.map((a) => (
                 <tr key={a.id}>
                   <td>{a.assignment_code}</td>
                   <td>

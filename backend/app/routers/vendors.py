@@ -26,6 +26,9 @@ def list_vendors(
             (Vendor.name.ilike(like))
             | (Vendor.vendor_code.ilike(like))
             | (Vendor.contact_person.ilike(like))
+            | (Vendor.phone.ilike(like))
+            | (Vendor.email.ilike(like))
+            | (Vendor.status.ilike(like))
         )
     if status:
         query = query.filter(Vendor.status == status)

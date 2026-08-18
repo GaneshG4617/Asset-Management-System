@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { api } from '../../api/client';
 import { ACCESS_OPTIONS, MODULES } from '../../auth/access';
+import SearchBar from '../SearchBar';
 import { IconEdit, IconEye, IconEyeOff } from '../icons';
 import StatusBadge from '../StatusBadge';
+import { matchesSearch } from '../../search';
 import type { AccessLevel, ModuleKey, User } from '../../types';
 
 type AccessMap = Record<ModuleKey, AccessLevel | 'none'>;
@@ -105,6 +107,7 @@ export default function AccountsPanel() {
   const [isActive, setIsActive] = useState(true);
   const [access, setAccess] = useState<AccessMap>(emptyAccess);
   const [saving, setSaving] = useState(false);
+  const [q, setQ] = useState('');
 
   async function load() {
     const rows = await api<User[]>('/api/users');
@@ -114,6 +117,20 @@ export default function AccountsPanel() {
   useEffect(() => {
     void load().catch((err) => setError(err instanceof Error ? err.message : 'Failed to load accounts'));
   }, []);
+
+  const visible = useMemo(
+    () =>
+      accounts.filter((account) =>
+        matchesSearch(q, [
+          account.full_name,
+          account.email,
+          account.role,
+          account.is_active ? 'Active' : 'Inactive',
+          accessLabel(account),
+        ]),
+      ),
+    [accounts, q],
+  );
 
   function closeForm() {
     setShowForm(false);
@@ -288,6 +305,12 @@ export default function AccountsPanel() {
         </form>
       ) : null}
 
+      <SearchBar
+        value={q}
+        onChange={setQ}
+        placeholder="Search name, email, role, status, access"
+      />
+
       <section className="panel">
         <table>
           <thead>
@@ -301,14 +324,14 @@ export default function AccountsPanel() {
             </tr>
           </thead>
           <tbody>
-            {accounts.length === 0 ? (
+            {visible.length === 0 ? (
               <tr>
                 <td colSpan={6} className="muted">
-                  No accounts yet.
+                  No accounts found.
                 </td>
               </tr>
             ) : (
-              accounts.map((account) => (
+              visible.map((account) => (
                 <tr key={account.id}>
                   <td>{account.full_name}</td>
                   <td>{account.email}</td>

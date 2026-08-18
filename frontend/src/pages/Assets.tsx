@@ -1,19 +1,24 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { formatAssetTypeName } from '../format';
+import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
+import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
+import { matchesSearch } from '../search';
 import type { AssetListItem, AssetType, Vendor } from '../types';
 
 export default function Assets() {
   const { canRead, canWrite } = useAuth();
   const canEdit = canWrite('assets');
+  const [params] = useSearchParams();
   const [items, setItems] = useState<AssetListItem[]>([]);
   const [types, setTypes] = useState<AssetType[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(params.get('status') || '');
   const [assetTypeId, setAssetTypeId] = useState('');
   const [vendorId, setVendorId] = useState('');
   const [error, setError] = useState('');
@@ -36,20 +41,38 @@ export default function Assets() {
   }, [canRead]);
 
   useEffect(() => {
-    const params = new URLSearchParams();
-    if (q) params.set('q', q);
-    if (status) params.set('status', status);
-    if (assetTypeId) params.set('asset_type_id', assetTypeId);
-    if (vendorId) params.set('vendor_id', vendorId);
+    setStatus(params.get('status') || '');
+  }, [params]);
 
-    const timer = window.setTimeout(() => {
-      api<AssetListItem[]>(`/api/assets?${params}`)
-        .then(setItems)
-        .catch((e) => setError(e.message));
-    }, q ? 250 : 0);
+  useEffect(() => {
+    const query = new URLSearchParams();
+    if (status) query.set('status', status);
+    if (assetTypeId) query.set('asset_type_id', assetTypeId);
+    if (vendorId) query.set('vendor_id', vendorId);
+    api<AssetListItem[]>(`/api/assets?${query}`)
+      .then(setItems)
+      .catch((e) => setError(e.message));
+  }, [status, assetTypeId, vendorId]);
 
-    return () => window.clearTimeout(timer);
-  }, [q, status, assetTypeId, vendorId]);
+  const visible = useMemo(
+    () =>
+      items.filter((a) =>
+        matchesSearch(q, [
+          a.asset_code,
+          a.asset_type_name,
+          a.asset_type_code,
+          a.brand,
+          a.model,
+          `${a.brand} ${a.model}`,
+          a.serial_number,
+          a.status,
+          a.current_employee_name,
+          a.current_employee_code,
+          a.location,
+        ]),
+      ),
+    [items, q],
+  );
 
   return (
     <div>
@@ -66,37 +89,42 @@ export default function Assets() {
       />
       {error ? <div className="alert error">{error}</div> : null}
 
-      <div className="toolbar filters">
-        <input
-          placeholder="Search here"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
+      <SearchBar
+        value={q}
+        onChange={setQ}
+        placeholder="Search asset ID, type, brand, model, serial, status, employee, location"
+      >
+        <FilterMenu
+          label="Status"
+          value={status}
+          options={[
+            { value: '', label: 'All' },
+            ...['AVAILABLE', 'ASSIGNED', 'UNDER_REPAIR', 'DUMPED', 'LOST'].map((s) => ({
+              value: s,
+              label: s.replaceAll('_', ' '),
+            })),
+          ]}
+          onChange={setStatus}
         />
-        <select value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">All statuses</option>
-          {['AVAILABLE', 'ASSIGNED', 'UNDER_REPAIR', 'DUMPED', 'LOST'].map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
-        <select value={assetTypeId} onChange={(e) => setAssetTypeId(e.target.value)}>
-          <option value="">All types</option>
-          {types.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-        <select value={vendorId} onChange={(e) => setVendorId(e.target.value)}>
-          <option value="">All vendors</option>
-          {vendors.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.name}
-            </option>
-          ))}
-        </select>
-      </div>
+        <FilterMenu
+          label="Type"
+          value={assetTypeId}
+          options={[
+            { value: '', label: 'All' },
+            ...types.map((t) => ({ value: String(t.id), label: formatAssetTypeName(t.name) })),
+          ]}
+          onChange={setAssetTypeId}
+        />
+        <FilterMenu
+          label="Vendor"
+          value={vendorId}
+          options={[
+            { value: '', label: 'All' },
+            ...vendors.map((v) => ({ value: String(v.id), label: v.name })),
+          ]}
+          onChange={setVendorId}
+        />
+      </SearchBar>
 
       <section className="panel">
         <table>
@@ -112,19 +140,19 @@ export default function Assets() {
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 ? (
+            {visible.length === 0 ? (
               <tr>
                 <td colSpan={7} className="muted">
                   No assets found.
                 </td>
               </tr>
             ) : (
-              items.map((a) => (
+              visible.map((a) => (
                 <tr key={a.id}>
                   <td>
                     <Link to={`/assets/${a.id}`}>{a.asset_code}</Link>
                   </td>
-                  <td>{a.asset_type_name}</td>
+                  <td>{formatAssetTypeName(a.asset_type_name)}</td>
                   <td>
                     {a.brand} {a.model}
                   </td>
