@@ -69,6 +69,7 @@ export interface AssetType {
   id: number;
   code: string;
   name: string;
+  asset_count?: number;
 }
 
 export interface AssetSpec {

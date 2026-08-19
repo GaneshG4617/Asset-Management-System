@@ -2,13 +2,20 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { formatAssetTypeName } from '../format';
+import { formatAssetTypeName, isOtherAssetType } from '../format';
 import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
 import { matchesSearch } from '../search';
 import type { AssetListItem, AssetType, Vendor } from '../types';
+
+function sortAssetTypes(types: AssetType[]) {
+  const normal = types.filter((t) => !isOtherAssetType(t));
+  const other = types.filter((t) => isOtherAssetType(t));
+  normal.sort((a, b) => a.name.localeCompare(b.name));
+  return [...normal, ...other];
+}
 
 export default function Assets() {
   const { canRead, canWrite } = useAuth();
@@ -22,19 +29,17 @@ export default function Assets() {
   const [assetTypeId, setAssetTypeId] = useState('');
   const [vendorId, setVendorId] = useState('');
   const [error, setError] = useState('');
+  const [manageTypes, setManageTypes] = useState(false);
+  const [typeError, setTypeError] = useState('');
+  const [removingTypeId, setRemovingTypeId] = useState<number | null>(null);
+
+  async function loadTypes() {
+    const next = await api<AssetType[]>('/api/assets/types');
+    setTypes(sortAssetTypes(next));
+  }
 
   useEffect(() => {
-    api<AssetType[]>('/api/assets/types')
-      .then((t) => {
-        const normal = t.filter(
-          (x) => x.code?.toUpperCase() !== 'OTHER' && x.name?.trim().toLowerCase() !== 'other',
-        );
-        const other = t.filter(
-          (x) => x.code?.toUpperCase() === 'OTHER' || x.name?.trim().toLowerCase() === 'other',
-        );
-        setTypes([...normal, ...other]);
-      })
-      .catch((e) => setError(e.message));
+    loadTypes().catch((e) => setError(e.message));
     if (canRead('vendors')) {
       api<Vendor[]>('/api/vendors').then(setVendors).catch((e) => setError(e.message));
     }
@@ -74,6 +79,30 @@ export default function Assets() {
     [items, q],
   );
 
+  const removableTypes = useMemo(
+    () =>
+      types
+        .filter((t) => !isOtherAssetType(t))
+        .sort((a, b) => (a.asset_count ?? 0) - (b.asset_count ?? 0) || a.name.localeCompare(b.name)),
+    [types],
+  );
+
+  async function removeType(type: AssetType) {
+    const name = formatAssetTypeName(type.name);
+    if (!window.confirm(`Remove ${name} from the type list?`)) return;
+    setTypeError('');
+    setRemovingTypeId(type.id);
+    try {
+      await api(`/api/assets/types/${type.id}`, { method: 'DELETE' });
+      if (assetTypeId === String(type.id)) setAssetTypeId('');
+      await loadTypes();
+    } catch (err) {
+      setTypeError(err instanceof Error ? err.message : 'Failed to remove type');
+    } finally {
+      setRemovingTypeId(null);
+    }
+  }
+
   return (
     <div>
       <PageHeader
@@ -81,9 +110,21 @@ export default function Assets() {
         subtitle="Search and manage physical assets"
         actions={
           canEdit ? (
-            <Link className="btn primary" to="/assets/new">
-              Add asset
-            </Link>
+            <>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setTypeError('');
+                  setManageTypes(true);
+                }}
+              >
+                Manage types
+              </button>
+              <Link className="btn primary" to="/assets/new">
+                Add asset
+              </Link>
+            </>
           ) : undefined
         }
       />
@@ -168,6 +209,67 @@ export default function Assets() {
           </tbody>
         </table>
       </section>
+
+      {manageTypes ? (
+        <div className="modal-backdrop" onClick={() => setManageTypes(false)}>
+          <div className="modal type-manage-modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Asset types</h3>
+            <p className="muted type-manage-hint">
+              Remove a type only when no assets use it. Types still in use stay in the list.
+            </p>
+            {typeError ? <div className="alert error">{typeError}</div> : null}
+            <div className="type-manage-list">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Type</th>
+                    <th>Assets</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {removableTypes.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="muted">
+                        No types to manage.
+                      </td>
+                    </tr>
+                  ) : (
+                    removableTypes.map((t) => {
+                      const inUse = (t.asset_count ?? 0) > 0;
+                      return (
+                        <tr key={t.id}>
+                          <td>{formatAssetTypeName(t.name)}</td>
+                          <td>{t.asset_count ?? 0}</td>
+                          <td>
+                            {inUse ? (
+                              <span className="muted">In use</span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn danger compact"
+                                disabled={removingTypeId === t.id}
+                                onClick={() => void removeType(t)}
+                              >
+                                {removingTypeId === t.id ? 'Removing…' : 'Remove'}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="form-actions">
+              <button type="button" className="btn" onClick={() => setManageTypes(false)}>
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -9,6 +9,7 @@ class AssetTypeOut(BaseModel):
     id: int
     code: str
     name: str
+    asset_count: int = 0
 
     model_config = {"from_attributes": True}
 
