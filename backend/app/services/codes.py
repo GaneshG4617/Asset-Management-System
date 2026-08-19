@@ -62,6 +62,7 @@ def resolve_or_create_asset_type(db: Session, name: str) -> AssetType:
     if existing:
         if is_other_asset_type(code=existing.code, name=existing.name):
             raise ValueError("Please enter a specific asset type name")
+        existing.is_active = True
         return existing
 
     base = code_from_type_name(cleaned_name)

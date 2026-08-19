@@ -52,19 +52,52 @@ def _serialize_list_item(db: Session, asset: Asset) -> AssetListItem:
 
 @router.get("/types", response_model=list[AssetTypeOut])
 def list_asset_types(db: Session = Depends(get_db), _: User = Depends(require_read("assets"))):
-    types = (
-        db.query(AssetType)
+    type_rows = (
+        db.query(AssetType, func.count(Asset.id))
+        .outerjoin(Asset, Asset.asset_type_id == AssetType.id)
         .filter(AssetType.is_active.is_(True))
+        .group_by(AssetType.id)
         .order_by(func.lower(AssetType.name))
         .all()
     )
     formatted = [
-        AssetTypeOut(id=t.id, code=t.code, name=format_asset_type_name(t.name)) for t in types
+        AssetTypeOut(
+            id=row.id,
+            code=row.code,
+            name=format_asset_type_name(row.name),
+            asset_count=count,
+        )
+        for row, count in type_rows
     ]
     normal = [t for t in formatted if not is_other_asset_type(code=t.code, name=t.name)]
     other = [t for t in formatted if is_other_asset_type(code=t.code, name=t.name)]
     normal.sort(key=lambda t: t.name.lower())
     return normal + other
+
+
+@router.delete("/types/{type_id}", status_code=204)
+def remove_asset_type(
+    type_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_write("assets")),
+):
+    asset_type = (
+        db.query(AssetType)
+        .filter(AssetType.id == type_id, AssetType.is_active.is_(True))
+        .first()
+    )
+    if not asset_type:
+        raise HTTPException(status_code=404, detail="Asset type not found")
+    if is_other_asset_type(code=asset_type.code, name=asset_type.name):
+        raise HTTPException(status_code=400, detail="The Other type cannot be removed")
+    in_use = db.query(func.count(Asset.id)).filter(Asset.asset_type_id == type_id).scalar() or 0
+    if in_use:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot remove this type while {in_use} asset{'s' if in_use != 1 else ''} still use it",
+        )
+    asset_type.is_active = False
+    db.commit()
 
 
 @router.get("", response_model=list[AssetListItem])
