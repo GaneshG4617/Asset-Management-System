@@ -384,6 +384,12 @@ textarea {
   background: #a83232;
 }
 
+.btn.compact {
+  padding: 0.28rem 0.65rem;
+  font-size: 0.8rem;
+  min-width: 0;
+}
+
 .btn.ghost {
   background: transparent;
   color: white;
@@ -1296,6 +1302,41 @@ form.toolbar {
 
 .modal .form-actions .btn {
   min-width: 7.25rem;
+}
+
+.modal.type-manage-modal {
+  width: min(560px, 100%);
+}
+
+.type-manage-hint {
+  margin: 0;
+}
+
+.modal .type-manage-hint + .alert {
+  margin-bottom: 0;
+}
+
+.type-manage-list {
+  overflow: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.type-manage-list table {
+  margin: 0;
+}
+
+.type-manage-list th:nth-child(2),
+.type-manage-list td:nth-child(2) {
+  width: 5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.type-manage-list th:last-child,
+.type-manage-list td:last-child {
+  width: 7.5rem;
+  text-align: right;
 }
 
 .checkbox-row {
