@@ -42,20 +42,27 @@ This creates tables, constraints, indexes, triggers (immutable history, `updated
 
 ## Quick start
 
-```bash
-cd backend
-python -m pip install -r requirements.txt
-cd ../frontend
-npm install
-cd ..
-npm start
-```
-
-or from project root / `backend/`:
+On a new machine you only need **Node.js**, **Python 3.11+**, and **PostgreSQL**. Then from the project root:
 
 ```bash
 node start.js
 ```
+
+or:
+
+```bash
+npm start
+```
+
+That one command will:
+
+1. Create `backend/.env` from `.env.example` if it is missing
+2. Create `backend/.venv` if it is missing
+3. Install Python packages from `backend/requirements.txt`
+4. Install frontend packages with `npm install`
+5. Start the API and the web app
+
+Edit `backend/.env` with this machine’s database settings if the file was just created. Create the database and tables once (see PostgreSQL setup above).
 
 - App: http://127.0.0.1:5173
 - API: http://127.0.0.1:8000

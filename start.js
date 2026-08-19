@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 /**
  * Single-command launcher for Asset Tracking System.
- * Starts FastAPI backend (port 8000) and Vite frontend (port 5173).
+ * On a new machine this installs Python and Node dependencies, then starts
+ * FastAPI (port 8000) and Vite (port 5173).
  *
  * Usage:
  *   node start.js
  *   npm start
  */
 
-const { spawn, execSync } = require('child_process');
+const { spawn, spawnSync, execSync } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
@@ -32,6 +34,11 @@ function log(label, message) {
   }
 }
 
+function fail(message) {
+  console.error(`[error] ${message}`);
+  process.exit(1);
+}
+
 function which(cmd) {
   try {
     const out = execSync(isWin ? `where ${cmd}` : `command -v ${cmd}`, {
@@ -45,12 +52,139 @@ function which(cmd) {
   }
 }
 
+function run(command, args, cwd, options = {}) {
+  const result = spawnSync(command, args, {
+    cwd,
+    stdio: 'inherit',
+    windowsHide: true,
+    shell: Boolean(options.shell),
+    env: { ...process.env, ...(options.env || {}) },
+  });
+  if (result.error) {
+    fail(`${result.error.message}\nTried: ${command} ${args.join(' ')}`);
+  }
+  if (result.status !== 0) {
+    fail(`Command failed (${result.status}): ${command} ${args.join(' ')}`);
+  }
+}
+
+function fileHash(filePath) {
+  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+}
+
+function readStamp(stampPath) {
+  try {
+    return fs.readFileSync(stampPath, 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
+function writeStamp(stampPath, value) {
+  fs.mkdirSync(path.dirname(stampPath), { recursive: true });
+  fs.writeFileSync(stampPath, `${value}\n`);
+}
+
 function resolvePython() {
   for (const cmd of isWin ? ['python', 'py', 'python3'] : ['python3', 'python']) {
     const found = which(cmd);
-    if (found) return found;
+    if (!found) continue;
+    const probe = spawnSync(found, ['-c', 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 2)'], {
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    if (probe.status === 0) return found;
+    if (probe.status === 2) {
+      fail('Python 3.11 or newer is required. Install it and add it to PATH.');
+    }
   }
-  return isWin ? 'python' : 'python3';
+  fail('Python was not found. Install Python 3.11+ and add it to PATH, then run: node start.js');
+}
+
+function venvPythonPath() {
+  const win = path.join(BACKEND, '.venv', 'Scripts', 'python.exe');
+  const nix = path.join(BACKEND, '.venv', 'bin', 'python');
+  if (fs.existsSync(win)) return win;
+  if (fs.existsSync(nix)) return nix;
+  return null;
+}
+
+function pythonImportOk(pythonCmd, modules) {
+  const code = modules.map((name) => `import ${name}`).join('; ');
+  const probe = spawnSync(pythonCmd, ['-c', code], {
+    cwd: BACKEND,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  return probe.status === 0;
+}
+
+function ensureVenv() {
+  let venvPy = venvPythonPath();
+  if (!venvPy) {
+    const systemPy = resolvePython();
+    console.log('[setup] Creating Python virtual environment at backend/.venv …');
+    run(systemPy, ['-m', 'venv', '.venv'], BACKEND);
+    venvPy = venvPythonPath();
+    if (!venvPy) fail('Failed to create backend/.venv');
+  }
+
+  const requirements = path.join(BACKEND, 'requirements.txt');
+  if (!fs.existsSync(requirements)) fail('backend/requirements.txt not found.');
+
+  const stamp = path.join(BACKEND, '.venv', '.requirements.sha256');
+  const hash = fileHash(requirements);
+  const packagesOk = pythonImportOk(venvPy, ['fastapi', 'uvicorn', 'sqlalchemy']);
+  if (readStamp(stamp) === hash && packagesOk) return venvPy;
+
+  console.log('[setup] Installing Python packages into backend/.venv …');
+  run(venvPy, ['-m', 'pip', 'install', '--upgrade', 'pip'], BACKEND);
+  run(venvPy, ['-m', 'pip', 'install', '-r', 'requirements.txt'], BACKEND);
+  writeStamp(stamp, hash);
+  return venvPy;
+}
+
+function ensureFrontend() {
+  const pkg = path.join(FRONTEND, 'package.json');
+  const lock = path.join(FRONTEND, 'package-lock.json');
+  const viteJs = path.join(FRONTEND, 'node_modules', 'vite', 'bin', 'vite.js');
+  const stamp = path.join(FRONTEND, 'node_modules', '.install-hash');
+  const hash = fileHash(pkg) + (fs.existsSync(lock) ? `:${fileHash(lock)}` : '');
+  const needInstall = !fs.existsSync(viteJs) || readStamp(stamp) !== hash;
+
+  if (needInstall) {
+    console.log('[setup] Installing frontend packages (npm install) …');
+    run(isWin ? 'npm.cmd' : 'npm', ['install'], FRONTEND, { shell: isWin });
+    if (!fs.existsSync(viteJs)) {
+      fail('Frontend install finished but Vite is still missing. Check frontend/package.json.');
+    }
+    writeStamp(stamp, hash);
+  }
+  return viteJs;
+}
+
+function ensureEnv() {
+  const envFile = path.join(BACKEND, '.env');
+  const envExample = path.join(BACKEND, '.env.example');
+  if (fs.existsSync(envFile)) return;
+  if (!fs.existsSync(envExample)) {
+    fail('backend/.env is missing and there is no backend/.env.example to copy.');
+  }
+  fs.copyFileSync(envExample, envFile);
+  console.log('[setup] Created backend/.env from .env.example');
+  console.log('[setup] Edit backend/.env with this machine’s database settings before using the app.');
+}
+
+function ensureProject() {
+  if (!fs.existsSync(path.join(BACKEND, 'app', 'main.py'))) {
+    fail('backend/app/main.py not found. Run node start.js from the project root.');
+  }
+  if (!fs.existsSync(path.join(FRONTEND, 'package.json'))) {
+    fail('frontend/package.json not found. Run node start.js from the project root.');
+  }
+  if (!which(isWin ? 'npm.cmd' : 'npm') && !which('npm')) {
+    fail('npm was not found. Install Node.js from https://nodejs.org and try again.');
+  }
 }
 
 function portInUse(port) {
@@ -156,48 +290,22 @@ function shutdown(exitCode = 0) {
   setTimeout(() => process.exit(exitCode), 500);
 }
 
-function ensurePaths() {
-  if (!fs.existsSync(path.join(BACKEND, 'app', 'main.py'))) {
-    console.error('backend/app/main.py not found. Run from the project root.');
-    process.exit(1);
-  }
-  if (!fs.existsSync(path.join(FRONTEND, 'package.json'))) {
-    console.error('frontend/package.json not found. Run from the project root.');
-    process.exit(1);
-  }
-  if (!fs.existsSync(path.join(FRONTEND, 'node_modules'))) {
-    console.error('frontend/node_modules missing. Run: cd frontend && npm install');
-    process.exit(1);
-  }
-  const envFile = path.join(BACKEND, '.env');
-  const envExample = path.join(BACKEND, '.env.example');
-  if (!fs.existsSync(envFile) && fs.existsSync(envExample)) {
-    fs.copyFileSync(envExample, envFile);
-    console.log('[setup] Created backend/.env from .env.example');
-  }
-}
-
 async function main() {
-  ensurePaths();
+  ensureProject();
+  ensureEnv();
+  const python = ensureVenv();
+  const viteJs = ensureFrontend();
 
   if (await portInUse(API_PORT)) freePort(API_PORT);
   if (await portInUse(WEB_PORT)) freePort(WEB_PORT);
   await new Promise((r) => setTimeout(r, 800));
 
   if (await portInUse(API_PORT)) {
-    console.error(
-      `[error] Port ${API_PORT} is still busy. Close the other process or run:\n` +
+    fail(
+      `Port ${API_PORT} is still busy. Close the other process or run:\n` +
         `  netstat -ano | findstr ":${API_PORT}"\n` +
         `  taskkill /F /PID <pid>`,
     );
-    process.exit(1);
-  }
-
-  const python = resolvePython();
-  const viteJs = path.join(FRONTEND, 'node_modules', 'vite', 'bin', 'vite.js');
-  if (!fs.existsSync(viteJs)) {
-    console.error('Vite not found. Run: cd frontend && npm install');
-    process.exit(1);
   }
 
   console.log('────────────────────────────────────────────');
@@ -205,7 +313,6 @@ async function main() {
   console.log(` Backend  → http://localhost:${API_PORT}`);
   console.log(` Frontend → http://localhost:${WEB_PORT}`);
   console.log(` API docs → http://localhost:${API_PORT}/docs`);
-  console.log(' Login    → admin@company.com / admin123');
   console.log(' Press Ctrl+C to stop both');
   console.log('────────────────────────────────────────────\n');
 
