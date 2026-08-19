@@ -45,6 +45,11 @@ def can_write(user: Any, module: str) -> bool:
     return _level(user, module) in WRITE_LEVELS
 
 
+def operator_permissions() -> dict[str, str]:
+    """Full module access for a former Admin who is now a User."""
+    return {module: "write" for module in MODULES}
+
+
 def normalize_permissions(raw: dict[str, str] | None) -> dict[str, str]:
     if not raw:
         return {}

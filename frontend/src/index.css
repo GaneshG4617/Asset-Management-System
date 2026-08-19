@@ -1114,6 +1114,11 @@ form.toolbar {
   display: block;
 }
 
+.icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .icon-btn.edit:hover,
 .icon-btn.edit:focus-visible {
   border-color: #7baac9;
@@ -1134,6 +1139,13 @@ form.toolbar {
   border-color: #c23b3b;
   color: #fff;
   outline: none;
+}
+
+.icon-btn.delete:disabled:hover,
+.icon-btn.delete:disabled:focus-visible {
+  background: #fde8e8;
+  border-color: #f0c4c4;
+  color: #c23b3b;
 }
 
 .badge {
@@ -1371,6 +1383,14 @@ label.checkbox {
 .alert.warning {
   background: var(--amber-soft);
   color: var(--amber);
+}
+
+.admin-rule-note {
+  margin: 0 0 1rem;
+}
+
+.admin-rule-note strong {
+  color: inherit;
 }
 
 .muted {
