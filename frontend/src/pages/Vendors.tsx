@@ -85,7 +85,6 @@ export default function Vendors() {
     setEditingId(vendor.id);
     setForm(toForm(vendor));
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function onSubmit(e: FormEvent) {
@@ -142,46 +141,57 @@ export default function Vendors() {
           ) : undefined
         }
       />
-      {error ? <div className="alert error">{error}</div> : null}
+      {error && !showForm ? <div className="alert error">{error}</div> : null}
 
       {showForm ? (
-        <form className="panel form-grid" onSubmit={onSubmit}>
-          <h2 className="full">{editingId ? 'Edit vendor' : 'Add vendor'}</h2>
-          {(
-            [
-              ['name', 'Name'],
-              ['contact_person', 'Contact person'],
-              ['email', 'Email'],
-              ['phone', 'Phone'],
-              ['address', 'Address'],
-              ['gst_number', 'GST number'],
-            ] as const
-          ).map(([field, label]) => (
-            <label key={field}>
-              {label}
-              <input
-                required={field === 'name'}
-                value={form[field]}
-                onChange={(e) => setForm({ ...form, [field]: e.target.value })}
-              />
-            </label>
-          ))}
-          <label>
-            Status
-            <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-              <option>Active</option>
-              <option>Inactive</option>
-            </select>
-          </label>
-          <div className="form-actions">
-            <button className="btn primary" type="submit">
-              {editingId ? 'Update' : 'Save'}
-            </button>
-            <button className="btn" type="button" onClick={closeForm}>
-              Cancel
-            </button>
+        <div className="modal-backdrop" onClick={closeForm}>
+          <div
+            className="modal form-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="vendor-form-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="vendor-form-title">{editingId ? 'Edit vendor' : 'Add vendor'}</h3>
+            {error ? <div className="alert error">{error}</div> : null}
+            <form className="form-grid" onSubmit={onSubmit}>
+              {(
+                [
+                  ['name', 'Name'],
+                  ['contact_person', 'Contact person'],
+                  ['email', 'Email'],
+                  ['phone', 'Phone'],
+                  ['address', 'Address'],
+                  ['gst_number', 'GST number'],
+                ] as const
+              ).map(([field, label]) => (
+                <label key={field}>
+                  {label}
+                  <input
+                    required={field === 'name'}
+                    value={form[field]}
+                    onChange={(e) => setForm({ ...form, [field]: e.target.value })}
+                  />
+                </label>
+              ))}
+              <label>
+                Status
+                <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                  <option>Active</option>
+                  <option>Inactive</option>
+                </select>
+              </label>
+              <div className="form-actions full">
+                <button className="btn primary" type="submit">
+                  {editingId ? 'Update' : 'Save'}
+                </button>
+                <button className="btn" type="button" onClick={closeForm}>
+                  Cancel
+                </button>
+              </div>
+            </form>
           </div>
-        </form>
+        </div>
       ) : null}
 
       <SearchBar

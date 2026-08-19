@@ -1320,6 +1320,20 @@ form.toolbar {
   width: min(560px, 100%);
 }
 
+.modal.form-modal {
+  width: min(720px, 100%);
+}
+
+.modal.form-modal form.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow-y: auto;
+}
+
+.modal.form-modal .alert {
+  margin-bottom: 0;
+}
+
 .type-manage-hint {
   margin: 0;
 }
@@ -1564,7 +1578,8 @@ label.checkbox {
   .stat-grid,
   .dash-stats,
   .dash-quick,
-  .form-grid {
+  .form-grid,
+  .modal.form-modal form.form-grid {
     grid-template-columns: 1fr;
   }
 

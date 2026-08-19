@@ -88,7 +88,6 @@ export default function Employees() {
     setEditingId(emp.id);
     setForm(toForm(emp));
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function onSubmit(e: FormEvent) {
@@ -145,54 +144,65 @@ export default function Employees() {
           ) : undefined
         }
       />
-      {error ? <div className="alert error">{error}</div> : null}
+      {error && !showForm ? <div className="alert error">{error}</div> : null}
 
       {showForm ? (
-        <form className="panel form-grid" onSubmit={onSubmit}>
-          <h2 className="full">{editingId ? 'Edit employee' : 'Add employee'}</h2>
-          <label>
-            Employee code
-            <input
-              required
-              value={form.employee_code}
-              onChange={(e) => setForm({ ...form, employee_code: e.target.value })}
-              placeholder="e.g. EMP00125"
-            />
-          </label>
-          {(['name', 'email', 'department', 'designation', 'location'] as const).map((field) => (
-            <label key={field}>
-              {field.replace('_', ' ')}
-              <input
-                required={field !== 'location' ? true : false}
-                value={form[field]}
-                onChange={(e) => setForm({ ...form, [field]: e.target.value })}
-              />
-            </label>
-          ))}
-          <label>
-            Joining date
-            <input
-              type="date"
-              value={form.joining_date}
-              onChange={(e) => setForm({ ...form, joining_date: e.target.value })}
-            />
-          </label>
-          <label>
-            Status
-            <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-              <option>Active</option>
-              <option>Inactive</option>
-            </select>
-          </label>
-          <div className="form-actions">
-            <button className="btn primary" type="submit">
-              {editingId ? 'Update' : 'Save'}
-            </button>
-            <button className="btn" type="button" onClick={closeForm}>
-              Cancel
-            </button>
+        <div className="modal-backdrop" onClick={closeForm}>
+          <div
+            className="modal form-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="employee-form-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="employee-form-title">{editingId ? 'Edit employee' : 'Add employee'}</h3>
+            {error ? <div className="alert error">{error}</div> : null}
+            <form className="form-grid" onSubmit={onSubmit}>
+              <label>
+                Employee code
+                <input
+                  required
+                  value={form.employee_code}
+                  onChange={(e) => setForm({ ...form, employee_code: e.target.value })}
+                  placeholder="e.g. EMP00125"
+                />
+              </label>
+              {(['name', 'email', 'department', 'designation', 'location'] as const).map((field) => (
+                <label key={field}>
+                  {field.replace('_', ' ')}
+                  <input
+                    required={field !== 'location'}
+                    value={form[field]}
+                    onChange={(e) => setForm({ ...form, [field]: e.target.value })}
+                  />
+                </label>
+              ))}
+              <label>
+                Joining date
+                <input
+                  type="date"
+                  value={form.joining_date}
+                  onChange={(e) => setForm({ ...form, joining_date: e.target.value })}
+                />
+              </label>
+              <label>
+                Status
+                <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                  <option>Active</option>
+                  <option>Inactive</option>
+                </select>
+              </label>
+              <div className="form-actions full">
+                <button className="btn primary" type="submit">
+                  {editingId ? 'Update' : 'Save'}
+                </button>
+                <button className="btn" type="button" onClick={closeForm}>
+                  Cancel
+                </button>
+              </div>
+            </form>
           </div>
-        </form>
+        </div>
       ) : null}
 
       <SearchBar
