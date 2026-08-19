@@ -20,7 +20,7 @@ from app.schemas.asset import (
 )
 from app.services.codes import next_asset_code, resolve_or_create_asset_type
 from app.services.history import append_history
-from app.services.labels import format_asset_type_name
+from app.services.labels import format_asset_type_name, is_other_asset_type
 
 router = APIRouter(prefix="/api/assets", tags=["assets"])
 
@@ -61,8 +61,8 @@ def list_asset_types(db: Session = Depends(get_db), _: User = Depends(require_re
     formatted = [
         AssetTypeOut(id=t.id, code=t.code, name=format_asset_type_name(t.name)) for t in types
     ]
-    normal = [t for t in formatted if t.code.upper() != "OTHER" and t.name.strip().lower() != "other"]
-    other = [t for t in formatted if t.code.upper() == "OTHER" or t.name.strip().lower() == "other"]
+    normal = [t for t in formatted if not is_other_asset_type(code=t.code, name=t.name)]
+    other = [t for t in formatted if is_other_asset_type(code=t.code, name=t.name)]
     normal.sort(key=lambda t: t.name.lower())
     return normal + other
 
@@ -165,7 +165,7 @@ def create_asset(
     if not asset_type:
         raise HTTPException(status_code=400, detail="Invalid asset type")
 
-    if asset_type.code == "OTHER":
+    if is_other_asset_type(code=asset_type.code, name=asset_type.name):
         if not body.custom_asset_type_name or not body.custom_asset_type_name.strip():
             raise HTTPException(status_code=400, detail="Please enter the asset type name")
         try:
@@ -192,6 +192,7 @@ def create_asset(
         location=body.location,
         status="AVAILABLE",
         condition=body.condition,
+        notes=body.notes.strip() if body.notes and body.notes.strip() else None,
     )
     db.add(asset)
     db.flush()
@@ -308,6 +309,7 @@ def get_asset(
         location=asset.location,
         status=asset.status,
         condition=asset.condition,
+        notes=asset.notes,
         specifications=AssetSpecOut.model_validate(asset.specification) if asset.specification else None,
         current_assignment=current,
         history=history,

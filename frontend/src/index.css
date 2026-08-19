@@ -648,7 +648,7 @@ a.dash-stat:hover {
   display: grid;
   grid-template-columns: minmax(280px, 0.92fr) minmax(360px, 1.08fr);
   gap: 0.85rem;
-  align-items: start;
+  align-items: stretch;
 }
 
 .dash-card {
@@ -657,12 +657,16 @@ a.dash-stat:hover {
   border-radius: 22px;
   box-shadow: var(--shadow);
   padding: 1.2rem 1.25rem 1.2rem;
+  height: 420px;
   min-height: 420px;
+  max-height: 420px;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .dash-card-head {
+  flex: 0 0 auto;
   margin-bottom: 1rem;
 }
 
@@ -677,13 +681,42 @@ a.dash-stat:hover {
   letter-spacing: -0.03em;
 }
 
+.dash-type-legend {
+  list-style: none;
+  margin: 0.55rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+}
+
+.dash-type-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.dash-type-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  flex-shrink: 0;
+}
+
+.dash-card-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
 .dash-types,
 .dash-feed {
   list-style: none;
   margin: 0;
   padding: 0;
-  overflow: auto;
-  max-height: min(52vh, 540px);
 }
 
 .dash-types {
@@ -730,28 +763,38 @@ a.dash-stat:hover {
   border-radius: 99px;
   background: #d4e6f0;
   overflow: hidden;
+  display: flex;
 }
 
-.dash-type-bar > span {
+.dash-type-seg {
   display: block;
   height: 100%;
-  border-radius: inherit;
-  background: var(--brand-strong);
+  min-width: 0;
 }
 
-.dash-more {
-  margin-top: 0.85rem;
-  border: 0;
-  background: none;
-  padding: 0;
-  color: var(--brand-strong);
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
+.dash-type-seg.is-available,
+.dash-type-dot.is-available {
+  background: #3a9a6c;
 }
 
-.dash-more:hover {
-  color: var(--brand);
+.dash-type-seg.is-assigned,
+.dash-type-dot.is-assigned {
+  background: #5a8fb0;
+}
+
+.dash-type-seg.is-repair,
+.dash-type-dot.is-repair {
+  background: #e67e22;
+}
+
+.dash-type-seg.is-dumped,
+.dash-type-dot.is-dumped {
+  background: #6b7280;
+}
+
+.dash-type-seg.is-lost,
+.dash-type-dot.is-lost {
+  background: #c23b3b;
 }
 
 .dash-feed {

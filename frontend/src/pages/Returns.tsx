@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { assetSelectLabel } from '../format';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import { matchesSearch } from '../search';
@@ -90,7 +91,7 @@ export default function Returns() {
               <option value="">Select…</option>
               {assigned.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.asset_code} — {a.current_employee_name}
+                  {assetSelectLabel(a)} — {a.current_employee_name}
                 </option>
               ))}
             </select>

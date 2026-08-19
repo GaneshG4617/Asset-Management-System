@@ -49,6 +49,8 @@ def change_password(
 ):
     if not verify_password(body.current_password, current_user.hashed_password):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
+    if body.new_password == body.current_password:
+        raise HTTPException(status_code=400, detail="New password must be different from the current password")
     current_user.hashed_password = hash_password(body.new_password)
     db.commit()
     return {"message": "Password updated"}

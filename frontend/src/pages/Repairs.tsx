@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { assetSelectLabel } from '../format';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
@@ -121,7 +122,7 @@ export default function Repairs() {
               <option value="">Select…</option>
               {assets.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.asset_code} — {a.brand} {a.model}
+                  {assetSelectLabel(a)}
                 </option>
               ))}
             </select>

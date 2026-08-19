@@ -209,7 +209,6 @@ function profileFor(code: string | undefined): TypeProfile {
       };
     case 'KEYBD':
     case 'MOUSE':
-    case 'MOUSEWL':
       return {
         heading: 'Peripheral specifications',
         brandLabel: 'Brand',
@@ -285,9 +284,7 @@ function profileFor(code: string | undefined): TypeProfile {
         ],
       };
     case 'CHARGE':
-    case 'LENVCHG':
-    case 'ADAC5V':
-    case 'ADAC12':
+    case 'ADAPTER':
     case 'PSU':
     case 'PSUGEN':
     case 'PS2PIN':
@@ -416,13 +413,13 @@ function SpecInput({
           }}
         >
           <option value="">Select</option>
-          <option value={NOT_APPLICABLE}>{NOT_APPLICABLE}</option>
+          <option value={ENTER_MANUALLY}>Enter manually</option>
           {field.options.map((option) => (
             <option key={option} value={option}>
               {option}
             </option>
           ))}
-          <option value={ENTER_MANUALLY}>Enter manually</option>
+          <option value={NOT_APPLICABLE}>{NOT_APPLICABLE}</option>
         </select>
       )}
     </label>
@@ -474,14 +471,15 @@ export default function AssetForm() {
     [types, form.asset_type_id],
   );
 
-  const isOtherType = selectedType?.code === 'OTHER';
+  const isOtherType =
+    selectedType?.code?.toUpperCase() === 'OTHER' ||
+    selectedType?.name?.trim().toLowerCase() === 'other';
   const profile = useMemo(() => profileFor(selectedType?.code), [selectedType]);
 
   function onTypeChange(value: string) {
     setForm((current) => ({ ...current, asset_type_id: value }));
     setCustomTypeName('');
     setSpecs({});
-    setNotes('');
   }
 
   async function onSubmit(e: FormEvent) {
@@ -503,7 +501,6 @@ export default function AssetForm() {
         if (SPEC_COLUMNS.has(key)) columns[key] = value.trim();
         else extra[key] = value.trim();
       }
-      if (notes.trim()) extra.notes = notes.trim();
       const specPayload =
         Object.keys(columns).length || Object.keys(extra).length
           ? {
@@ -526,6 +523,7 @@ export default function AssetForm() {
           received_date: form.received_date || null,
           location: form.location || null,
           condition: form.condition,
+          notes: notes.trim() || null,
           specifications: specPayload,
         }),
       });
@@ -655,22 +653,12 @@ export default function AssetForm() {
 
             {profile.help ? <p className="muted full">{profile.help}</p> : null}
 
-            {profile.specs.length > 0 || isOtherType ? (
+            {profile.specs.length > 0 ? (
               <>
                 <h3 className="full">{profile.heading}</h3>
                 {profile.specs.map((field) => (
                   <SpecInput key={field.key} field={field} specs={specs} setSpecs={setSpecs} />
                 ))}
-                {isOtherType ? (
-                  <label className="full">
-                    Additional details
-                    <input
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder="Any extra details for this asset"
-                    />
-                  </label>
-                ) : null}
               </>
             ) : null}
 
@@ -682,6 +670,16 @@ export default function AssetForm() {
                 ))}
               </div>
             ))}
+
+            <label className="full">
+              Notes
+              <textarea
+                rows={4}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Write any extra details, remarks, or description for this asset"
+              />
+            </label>
 
             <div className="form-actions full">
               <button className="btn primary" type="submit">

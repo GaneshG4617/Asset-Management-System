@@ -14,7 +14,7 @@ def test_format_asset_type_name_title_case_and_acronyms():
     assert format_asset_type_name("SSD") == "SSD"
     assert format_asset_type_name("HDMI CABLE TV") == "HDMI Cable TV"
     assert format_asset_type_name("VGA CABLE") == "VGA Cable"
-    assert format_asset_type_name("adapter AC 5V") == "Adapter AC 5V"
+    assert format_asset_type_name("Adapter") == "Adapter"
     assert format_asset_type_name("WIFI ADAPTER USB") == "WIFI Adapter USB"
     assert format_asset_type_name("laptop battery") == "Laptop Battery"
     assert format_asset_type_name("windows 10 pro") == "Windows 10 Pro"

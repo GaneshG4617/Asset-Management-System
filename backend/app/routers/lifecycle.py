@@ -17,6 +17,7 @@ from app.schemas.asset import (
     ReturnRequest,
 )
 from app.services import lifecycle as lifecycle_service
+from app.services.labels import format_asset_type_name
 
 router = APIRouter(prefix="/api", tags=["lifecycle"])
 
@@ -27,6 +28,7 @@ def _assignment_out(asn: AssetAssignment) -> AssignmentOut:
         assignment_code=asn.assignment_code,
         asset_id=asn.asset_id,
         asset_code=asn.asset.asset_code,
+        asset_type_name=format_asset_type_name(asn.asset.asset_type.name) if asn.asset.asset_type else None,
         brand=asn.asset.brand,
         model=asn.asset.model,
         employee_id=asn.employee_id,
@@ -48,7 +50,7 @@ def list_assignments(
     _: User = Depends(require_read("assignments")),
 ):
     query = db.query(AssetAssignment).options(
-        joinedload(AssetAssignment.asset),
+        joinedload(AssetAssignment.asset).joinedload(Asset.asset_type),
         joinedload(AssetAssignment.employee),
     )
     if current_only:
@@ -66,7 +68,10 @@ def assign(
     asn = lifecycle_service.assign_asset(db, body, current_user.full_name)
     asn = (
         db.query(AssetAssignment)
-        .options(joinedload(AssetAssignment.asset), joinedload(AssetAssignment.employee))
+        .options(
+            joinedload(AssetAssignment.asset).joinedload(Asset.asset_type),
+            joinedload(AssetAssignment.employee),
+        )
         .filter(AssetAssignment.id == asn.id)
         .first()
     )
@@ -132,7 +137,10 @@ def reassign(
     asn = lifecycle_service.reassign_asset(db, body, current_user.full_name)
     asn = (
         db.query(AssetAssignment)
-        .options(joinedload(AssetAssignment.asset), joinedload(AssetAssignment.employee))
+        .options(
+            joinedload(AssetAssignment.asset).joinedload(Asset.asset_type),
+            joinedload(AssetAssignment.employee),
+        )
         .filter(AssetAssignment.id == asn.id)
         .first()
     )

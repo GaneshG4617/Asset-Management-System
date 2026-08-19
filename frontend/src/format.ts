@@ -50,3 +50,14 @@ export function formatAssetTypeName(name?: string | null) {
       /[A-Za-z0-9]/.test(token) ? formatWord(token) : token,
     );
 }
+
+export function assetSelectLabel(a: {
+  asset_code: string;
+  asset_type_name?: string | null;
+  brand: string;
+  model: string;
+}) {
+  const type = formatAssetTypeName(a.asset_type_name);
+  const detail = `${a.asset_code} — ${a.brand} ${a.model}`.replace(/\s+/g, ' ').trim();
+  return type ? `${type} · ${detail}` : detail;
+}
