@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.asset import Asset, AssetAssignment, AssetType
 from app.models.employee import Employee
 from app.models.vendor import Vendor
+from app.services.labels import is_other_asset_type
 
 
 def next_employee_code(db: Session) -> str:
@@ -59,12 +60,12 @@ def resolve_or_create_asset_type(db: Session, name: str) -> AssetType:
         .first()
     )
     if existing:
-        if existing.code == "OTHER":
+        if is_other_asset_type(code=existing.code, name=existing.name):
             raise ValueError("Please enter a specific asset type name")
         return existing
 
     base = code_from_type_name(cleaned_name)
-    if base == "OTHER":
+    if is_other_asset_type(code=base):
         base = "CUSTOM"
     code = base
     suffix = 1

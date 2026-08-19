@@ -11,7 +11,6 @@ export default function ProductHero() {
           <BrandLogo size={60} from="#7BAAC9" to="#7BAAC9" />
           <div className="login-branding-copy">
             <strong>Asset Management System</strong>
-            <span>IT Asset Operations</span>
           </div>
         </header>
 

@@ -12,6 +12,11 @@ class TypeCount(BaseModel):
     type_code: str
     type_name: str
     count: int
+    available: int = 0
+    assigned: int = 0
+    under_repair: int = 0
+    dumped: int = 0
+    lost: int = 0
 
 
 class RecentActivity(BaseModel):

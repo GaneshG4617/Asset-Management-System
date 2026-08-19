@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import AccountsPanel from '../components/settings/AccountsPanel';
+import { IconEye, IconEyeOff } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 
@@ -12,21 +13,31 @@ export default function Settings() {
   const [tab, setTab] = useState<Tab>('profile');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showNew, setShowNew] = useState(false);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setMessage('');
     setError('');
     const fd = new FormData(e.currentTarget);
+    const currentPassword = String(fd.get('current_password') || '');
+    const newPassword = String(fd.get('new_password') || '');
+    if (newPassword === currentPassword) {
+      setError('New password must be different from the current password.');
+      return;
+    }
     try {
       await api('/api/auth/change-password', {
         method: 'POST',
         body: JSON.stringify({
-          current_password: fd.get('current_password'),
-          new_password: fd.get('new_password'),
+          current_password: currentPassword,
+          new_password: newPassword,
         }),
       });
       setMessage('Password updated successfully.');
+      setShowCurrent(false);
+      setShowNew(false);
       e.currentTarget.reset();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
@@ -91,11 +102,42 @@ export default function Settings() {
             {error ? <div className="alert error full">{error}</div> : null}
             <label>
               Current password
-              <input name="current_password" type="password" autoComplete="current-password" required />
+              <span className="password-field">
+                <input
+                  name="current_password"
+                  type={showCurrent ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  required
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() => setShowCurrent((v) => !v)}
+                  aria-label={showCurrent ? 'Hide current password' : 'Show current password'}
+                >
+                  {showCurrent ? <IconEyeOff /> : <IconEye />}
+                </button>
+              </span>
             </label>
             <label>
               New password
-              <input name="new_password" type="password" minLength={6} autoComplete="new-password" required />
+              <span className="password-field">
+                <input
+                  name="new_password"
+                  type={showNew ? 'text' : 'password'}
+                  minLength={6}
+                  autoComplete="new-password"
+                  required
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() => setShowNew((v) => !v)}
+                  aria-label={showNew ? 'Hide new password' : 'Show new password'}
+                >
+                  {showNew ? <IconEyeOff /> : <IconEye />}
+                </button>
+              </span>
             </label>
             <div className="form-actions">
               <button className="btn primary" type="submit">
