@@ -54,6 +54,13 @@ def _format_word(word: str) -> str:
     return word[:1].upper() + word[1:].lower()
 
 
+def is_other_asset_type(*, code: str | None = None, name: str | None = None) -> bool:
+    """True for the catch-all Other type used only on the add-asset form."""
+    if (code or "").strip().upper() == "OTHER":
+        return True
+    return (name or "").strip().lower() == "other"
+
+
 def format_asset_type_name(name: str | None) -> str:
     """Title-case a type name, keeping known acronyms in full capitals."""
     if not name:

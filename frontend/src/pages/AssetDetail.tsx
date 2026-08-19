@@ -256,6 +256,12 @@ export default function AssetDetail() {
               <dt>Condition</dt>
               <dd>{asset.condition}</dd>
             </div>
+            {asset.notes ? (
+              <div className="full">
+                <dt>Notes</dt>
+                <dd style={{ whiteSpace: 'pre-wrap' }}>{asset.notes}</dd>
+              </div>
+            ) : null}
           </dl>
         </section>
 

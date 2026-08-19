@@ -128,6 +128,7 @@ export interface AssetDetail {
   location: string | null;
   status: string;
   condition: string;
+  notes: string | null;
   specifications: AssetSpec | null;
   current_assignment: {
     id: number;
@@ -155,6 +156,7 @@ export interface Assignment {
   assignment_code: string;
   asset_id: number;
   asset_code: string;
+  asset_type_name?: string | null;
   brand: string;
   model: string;
   employee_id: number;
@@ -195,10 +197,21 @@ export interface AssetReturn {
   remarks: string | null;
 }
 
+export interface DashboardTypeCount {
+  type_code: string;
+  type_name: string;
+  count: number;
+  available: number;
+  assigned: number;
+  under_repair: number;
+  dumped: number;
+  lost: number;
+}
+
 export interface DashboardData {
   total_assets: number;
   by_status: { status: string; count: number }[];
-  by_type: { type_code: string; type_name: string; count: number }[];
+  by_type: DashboardTypeCount[];
   recent_activity: {
     id: number;
     asset_id: number;

@@ -26,8 +26,7 @@ ASSET_TYPES = [
     ("MONITOR", "monitor"),
     ("KEYBD", "KEYBOARD"),
     ("DOORLOCK", "MAIN DOOR LOCK"),
-    ("ADAC5V", "adapter AC 5V"),
-    ("ADAC12", "adapter AC 12"),
+    ("ADAPTER", "Adapter"),
     ("TVFITBOX", "TV FITING BOX"),
     ("PS2PIN", "POWER SUPPLY 2 PIN"),
     ("PS3PIN", "POWER SUPPLY 3 PIN"),
@@ -42,9 +41,7 @@ ASSET_TYPES = [
     ("MSOFFPP", "Mircosoft office pp"),
     ("LAPBATT", "laptop battery"),
     ("PSU", "power supply"),
-    ("MOUSEWL", "mouse wirless"),
     ("CPUFAN", "cpu fan"),
-    ("LENVCHG", "lenvo charger"),
     ("TPLINKADP", "TP LINK NETWORK ADAPTER"),
     ("DVDWR", "DVD WRITER"),
     ("WIFIUSB", "WIFI ADAPTER USB"),
@@ -57,6 +54,35 @@ ASSET_TYPES = [
     ("DESKTOP", "Desktop"),
     ("OTHER", "Other"),
 ]
+
+RETIRED_TYPE_MERGES = (
+    ("ADAPTER", "Adapter", ("ADAC5V", "ADAC12")),
+    ("CHARGE", "CHARGE", ("LENVCHG",)),
+    ("MOUSE", "mouse", ("MOUSEWL",)),
+)
+
+
+def _merge_retired_asset_types(db: Session) -> None:
+    for keep_code, keep_name, old_codes in RETIRED_TYPE_MERGES:
+        keep = db.query(AssetType).filter(AssetType.code == keep_code).first()
+        if keep is None:
+            keep = AssetType(code=keep_code, name=keep_name, is_active=True)
+            db.add(keep)
+            db.flush()
+        else:
+            keep.is_active = True
+            if keep_code == "ADAPTER":
+                keep.name = keep_name
+        for old_code in old_codes:
+            old = db.query(AssetType).filter(AssetType.code == old_code).first()
+            if old is None:
+                continue
+            db.query(Asset).filter(Asset.asset_type_id == old.id).update(
+                {Asset.asset_type_id: keep.id},
+                synchronize_session=False,
+            )
+            db.delete(old)
+    db.flush()
 
 
 def run_seed(db: Session, with_demo: bool | None = None) -> None:
@@ -80,6 +106,7 @@ def run_seed(db: Session, with_demo: bool | None = None) -> None:
         if not db.query(AssetType).filter(AssetType.code == code).first():
             db.add(AssetType(code=code, name=name, is_active=True))
 
+    _merge_retired_asset_types(db)
     db.commit()
 
     import_active_employees(db)
@@ -192,7 +219,7 @@ def _seed_demo(db: Session) -> None:
                     panel_type="IPS",
                 )
             )
-        elif atype.code in ("MOUSE", "MOU", "MOUSEWL"):
+        elif atype.code in ("MOUSE", "MOU"):
             db.add(AssetSpecification(asset_id=asset.id, connection_type="Wireless"))
         elif atype.code in ("KEYBD", "KEY"):
             db.add(AssetSpecification(asset_id=asset.id, connection_type="Bluetooth"))

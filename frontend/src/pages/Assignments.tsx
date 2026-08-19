@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { assetSelectLabel, formatAssetTypeName } from '../format';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import { matchesSearch } from '../search';
@@ -50,6 +51,7 @@ export default function Assignments() {
         matchesSearch(q, [
           a.assignment_code,
           a.asset_code,
+          a.asset_type_name,
           a.brand,
           a.model,
           `${a.brand} ${a.model}`,
@@ -119,7 +121,7 @@ export default function Assignments() {
               <option value="">Select…</option>
               {assets.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.asset_code} — {a.brand} {a.model}
+                  {assetSelectLabel(a)}
                 </option>
               ))}
             </select>
@@ -200,7 +202,9 @@ export default function Assignments() {
                   <td>
                     <Link to={`/assets/${a.asset_id}`}>{a.asset_code}</Link>
                     <div className="muted">
-                      {a.brand} {a.model}
+                      {[formatAssetTypeName(a.asset_type_name), `${a.brand} ${a.model}`.trim()]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </div>
                   </td>
                   <td>

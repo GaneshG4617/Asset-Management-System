@@ -55,6 +55,7 @@ class AssetCreate(BaseModel):
     received_date: date | None = None
     location: str | None = None
     condition: str = "Refurbished"
+    notes: str | None = None
     specifications: AssetSpecBase | None = None
 
 
@@ -68,6 +69,7 @@ class AssetUpdate(BaseModel):
     received_date: date | None = None
     location: str | None = None
     condition: str | None = None
+    notes: str | None = None
     specifications: AssetSpecBase | None = None
 
 
@@ -128,6 +130,7 @@ class AssetDetail(BaseModel):
     location: str | None = None
     status: str
     condition: str
+    notes: str | None = None
     specifications: AssetSpecOut | None = None
     current_assignment: CurrentAssignmentOut | None = None
     history: list[HistoryOut] = []
@@ -187,6 +190,7 @@ class AssignmentOut(BaseModel):
     assignment_code: str
     asset_id: int
     asset_code: str
+    asset_type_name: str | None = None
     brand: str
     model: str
     employee_id: int

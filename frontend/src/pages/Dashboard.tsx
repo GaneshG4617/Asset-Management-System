@@ -5,7 +5,7 @@ import { useAuth } from '../auth/AuthContext';
 import { formatAssetTypeName } from '../format';
 import StatusBadge from '../components/StatusBadge';
 import { IconAssign, IconAudit, IconInventory, IconLifecycle, IconRepair } from '../components/login/icons';
-import type { DashboardData, ModuleKey } from '../types';
+import type { DashboardData, DashboardTypeCount, ModuleKey } from '../types';
 
 function IconCheck() {
   return (
@@ -20,6 +20,43 @@ function IconDump() {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M7 7l1 13h8l1-13" />
     </svg>
+  );
+}
+
+const TYPE_STATUS_SEGMENTS: {
+  key: keyof Pick<DashboardTypeCount, 'available' | 'assigned' | 'under_repair' | 'dumped' | 'lost'>;
+  label: string;
+  className: string;
+}[] = [
+  { key: 'available', label: 'Available', className: 'is-available' },
+  { key: 'assigned', label: 'Assigned', className: 'is-assigned' },
+  { key: 'under_repair', label: 'Under repair', className: 'is-repair' },
+  { key: 'dumped', label: 'Dumped', className: 'is-dumped' },
+  { key: 'lost', label: 'Lost', className: 'is-lost' },
+];
+
+function TypeStatusBar({ type }: { type: DashboardTypeCount }) {
+  if (!type.count) {
+    return <div className="dash-type-bar" aria-hidden="true" />;
+  }
+  const segments = TYPE_STATUS_SEGMENTS.map((seg) => ({ ...seg, count: type[seg.key] ?? 0 })).filter(
+    (seg) => seg.count > 0,
+  );
+  return (
+    <div
+      className="dash-type-bar"
+      role="img"
+      aria-label={segments.map((seg) => `${seg.label} ${seg.count}`).join(', ')}
+    >
+      {segments.map((seg) => (
+        <span
+          key={seg.key}
+          className={`dash-type-seg ${seg.className}`}
+          style={{ width: `${(seg.count / type.count) * 100}%` }}
+          title={`${seg.label}: ${seg.count}`}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -52,7 +89,6 @@ export default function Dashboard() {
   const { canRead, canWrite } = useAuth();
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState('');
-  const [showEmptyTypes, setShowEmptyTypes] = useState(false);
   const canOpenAssets = canRead('assets');
 
   useEffect(() => {
@@ -72,22 +108,16 @@ export default function Dashboard() {
     };
   }, [data]);
 
-  const typeGroups = useMemo(() => {
-    const featuredCodes = ['LAPTOP', 'DESKTOP'];
-    const featured = featuredCodes.map((code) => {
-      const match = data?.by_type.find((t) => t.type_code === code);
-      return match ?? { type_code: code, type_name: code === 'LAPTOP' ? 'Laptop' : 'Desktop', count: 0 };
-    });
-    const rest = (data?.by_type || []).filter((t) => !featuredCodes.includes(t.type_code));
-    return {
-      featured,
-      withCount: rest.filter((t) => t.count > 0),
-      empty: rest.filter((t) => t.count === 0),
-    };
-  }, [data]);
-
-  const typeRows = [...typeGroups.featured, ...typeGroups.withCount, ...(showEmptyTypes ? typeGroups.empty : [])];
-  const maxTypeCount = Math.max(1, ...typeRows.map((t) => t.count));
+  const typeRows = useMemo(
+    () =>
+      [...(data?.by_type || [])]
+        .filter(
+          (t) =>
+            t.type_code.toUpperCase() !== 'OTHER' && t.type_name.trim().toLowerCase() !== 'other',
+        )
+        .sort((a, b) => b.count - a.count || a.type_name.localeCompare(b.type_name)),
+    [data],
+  );
 
   const quickLinks: { to: string; label: string; hint: string; icon: ReactNode; module: ModuleKey }[] = [
     {
@@ -163,11 +193,21 @@ export default function Dashboard() {
               Catalogue
             </span>
             <h2>Asset types</h2>
+            <ul className="dash-type-legend" aria-label="Status colors">
+              {TYPE_STATUS_SEGMENTS.filter((seg) => seg.key !== 'lost').map((seg) => (
+                <li key={seg.key}>
+                  <span className={`dash-type-dot ${seg.className}`} />
+                  {seg.label}
+                </li>
+              ))}
+            </ul>
           </header>
           {!data ? (
-            <p className="muted">Loading…</p>
+            <div className="dash-card-scroll">
+              <p className="muted">Loading…</p>
+            </div>
           ) : (
-            <>
+            <div className="dash-card-scroll">
               <ul className="dash-types">
                 {typeRows.map((t) => (
                   <li key={t.type_code}>
@@ -175,18 +215,11 @@ export default function Dashboard() {
                       <span>{formatAssetTypeName(t.type_name)}</span>
                       <em>{t.count}</em>
                     </div>
-                    <div className="dash-type-bar">
-                      <span style={{ width: `${t.count ? Math.max(10, (t.count / maxTypeCount) * 100) : 0}%` }} />
-                    </div>
+                    <TypeStatusBar type={t} />
                   </li>
                 ))}
               </ul>
-              {typeGroups.empty.length > 0 ? (
-                <button type="button" className="dash-more" onClick={() => setShowEmptyTypes((v) => !v)}>
-                  {showEmptyTypes ? 'Hide empty types' : `Show ${typeGroups.empty.length} empty types`}
-                </button>
-              ) : null}
-            </>
+            </div>
           )}
         </article>
 
@@ -198,31 +231,33 @@ export default function Dashboard() {
             </span>
             <h2>Recent activity</h2>
           </header>
-          {!data ? (
-            <p className="muted">Loading…</p>
-          ) : data.recent_activity.length === 0 ? (
-            <p className="muted">No activity yet.</p>
-          ) : (
-            <ul className="dash-feed">
-              {data.recent_activity.map((a) => (
-                <li key={a.id}>
-                  <div>
-                    <div className="dash-feed-top">
-                      <strong>
-                        {a.brand} {a.model}
-                      </strong>
-                      <Link to={`/assets/${a.asset_id}`}>
-                        <code>{a.asset_code}</code>
-                      </Link>
+          <div className="dash-card-scroll">
+            {!data ? (
+              <p className="muted">Loading…</p>
+            ) : data.recent_activity.length === 0 ? (
+              <p className="muted">No activity yet.</p>
+            ) : (
+              <ul className="dash-feed">
+                {data.recent_activity.map((a) => (
+                  <li key={a.id}>
+                    <div>
+                      <div className="dash-feed-top">
+                        <strong>
+                          {a.brand} {a.model}
+                        </strong>
+                        <Link to={`/assets/${a.asset_id}`}>
+                          <code>{a.asset_code}</code>
+                        </Link>
+                      </div>
+                      <p>{a.description}</p>
+                      <time dateTime={a.timestamp}>{relativeTime(a.timestamp)}</time>
                     </div>
-                    <p>{a.description}</p>
-                    <time dateTime={a.timestamp}>{relativeTime(a.timestamp)}</time>
-                  </div>
-                  <StatusBadge status={a.action} />
-                </li>
-              ))}
-            </ul>
-          )}
+                    <StatusBadge status={a.action} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </article>
       </section>
     </div>
