@@ -42,7 +42,7 @@ This creates tables, constraints, indexes, triggers (immutable history, `updated
 
 ## Quick start
 
-On a new machine you only need **Node.js**, **Python 3.11+**, and **PostgreSQL**. Then from the project root:
+On a new machine you only need **Node.js**, **Python 3.11+**, and **PostgreSQL**. Then from the **project root** (the folder that contains `start.js`, not `backend/`):
 
 ```bash
 node start.js
