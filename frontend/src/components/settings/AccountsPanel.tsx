@@ -20,8 +20,9 @@ function emptyAccess(): AccessMap {
 function fromUser(user: User): AccessMap {
   const next = emptyAccess();
   for (const mod of MODULES) {
-    const level = user.permissions?.[mod.key];
-    next[mod.key] = level === 'both' ? 'write' : (level ?? 'none');
+    const level = String(user.permissions?.[mod.key] ?? '');
+    if (level === 'write' || level === 'both') next[mod.key] = 'write';
+    else if (level === 'read') next[mod.key] = 'read';
   }
   return next;
 }
@@ -40,7 +41,7 @@ function accessLabel(user: User) {
   let read = 0;
   let write = 0;
   for (const mod of MODULES) {
-    const level = user.permissions?.[mod.key];
+    const level = String(user.permissions?.[mod.key] ?? '');
     if (level === 'write' || level === 'both') write += 1;
     else if (level === 'read') read += 1;
   }
