@@ -24,6 +24,7 @@ const API_PORT = Number(process.env.API_PORT || 8000);
 const WEB_PORT = Number(process.env.WEB_PORT || 5173);
 const API_HOST = process.env.API_HOST || '127.0.0.1';
 const WEB_HOST = process.env.WEB_HOST || '127.0.0.1';
+const VM_IP = process.env.VM_IP || '';
 
 const children = [];
 let shuttingDown = false;
@@ -324,8 +325,9 @@ async function main() {
     fail(portBusyHint(WEB_PORT));
   }
 
-  const webUrl =
-    WEB_HOST === '0.0.0.0' || WEB_HOST === '::'
+  const webUrl = VM_IP
+    ? `http://${VM_IP}:${WEB_PORT}`
+    : WEB_HOST === '0.0.0.0' || WEB_HOST === '::'
       ? `http://<this-machine-ip>:${WEB_PORT}`
       : `http://${WEB_HOST}:${WEB_PORT}`;
 
