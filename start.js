@@ -22,6 +22,8 @@ const isWin = process.platform === 'win32';
 
 const API_PORT = Number(process.env.API_PORT || 8000);
 const WEB_PORT = Number(process.env.WEB_PORT || 5173);
+const API_HOST = process.env.API_HOST || '127.0.0.1';
+const WEB_HOST = process.env.WEB_HOST || '127.0.0.1';
 
 const children = [];
 let shuttingDown = false;
@@ -241,11 +243,11 @@ function freePort(port) {
   }
 }
 
-function spawnProc(label, command, args, cwd) {
+function spawnProc(label, command, args, cwd, extraEnv = {}) {
   const child = spawn(command, args, {
     cwd,
     shell: false,
-    env: { ...process.env, FORCE_COLOR: '1' },
+    env: { ...process.env, FORCE_COLOR: '1', ...extraEnv },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
@@ -300,19 +302,38 @@ async function main() {
   if (await portInUse(WEB_PORT)) freePort(WEB_PORT);
   await new Promise((r) => setTimeout(r, 800));
 
-  if (await portInUse(API_PORT)) {
-    fail(
-      `Port ${API_PORT} is still busy. Close the other process or run:\n` +
-        `  netstat -ano | findstr ":${API_PORT}"\n` +
-        `  taskkill /F /PID <pid>`,
+  function portBusyHint(port) {
+    if (isWin) {
+      return (
+        `Port ${port} is still busy. Close the other process or run:\n` +
+        `  netstat -ano | findstr ":${port}"\n` +
+        `  taskkill /F /PID <pid>`
+      );
+    }
+    return (
+      `Port ${port} is still busy. Close the other process or run:\n` +
+      `  lsof -i tcp:${port}\n` +
+      `  kill <pid>`
     );
   }
 
+  if (await portInUse(API_PORT)) {
+    fail(portBusyHint(API_PORT));
+  }
+  if (await portInUse(WEB_PORT)) {
+    fail(portBusyHint(WEB_PORT));
+  }
+
+  const webUrl =
+    WEB_HOST === '0.0.0.0' || WEB_HOST === '::'
+      ? `http://<this-machine-ip>:${WEB_PORT}`
+      : `http://${WEB_HOST}:${WEB_PORT}`;
+
   console.log('────────────────────────────────────────────');
   console.log(' Asset Tracking System');
-  console.log(` Backend  → http://localhost:${API_PORT}`);
-  console.log(` Frontend → http://localhost:${WEB_PORT}`);
-  console.log(` API docs → http://localhost:${API_PORT}/docs`);
+  console.log(` Backend  → http://${API_HOST}:${API_PORT}`);
+  console.log(` Frontend → ${webUrl}`);
+  console.log(` API docs → http://${API_HOST}:${API_PORT}/docs`);
   console.log(' Press Ctrl+C to stop both');
   console.log('────────────────────────────────────────────\n');
 
@@ -320,16 +341,18 @@ async function main() {
   spawnProc(
     'api',
     python,
-    ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(API_PORT)],
+    ['-m', 'uvicorn', 'app.main:app', '--host', API_HOST, '--port', String(API_PORT)],
     BACKEND,
   );
 
-  // Run Vite via node (avoids Windows npm.cmd spawn EINVAL)
+  // Run Vite via node (avoids Windows npm.cmd spawn EINVAL).
+  // Pass API_PORT so the Vite proxy stays on the same port as Uvicorn.
   spawnProc(
     'web',
     process.execPath,
-    [viteJs, '--host', '127.0.0.1', '--port', String(WEB_PORT)],
+    [viteJs, '--host', WEB_HOST, '--port', String(WEB_PORT)],
     FRONTEND,
+    { API_PORT: String(API_PORT) },
   );
 
   process.on('SIGINT', () => shutdown(0));

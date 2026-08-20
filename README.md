@@ -64,6 +64,8 @@ That one command will:
 
 Edit `backend/.env` with this machine’s database settings if the file was just created. Create the database and tables once (see PostgreSQL setup above).
 
+Do not commit `backend/.env` or `backend/.venv`.
+
 - App: http://127.0.0.1:5173
 - API: http://127.0.0.1:8000
 - Docs: http://127.0.0.1:8000/docs
@@ -72,6 +74,25 @@ Default admin:
 
 - Email: `rahul.k@techberryinfotech.com`
 - Password: `P@ssw0rd`
+
+## Internal Linux VM
+
+Same app as local Windows: GitHub for the code, PostgreSQL on the VM, `node start.js`, and a filled-in `.env`. Do not set `VITE_API_URL`. Colleagues open the Vite URL; the API stays on localhost and the existing `/api` proxy is used.
+
+1. Install Node.js, Python 3.11+, and PostgreSQL.
+2. Clone this repo.
+3. Create database `asset_tracking`, then run `schema.sql` once on that empty database (see PostgreSQL setup above).
+4. Copy `backend/.env.example` to `backend/.env` if needed (or let `node start.js` copy it). Set `DB_*`, a long random `SECRET_KEY`, the admin password, and `SEED_DEMO_DATA=false`. If Postgres already runs on another reachable host, set `DB_HOST` to that host instead of installing Postgres on the VM.
+5. From the repo root:
+
+```bash
+WEB_HOST=0.0.0.0 node start.js
+```
+
+6. Allow inbound TCP **5173** on the VM firewall. Leave **8000** closed to the LAN.
+7. Colleagues open `http://<vm-ip>:5173`.
+
+Leave `API_HOST` unset so Uvicorn stays on `127.0.0.1`. Nginx, HTTPS, and a process manager are not required for this internal run; the process stops when the session ends.
 
 ## Modules
 
