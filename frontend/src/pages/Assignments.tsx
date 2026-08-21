@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext';
 import { assetSelectLabel, formatAssetTypeName } from '../format';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
+import SearchableSelect from '../components/SearchableSelect';
 import { matchesSearch } from '../search';
 import type { AssetListItem, Assignment, Employee } from '../types';
 
@@ -113,33 +114,26 @@ export default function Assignments() {
         <form className="panel form-grid" onSubmit={onSubmit}>
           <label>
             Available asset
-            <select
+            <SearchableSelect
               required
               value={form.asset_id}
-              onChange={(e) => setForm({ ...form, asset_id: e.target.value })}
-            >
-              <option value="">Select…</option>
-              {assets.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {assetSelectLabel(a)}
-                </option>
-              ))}
-            </select>
+              placeholder="Select…"
+              options={assets.map((a) => ({ value: String(a.id), label: assetSelectLabel(a) }))}
+              onChange={(asset_id) => setForm({ ...form, asset_id })}
+            />
           </label>
           <label>
             Employee
-            <select
+            <SearchableSelect
               required
               value={form.employee_id}
-              onChange={(e) => setForm({ ...form, employee_id: e.target.value })}
-            >
-              <option value="">Select…</option>
-              {employees.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.employee_code} — {e.name}
-                </option>
-              ))}
-            </select>
+              placeholder="Select…"
+              options={employees.map((e) => ({
+                value: String(e.id),
+                label: `${e.employee_code} — ${e.name}`,
+              }))}
+              onChange={(employee_id) => setForm({ ...form, employee_id })}
+            />
           </label>
           <label>
             Assignment date

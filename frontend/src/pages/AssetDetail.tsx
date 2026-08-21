@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { formatAssetTypeName } from '../format';
 import PageHeader from '../components/PageHeader';
+import SearchableSelect from '../components/SearchableSelect';
 import StatusBadge from '../components/StatusBadge';
 import type { AssetDetail as AssetDetailType, Employee } from '../types';
 
@@ -17,6 +18,7 @@ export default function AssetDetail() {
   const [error, setError] = useState('');
   const [modal, setModal] = useState<Modal>(null);
   const [busy, setBusy] = useState(false);
+  const [newEmployeeId, setNewEmployeeId] = useState('');
 
   async function load() {
     const data = await api<AssetDetailType>(`/api/assets/${id}`);
@@ -204,7 +206,7 @@ export default function AssetDetail() {
             </button>
           ) : null}
           {canReassign && canWrite('assignments') ? (
-            <button type="button" className="btn" onClick={() => setModal('reassign')}>
+            <button type="button" className="btn" onClick={() => { setNewEmployeeId(''); setModal('reassign'); }}>
               Reassign
             </button>
           ) : null}
@@ -380,16 +382,19 @@ export default function AssetDetail() {
                 </p>
                 <label>
                   New employee
-                  <select name="new_employee_id" required>
-                    <option value="">Select…</option>
-                    {employees
+                  <SearchableSelect
+                    required
+                    name="new_employee_id"
+                    value={newEmployeeId}
+                    placeholder="Select…"
+                    options={employees
                       .filter((e) => e.id !== asset.current_assignment?.employee_id)
-                      .map((e) => (
-                        <option key={e.id} value={e.id}>
-                          {e.employee_code} — {e.name}
-                        </option>
-                      ))}
-                  </select>
+                      .map((e) => ({
+                        value: String(e.id),
+                        label: `${e.employee_code} — ${e.name}`,
+                      }))}
+                    onChange={setNewEmployeeId}
+                  />
                 </label>
                 <label>
                   Reassignment date

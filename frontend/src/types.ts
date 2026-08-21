@@ -35,6 +35,7 @@ export interface EmployeeDetail extends Employee {
   assigned_assets: {
     asset_id: number;
     asset_code: string;
+    asset_type_name: string;
     brand: string;
     model: string;
     assigned_date: string;

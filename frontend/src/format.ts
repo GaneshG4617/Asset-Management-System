@@ -51,6 +51,18 @@ export function formatAssetTypeName(name?: string | null) {
     );
 }
 
+export function typeNameFromAssetCode(assetCode?: string | null) {
+  const match = assetCode?.match(/^AST-([A-Z0-9]+)-/i);
+  return match ? formatAssetTypeName(match[1]) : '';
+}
+
+export function assignedAssetTypeName(a: {
+  asset_code?: string | null;
+  asset_type_name?: string | null;
+}) {
+  return formatAssetTypeName(a.asset_type_name) || typeNameFromAssetCode(a.asset_code) || '—';
+}
+
 export function isOtherAssetType(type: { code?: string | null; name?: string | null }) {
   return type.code?.toUpperCase() === 'OTHER' || type.name?.trim().toLowerCase() === 'other';
 }

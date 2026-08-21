@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext';
 import { assetSelectLabel } from '../format';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
+import SearchableSelect from '../components/SearchableSelect';
 import { matchesSearch } from '../search';
 import type { AssetListItem, AssetReturn } from '../types';
 
@@ -16,6 +17,7 @@ export default function Returns() {
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const [assetId, setAssetId] = useState('');
 
   async function load() {
     const [returns, assets] = await Promise.all([
@@ -60,6 +62,7 @@ export default function Returns() {
         }),
       });
       setShowForm(false);
+      setAssetId('');
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
@@ -87,14 +90,17 @@ export default function Returns() {
         <form className="panel form-grid" onSubmit={onSubmit}>
           <label>
             Assigned asset
-            <select name="asset_id" required>
-              <option value="">Select…</option>
-              {assigned.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {assetSelectLabel(a)} — {a.current_employee_name}
-                </option>
-              ))}
-            </select>
+            <SearchableSelect
+              required
+              name="asset_id"
+              value={assetId}
+              placeholder="Select…"
+              options={assigned.map((a) => ({
+                value: String(a.id),
+                label: `${assetSelectLabel(a)} — ${a.current_employee_name}`,
+              }))}
+              onChange={setAssetId}
+            />
           </label>
           <label>
             Return date

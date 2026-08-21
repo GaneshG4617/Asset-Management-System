@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
+import { assignedAssetTypeName } from '../format';
 import type { EmployeeDetail as EmployeeDetailType } from '../types';
 
 export default function EmployeeDetail() {
@@ -63,6 +64,7 @@ export default function EmployeeDetail() {
               <thead>
                 <tr>
                   <th>Asset</th>
+                  <th>Type</th>
                   <th>Model</th>
                   <th>Assigned</th>
                 </tr>
@@ -73,6 +75,7 @@ export default function EmployeeDetail() {
                     <td>
                       <Link to={`/assets/${a.asset_id}`}>{a.asset_code}</Link>
                     </td>
+                    <td>{assignedAssetTypeName(a)}</td>
                     <td>
                       {a.brand} {a.model}
                     </td>

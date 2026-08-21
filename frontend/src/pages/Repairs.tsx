@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext';
 import { assetSelectLabel } from '../format';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
+import SearchableSelect from '../components/SearchableSelect';
 import StatusBadge from '../components/StatusBadge';
 import { matchesSearch } from '../search';
 import type { AssetListItem, Repair } from '../types';
@@ -18,6 +19,7 @@ export default function Repairs() {
   const [q, setQ] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [completeId, setCompleteId] = useState<number | null>(null);
+  const [assetId, setAssetId] = useState('');
 
   async function load() {
     const [repairs, allAssets] = await Promise.all([
@@ -69,6 +71,7 @@ export default function Repairs() {
         }),
       });
       setShowForm(false);
+      setAssetId('');
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
@@ -118,14 +121,14 @@ export default function Repairs() {
         <form className="panel form-grid" onSubmit={onCreate}>
           <label>
             Asset
-            <select name="asset_id" required>
-              <option value="">Select…</option>
-              {assets.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {assetSelectLabel(a)}
-                </option>
-              ))}
-            </select>
+            <SearchableSelect
+              required
+              name="asset_id"
+              value={assetId}
+              placeholder="Select…"
+              options={assets.map((a) => ({ value: String(a.id), label: assetSelectLabel(a) }))}
+              onChange={setAssetId}
+            />
           </label>
           <label>
             Repair date

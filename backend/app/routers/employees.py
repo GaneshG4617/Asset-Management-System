@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import require_read, require_write
-from app.models.asset import Asset, AssetAssignment, AssetHistory, AssetReturn
+from app.models.asset import Asset, AssetAssignment, AssetHistory, AssetReturn, AssetType
 from app.models.employee import Employee
 from app.models.user import User
 from app.schemas.employee import (
@@ -13,6 +13,7 @@ from app.schemas.employee import (
     EmployeeOut,
     EmployeeUpdate,
 )
+from app.services.labels import format_asset_type_name
 router = APIRouter(prefix="/api/employees", tags=["employees"])
 
 
@@ -82,8 +83,9 @@ def get_employee(
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
     assignments = (
-        db.query(AssetAssignment, Asset)
+        db.query(AssetAssignment, Asset, AssetType)
         .join(Asset, Asset.id == AssetAssignment.asset_id)
+        .join(AssetType, AssetType.id == Asset.asset_type_id)
         .filter(AssetAssignment.employee_id == employee_id, AssetAssignment.returned_date.is_(None))
         .all()
     )
@@ -91,12 +93,13 @@ def get_employee(
         EmployeeAssignedAsset(
             asset_id=asset.id,
             asset_code=asset.asset_code,
+            asset_type_name=format_asset_type_name(atype.name),
             brand=asset.brand,
             model=asset.model,
             assigned_date=asn.assigned_date,
             status=asset.status,
         )
-        for asn, asset in assignments
+        for asn, asset, atype in assignments
     ]
     return EmployeeDetail(
         id=emp.id,

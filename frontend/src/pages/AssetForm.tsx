@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { formatAssetTypeName } from '../format';
 import PageHeader from '../components/PageHeader';
+import SearchableSelect from '../components/SearchableSelect';
 import type { AssetDetail, AssetType, Vendor } from '../types';
 
 type SpecField = {
@@ -400,27 +401,24 @@ function SpecInput({
           autoFocus={forcedManual}
         />
       ) : (
-        <select
+        <SearchableSelect
           value={listed ? value : ''}
-          onChange={(e) => {
-            if (e.target.value === ENTER_MANUALLY) {
+          placeholder="Select"
+          options={[
+            { value: ENTER_MANUALLY, label: 'Enter manually' },
+            ...field.options.map((option) => ({ value: option, label: option })),
+            { value: NOT_APPLICABLE, label: NOT_APPLICABLE },
+          ]}
+          onChange={(next) => {
+            if (next === ENTER_MANUALLY) {
               setForcedManual(true);
               setValue('');
               return;
             }
             setForcedManual(false);
-            setValue(e.target.value);
+            setValue(next);
           }}
-        >
-          <option value="">Select</option>
-          <option value={ENTER_MANUALLY}>Enter manually</option>
-          {field.options.map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-          <option value={NOT_APPLICABLE}>{NOT_APPLICABLE}</option>
-        </select>
+        />
       )}
     </label>
   );
@@ -548,14 +546,16 @@ export default function AssetForm() {
       <form className="panel form-grid" onSubmit={onSubmit}>
         <label className="field-short">
           Asset type
-          <select required value={form.asset_type_id} onChange={(e) => onTypeChange(e.target.value)}>
-            <option value="">Select asset type</option>
-            {types.map((t) => (
-              <option key={t.id} value={t.id}>
-                {formatAssetTypeName(t.name)}
-              </option>
-            ))}
-          </select>
+          <SearchableSelect
+            required
+            value={form.asset_type_id}
+            placeholder="Select asset type"
+            options={types.map((t) => ({
+              value: String(t.id),
+              label: formatAssetTypeName(t.name),
+            }))}
+            onChange={onTypeChange}
+          />
         </label>
         {isOtherType ? (
           <label className="field-short">
@@ -573,17 +573,12 @@ export default function AssetForm() {
           <>
             <label>
               Vendor
-              <select
+              <SearchableSelect
                 value={form.vendor_id}
-                onChange={(e) => setForm({ ...form, vendor_id: e.target.value })}
-              >
-                <option value="">Select vendor</option>
-                {vendors.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
+                placeholder="Select vendor"
+                options={vendors.map((v) => ({ value: String(v.id), label: v.name }))}
+                onChange={(vendor_id) => setForm({ ...form, vendor_id })}
+              />
             </label>
             <label>
               {profile.brandLabel}
