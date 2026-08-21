@@ -1,10 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { formatAssetTypeName } from '../format';
+import AssignmentTarget, { sameDepartment, type AssignmentKind } from '../components/AssignmentTarget';
 import PageHeader from '../components/PageHeader';
-import SearchableSelect from '../components/SearchableSelect';
 import StatusBadge from '../components/StatusBadge';
 import type { AssetDetail as AssetDetailType, Employee } from '../types';
 
@@ -19,6 +19,24 @@ export default function AssetDetail() {
   const [modal, setModal] = useState<Modal>(null);
   const [busy, setBusy] = useState(false);
   const [newEmployeeId, setNewEmployeeId] = useState('');
+  const [kind, setKind] = useState<AssignmentKind>('employee');
+  const [teamDepartment, setTeamDepartment] = useState('');
+  const [memberIds, setMemberIds] = useState<string[]>([]);
+  const [editMembers, setEditMembers] = useState(false);
+  const [savingMembers, setSavingMembers] = useState(false);
+
+  const teamEmployees = useMemo(
+    () =>
+      employees.filter(
+        (e) =>
+          e.status === 'Active' &&
+          sameDepartment(e.department, asset?.current_assignment?.team_department),
+      ),
+    [employees, asset?.current_assignment?.team_department],
+  );
+  const allTeamSelected =
+    teamEmployees.length > 0 && teamEmployees.every((emp) => memberIds.includes(String(emp.id)));
+  const someTeamSelected = teamEmployees.some((emp) => memberIds.includes(String(emp.id)));
 
   async function load() {
     const data = await api<AssetDetailType>(`/api/assets/${id}`);
@@ -71,19 +89,40 @@ export default function AssetDetail() {
   async function submitReassign(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!asset) return;
+    if (kind === 'employee' && !newEmployeeId) {
+      setError('Please select an employee');
+      return;
+    }
+    if (kind === 'team' && (!teamDepartment || memberIds.length === 0)) {
+      setError('Select a team and at least one member');
+      return;
+    }
     const fd = new FormData(e.currentTarget);
     setBusy(true);
     setError('');
     try {
       await api('/api/reassign', {
         method: 'POST',
-        body: JSON.stringify({
-          asset_id: asset.id,
-          new_employee_id: Number(fd.get('new_employee_id')),
-          reassignment_date: fd.get('reassignment_date'),
-          reason: fd.get('reason') || null,
-          condition: fd.get('condition') || null,
-        }),
+        body: JSON.stringify(
+          kind === 'team'
+            ? {
+                asset_id: asset.id,
+                kind: 'team',
+                team_department: teamDepartment,
+                member_ids: memberIds.map(Number).filter((id) => Number.isInteger(id) && id > 0),
+                reassignment_date: fd.get('reassignment_date'),
+                reason: fd.get('reason') || null,
+                condition: fd.get('condition') || null,
+              }
+            : {
+                asset_id: asset.id,
+                kind: 'employee',
+                new_employee_id: Number(newEmployeeId),
+                reassignment_date: fd.get('reassignment_date'),
+                reason: fd.get('reason') || null,
+                condition: fd.get('condition') || null,
+              },
+        ),
       });
       setModal(null);
       await load();
@@ -91,6 +130,30 @@ export default function AssetDetail() {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function saveMembers() {
+    if (!asset?.current_assignment) return;
+    if (memberIds.length === 0) {
+      setError('Select at least one team member');
+      return;
+    }
+    setSavingMembers(true);
+    setError('');
+    try {
+      await api(`/api/assignments/${asset.current_assignment.id}/members`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          member_ids: memberIds.map(Number).filter((id) => Number.isInteger(id) && id > 0),
+        }),
+      });
+      setEditMembers(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed');
+    } finally {
+      setSavingMembers(false);
     }
   }
 
@@ -190,7 +253,9 @@ export default function AssetDetail() {
           <StatusBadge status={asset.status} />
           <p>
             {asset.current_assignment
-              ? `Employee: ${asset.current_assignment.employee_name} (${asset.current_assignment.employee_code})`
+              ? asset.current_assignment.assignment_kind === 'team'
+                ? `Team: ${asset.current_assignment.team_department}`
+                : `Employee: ${asset.current_assignment.employee_name} (${asset.current_assignment.employee_code})`
               : 'Not currently assigned'}
           </p>
         </div>
@@ -206,7 +271,13 @@ export default function AssetDetail() {
             </button>
           ) : null}
           {canReassign && canWrite('assignments') ? (
-            <button type="button" className="btn" onClick={() => { setNewEmployeeId(''); setModal('reassign'); }}>
+            <button type="button" className="btn" onClick={() => {
+              setNewEmployeeId('');
+              setKind('employee');
+              setTeamDepartment('');
+              setMemberIds([]);
+              setModal('reassign');
+            }}>
               Reassign
             </button>
           ) : null}
@@ -287,28 +358,135 @@ export default function AssetDetail() {
       {asset.current_assignment ? (
         <section className="panel">
           <h2>Current assignment</h2>
-          <dl className="detail-list inline">
-            <div>
-              <dt>Employee</dt>
-              <dd>
-                <Link to={`/employees/${asset.current_assignment.employee_id}`}>
-                  {asset.current_assignment.employee_name}
-                </Link>
-              </dd>
-            </div>
-            <div>
-              <dt>Code</dt>
-              <dd>{asset.current_assignment.employee_code}</dd>
-            </div>
-            <div>
-              <dt>Date</dt>
-              <dd>{asset.current_assignment.assigned_date}</dd>
-            </div>
-            <div>
-              <dt>Assignment</dt>
-              <dd>{asset.current_assignment.assignment_code}</dd>
-            </div>
-          </dl>
+          {asset.current_assignment.assignment_kind === 'team' ? (
+            <>
+              <dl className="detail-list inline assignment-facts">
+                <div>
+                  <dt>Team</dt>
+                  <dd>Team {asset.current_assignment.team_department}</dd>
+                </div>
+                <div>
+                  <dt>Date</dt>
+                  <dd>{asset.current_assignment.assigned_date}</dd>
+                </div>
+                <div>
+                  <dt>Assignment</dt>
+                  <dd>{asset.current_assignment.assignment_code}</dd>
+                </div>
+              </dl>
+              {(asset.current_assignment.members || []).length > 0 && !editMembers ? (
+                <div className="assignment-members">
+                  <span className="field-label">
+                    Members ({(asset.current_assignment.members || []).length})
+                  </span>
+                  <div className="member-chips">
+                    {(asset.current_assignment.members || []).map((m) => (
+                      <Link key={m.id} className="member-chip" to={`/employees/${m.id}`}>
+                        <span className="member-option-name">{m.name}</span>
+                        {m.employee_code ? (
+                          <span className="member-option-code">{m.employee_code}</span>
+                        ) : null}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <dl className="detail-list inline">
+              <div>
+                <dt>Employee</dt>
+                <dd>
+                  {asset.current_assignment.employee_id ? (
+                    <Link to={`/employees/${asset.current_assignment.employee_id}`}>
+                      {asset.current_assignment.employee_name}
+                    </Link>
+                  ) : (
+                    asset.current_assignment.employee_name
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Code</dt>
+                <dd>{asset.current_assignment.employee_code}</dd>
+              </div>
+              <div>
+                <dt>Date</dt>
+                <dd>{asset.current_assignment.assigned_date}</dd>
+              </div>
+              <div>
+                <dt>Assignment</dt>
+                <dd>{asset.current_assignment.assignment_code}</dd>
+              </div>
+            </dl>
+          )}
+          {asset.current_assignment.assignment_kind === 'team' && canWrite('assignments') ? (
+            editMembers ? (
+              <div className="member-editor">
+                <div className="member-picker">
+                  {teamEmployees.length > 0 ? (
+                    <label className="checkbox member-select-all">
+                      <input
+                        type="checkbox"
+                        checked={allTeamSelected}
+                        ref={(el) => {
+                          if (el) el.indeterminate = someTeamSelected && !allTeamSelected;
+                        }}
+                        onChange={() =>
+                          setMemberIds(allTeamSelected ? [] : teamEmployees.map((emp) => String(emp.id)))
+                        }
+                      />
+                      <span className="member-option-name">Select all</span>
+                    </label>
+                  ) : null}
+                  <div className="member-picker-list">
+                    {teamEmployees.map((emp) => {
+                      const id = String(emp.id);
+                      const checked = memberIds.includes(id);
+                      return (
+                        <label key={emp.id} className="checkbox">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setMemberIds(
+                                checked ? memberIds.filter((item) => item !== id) : [...memberIds, id],
+                              )
+                            }
+                          />
+                          <span className="member-option-text">
+                            <span className="member-option-code">{emp.employee_code}</span>
+                            <span className="member-option-name">{emp.name}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="form-actions">
+                  <button type="button" className="btn primary" disabled={savingMembers} onClick={() => void saveMembers()}>
+                    Save members
+                  </button>
+                  <button type="button" className="btn" onClick={() => setEditMembers(false)}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setMemberIds((asset.current_assignment?.members || []).map((m) => String(m.id)));
+                    setEditMembers(true);
+                  }}
+                >
+                  Edit members
+                </button>
+              </div>
+            )
+          ) : null}
         </section>
       ) : null}
 
@@ -380,22 +558,23 @@ export default function AssetDetail() {
                 <p className="muted">
                   Current: {asset.current_assignment?.employee_name || '—'}
                 </p>
-                <label>
-                  New employee
-                  <SearchableSelect
-                    required
-                    name="new_employee_id"
-                    value={newEmployeeId}
-                    placeholder="Select…"
-                    options={employees
-                      .filter((e) => e.id !== asset.current_assignment?.employee_id)
-                      .map((e) => ({
-                        value: String(e.id),
-                        label: `${e.employee_code} — ${e.name}`,
-                      }))}
-                    onChange={setNewEmployeeId}
-                  />
-                </label>
+                <AssignmentTarget
+                  employees={employees}
+                  kind={kind}
+                  employeeId={newEmployeeId}
+                  teamDepartment={teamDepartment}
+                  memberIds={memberIds}
+                  excludeEmployeeId={asset.current_assignment?.employee_id}
+                  onKindChange={(next) => {
+                    setKind(next);
+                    setNewEmployeeId('');
+                    setTeamDepartment('');
+                    setMemberIds([]);
+                  }}
+                  onEmployeeIdChange={setNewEmployeeId}
+                  onTeamDepartmentChange={setTeamDepartment}
+                  onMemberIdsChange={setMemberIds}
+                />
                 <label>
                   Reassignment date
                   <input name="reassignment_date" type="date" defaultValue={today} required />

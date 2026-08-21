@@ -337,7 +337,9 @@ CREATE TABLE asset_assignments (
     id              SERIAL PRIMARY KEY,
     assignment_code VARCHAR(50)  NOT NULL,
     asset_id        INTEGER      NOT NULL,
-    employee_id     INTEGER      NOT NULL,
+    assignment_kind VARCHAR(20)  NOT NULL DEFAULT 'employee',
+    employee_id     INTEGER      NULL,
+    team_department VARCHAR(100) NULL,
     assigned_date   DATE         NOT NULL,
     returned_date   DATE         NULL,
     assigned_by     VARCHAR(255) NULL,
@@ -350,6 +352,12 @@ CREATE TABLE asset_assignments (
         FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE RESTRICT,
     CONSTRAINT fk_asset_assignments_employee
         FOREIGN KEY (employee_id) REFERENCES employees (id) ON DELETE RESTRICT,
+    CONSTRAINT ck_asset_assignments_kind CHECK (assignment_kind IN ('employee', 'team')),
+    CONSTRAINT ck_asset_assignments_target CHECK (
+        (assignment_kind = 'employee' AND employee_id IS NOT NULL AND team_department IS NULL)
+        OR
+        (assignment_kind = 'team' AND team_department IS NOT NULL AND employee_id IS NULL)
+    ),
     CONSTRAINT ck_asset_assignments_dates CHECK (
         returned_date IS NULL OR returned_date >= assigned_date
     ),
@@ -366,8 +374,27 @@ CREATE UNIQUE INDEX uq_asset_assignments_one_active
 CREATE INDEX ix_asset_assignments_asset ON asset_assignments (asset_id);
 CREATE INDEX ix_asset_assignments_employee ON asset_assignments (employee_id);
 CREATE INDEX ix_asset_assignments_assigned_date ON asset_assignments (assigned_date);
+CREATE INDEX ix_asset_assignments_team_department ON asset_assignments (team_department);
 
-COMMENT ON TABLE asset_assignments IS 'Custody periods. returned_date NULL = currently assigned.';
+COMMENT ON TABLE asset_assignments IS 'Custody periods. returned_date NULL = currently assigned. kind employee = one person; kind team = a department plus assignment_members.';
+
+CREATE TABLE assignment_members (
+    id            SERIAL PRIMARY KEY,
+    assignment_id INTEGER     NOT NULL,
+    employee_id   INTEGER     NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_assignment_members UNIQUE (assignment_id, employee_id),
+    CONSTRAINT fk_assignment_members_assignment
+        FOREIGN KEY (assignment_id) REFERENCES asset_assignments (id) ON DELETE CASCADE,
+    CONSTRAINT fk_assignment_members_employee
+        FOREIGN KEY (employee_id) REFERENCES employees (id) ON DELETE RESTRICT
+);
+
+CREATE INDEX ix_assignment_members_assignment ON assignment_members (assignment_id);
+CREATE INDEX ix_assignment_members_employee ON assignment_members (employee_id);
+
+COMMENT ON TABLE assignment_members IS 'Employees sharing a team assignment. At least one member is required in application logic.';
 
 -- =============================================================================
 -- 8) ASSET RETURNS
@@ -377,7 +404,7 @@ COMMENT ON TABLE asset_assignments IS 'Custody periods. returned_date NULL = cur
 CREATE TABLE asset_returns (
     id            SERIAL PRIMARY KEY,
     asset_id      INTEGER     NOT NULL,
-    employee_id   INTEGER     NOT NULL,
+    employee_id   INTEGER     NULL,
     assignment_id INTEGER     NULL,
     return_date   DATE        NOT NULL,
     condition     VARCHAR(50) NULL,
@@ -518,19 +545,21 @@ SELECT
     a.status,
     asn.id            AS assignment_id,
     asn.assignment_code,
+    asn.assignment_kind,
+    asn.team_department,
     asn.assigned_date,
     e.id              AS employee_id,
     e.employee_code,
     e.name            AS employee_name,
-    e.department
+    COALESCE(asn.team_department, e.department) AS department
 FROM assets a
 JOIN asset_assignments asn
   ON asn.asset_id = a.id
  AND asn.returned_date IS NULL
-JOIN employees e
+LEFT JOIN employees e
   ON e.id = asn.employee_id;
 
-COMMENT ON VIEW v_current_assignments IS 'Assets currently assigned to employees.';
+COMMENT ON VIEW v_current_assignments IS 'Assets currently assigned to an employee or a team.';
 
 CREATE OR REPLACE VIEW v_asset_summary AS
 SELECT
@@ -547,8 +576,14 @@ SELECT
     a.location,
     a.status,
     a.condition,
-    e.employee_code   AS current_employee_code,
-    e.name            AS current_employee_name,
+    CASE
+        WHEN asn.assignment_kind = 'team' THEN NULL
+        ELSE e.employee_code
+    END AS current_employee_code,
+    CASE
+        WHEN asn.assignment_kind = 'team' THEN ('Team: ' || asn.team_department)
+        ELSE e.name
+    END AS current_employee_name,
     a.dumped_at,
     a.dump_reason
 FROM assets a

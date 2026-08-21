@@ -47,6 +47,24 @@ def employee_b(db: Session) -> Employee:
 
 
 @pytest.fixture
+def employee_c(db: Session) -> Employee:
+    emp = Employee(
+        employee_code="EMP003",
+        name="Carol Lee",
+        email="carol@company.com",
+        department="Engineering",
+        designation="QA Engineer",
+        location="Mumbai",
+        joining_date=date(2024, 8, 1),
+        status="Active",
+    )
+    db.add(emp)
+    db.commit()
+    db.refresh(emp)
+    return emp
+
+
+@pytest.fixture
 def inactive_employee(db: Session) -> Employee:
     emp = Employee(
         employee_code="EMP999",

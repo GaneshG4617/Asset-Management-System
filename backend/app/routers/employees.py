@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import require_read, require_write
-from app.models.asset import Asset, AssetAssignment, AssetHistory, AssetReturn, AssetType
+from app.models.asset import Asset, AssetAssignment, AssetHistory, AssetReturn, AssetType, AssignmentMember
 from app.models.employee import Employee
 from app.models.user import User
 from app.schemas.employee import (
@@ -82,25 +82,43 @@ def get_employee(
     emp = db.query(Employee).filter(Employee.id == employee_id).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
-    assignments = (
+    personal = (
         db.query(AssetAssignment, Asset, AssetType)
         .join(Asset, Asset.id == AssetAssignment.asset_id)
         .join(AssetType, AssetType.id == Asset.asset_type_id)
         .filter(AssetAssignment.employee_id == employee_id, AssetAssignment.returned_date.is_(None))
         .all()
     )
-    assigned = [
-        EmployeeAssignedAsset(
-            asset_id=asset.id,
-            asset_code=asset.asset_code,
-            asset_type_name=format_asset_type_name(atype.name),
-            brand=asset.brand,
-            model=asset.model,
-            assigned_date=asn.assigned_date,
-            status=asset.status,
+    team_rows = (
+        db.query(AssetAssignment, Asset, AssetType)
+        .join(Asset, Asset.id == AssetAssignment.asset_id)
+        .join(AssetType, AssetType.id == Asset.asset_type_id)
+        .join(AssignmentMember, AssignmentMember.assignment_id == AssetAssignment.id)
+        .filter(
+            AssignmentMember.employee_id == employee_id,
+            AssetAssignment.returned_date.is_(None),
+            AssetAssignment.assignment_kind == "team",
         )
-        for asn, asset, atype in assignments
-    ]
+        .all()
+    )
+    seen: set[int] = set()
+    assigned = []
+    for asn, asset, atype in personal + team_rows:
+        if asset.id in seen:
+            continue
+        seen.add(asset.id)
+        assigned.append(
+            EmployeeAssignedAsset(
+                asset_id=asset.id,
+                asset_code=asset.asset_code,
+                asset_type_name=format_asset_type_name(atype.name),
+                brand=asset.brand,
+                model=asset.model,
+                assigned_date=asn.assigned_date,
+                status=asset.status,
+                team_department=asn.team_department if asn.assignment_kind == "team" else None,
+            )
+        )
     return EmployeeDetail(
         id=emp.id,
         employee_code=emp.employee_code,
@@ -172,6 +190,16 @@ def delete_employee(
         )
         .first()
     )
+    if not active:
+        active = (
+            db.query(AssignmentMember)
+            .join(AssetAssignment, AssetAssignment.id == AssignmentMember.assignment_id)
+            .filter(
+                AssignmentMember.employee_id == employee_id,
+                AssetAssignment.returned_date.is_(None),
+            )
+            .first()
+        )
     if active:
         raise HTTPException(
             status_code=400,
@@ -185,6 +213,7 @@ def delete_employee(
         {AssetHistory.to_employee_id: None}
     )
     db.query(AssetReturn).filter(AssetReturn.employee_id == employee_id).delete()
+    db.query(AssignmentMember).filter(AssignmentMember.employee_id == employee_id).delete()
     db.query(AssetAssignment).filter(AssetAssignment.employee_id == employee_id).delete()
     db.delete(emp)
     db.commit()

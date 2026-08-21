@@ -1,6 +1,12 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+
+def _collapse_text(value: object) -> object:
+    if isinstance(value, str):
+        return " ".join(value.split())
+    return value
 
 
 class EmployeeBase(BaseModel):
@@ -11,6 +17,11 @@ class EmployeeBase(BaseModel):
     location: str
     joining_date: date | None = None
     status: str = "Active"
+
+    @field_validator("department", mode="before")
+    @classmethod
+    def clean_department(cls, value: object) -> object:
+        return _collapse_text(value)
 
 
 class EmployeeCreate(EmployeeBase):
@@ -26,6 +37,11 @@ class EmployeeUpdate(BaseModel):
     location: str | None = None
     joining_date: date | None = None
     status: str | None = None
+
+    @field_validator("department", mode="before")
+    @classmethod
+    def clean_department(cls, value: object) -> object:
+        return _collapse_text(value)
 
 
 class EmployeeOut(EmployeeBase):
@@ -44,6 +60,7 @@ class EmployeeAssignedAsset(BaseModel):
     model: str
     assigned_date: date
     status: str
+    team_department: str | None = None
 
 
 class EmployeeDetail(EmployeeOut):

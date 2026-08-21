@@ -1,10 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.core.deps import require_read, require_write
-from app.models.asset import Asset, AssetAssignment, AssetSpecification, AssetType
+from app.models.asset import Asset, AssetAssignment, AssetSpecification, AssetType, AssignmentMember
 from app.models.employee import Employee
 from app.models.user import User
 from app.models.vendor import Vendor
@@ -18,6 +18,7 @@ from app.schemas.asset import (
     CurrentAssignmentOut,
     HistoryOut,
 )
+from app.services.assignment_support import holder_code, holder_name, member_outs
 from app.services.codes import next_asset_code, resolve_or_create_asset_type
 from app.services.history import append_history
 from app.services.labels import format_asset_type_name, is_other_asset_type
@@ -45,8 +46,8 @@ def _serialize_list_item(db: Session, asset: Asset) -> AssetListItem:
         condition=asset.condition,
         location=asset.location,
         purchase_date=asset.purchase_date,
-        current_employee_name=asn.employee.name if asn else None,
-        current_employee_code=asn.employee.employee_code if asn else None,
+        current_employee_name=holder_name(asn) if asn else None,
+        current_employee_code=holder_code(asn) if asn else None,
     )
 
 
@@ -129,7 +130,7 @@ def list_assets(
         ]
         asset_ids_from_emp = []
         if emp_ids:
-            asset_ids_from_emp = [
+            personal_ids = [
                 a.asset_id
                 for a in db.query(AssetAssignment)
                 .filter(
@@ -138,6 +139,27 @@ def list_assets(
                 )
                 .all()
             ]
+            team_ids = [
+                a.asset_id
+                for a in db.query(AssetAssignment)
+                .join(AssignmentMember, AssignmentMember.assignment_id == AssetAssignment.id)
+                .filter(
+                    AssignmentMember.employee_id.in_(emp_ids),
+                    AssetAssignment.returned_date.is_(None),
+                )
+                .all()
+            ]
+            asset_ids_from_emp = list({*personal_ids, *team_ids})
+        team_asset_ids = [
+            a.asset_id
+            for a in db.query(AssetAssignment)
+            .filter(
+                AssetAssignment.returned_date.is_(None),
+                AssetAssignment.team_department.ilike(like),
+            )
+            .all()
+        ]
+        asset_ids_from_emp = list({*asset_ids_from_emp, *team_asset_ids})
         vendor_ids = [v.id for v in db.query(Vendor).filter(Vendor.name.ilike(like)).all()]
         type_ids = [
             t.id
@@ -159,7 +181,6 @@ def list_assets(
             filters.append(Asset.asset_type_id.in_(type_ids))
         if asset_ids_from_emp:
             filters.append(Asset.id.in_(asset_ids_from_emp))
-        from sqlalchemy import or_
 
         query = query.filter(or_(*filters))
     if status:
@@ -179,9 +200,22 @@ def list_assets(
     if employee_id or department:
         asn_q = db.query(AssetAssignment.asset_id).filter(AssetAssignment.returned_date.is_(None))
         if employee_id:
-            asn_q = asn_q.filter(AssetAssignment.employee_id == employee_id)
+            member_asn_ids = db.query(AssignmentMember.assignment_id).filter(
+                AssignmentMember.employee_id == employee_id
+            )
+            asn_q = asn_q.filter(
+                or_(
+                    AssetAssignment.employee_id == employee_id,
+                    AssetAssignment.id.in_(member_asn_ids),
+                )
+            )
         if department:
-            asn_q = asn_q.join(Employee).filter(Employee.department == department)
+            asn_q = asn_q.outerjoin(Employee, Employee.id == AssetAssignment.employee_id).filter(
+                or_(
+                    Employee.department == department,
+                    AssetAssignment.team_department == department,
+                )
+            )
         query = query.filter(Asset.id.in_(asn_q))
 
     assets = query.order_by(Asset.asset_code).all()
@@ -292,7 +326,10 @@ def get_asset(
 
     asn = (
         db.query(AssetAssignment)
-        .options(joinedload(AssetAssignment.employee))
+        .options(
+            joinedload(AssetAssignment.employee),
+            joinedload(AssetAssignment.members).joinedload(AssignmentMember.employee),
+        )
         .filter(AssetAssignment.asset_id == asset.id, AssetAssignment.returned_date.is_(None))
         .first()
     )
@@ -301,12 +338,15 @@ def get_asset(
         current = CurrentAssignmentOut(
             id=asn.id,
             assignment_code=asn.assignment_code,
+            assignment_kind=asn.assignment_kind or "employee",
+            team_department=asn.team_department,
             employee_id=asn.employee_id,
-            employee_code=asn.employee.employee_code,
-            employee_name=asn.employee.name,
+            employee_code=asn.employee.employee_code if asn.employee else None,
+            employee_name=holder_name(asn),
             assigned_date=asn.assigned_date,
             condition=asn.condition,
             remarks=asn.remarks,
+            members=member_outs(asn),
         )
 
     history = []

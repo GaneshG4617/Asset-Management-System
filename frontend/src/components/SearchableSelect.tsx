@@ -22,7 +22,18 @@ export default function SearchableSelect({
   id?: string;
   name?: string;
 }) {
-  const useSearch = options.length > SEARCH_AFTER;
+  const uniqueOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const next: SearchableOption[] = [];
+    for (const option of options) {
+      if (seen.has(option.value)) continue;
+      seen.add(option.value);
+      next.push(option);
+    }
+    return next;
+  }, [options]);
+
+  const useSearch = uniqueOptions.length > SEARCH_AFTER;
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -31,14 +42,14 @@ export default function SearchableSelect({
   const [active, setActive] = useState(0);
   const [menuPos, setMenuPos] = useState({ top: 0, left: 0, width: 0 });
 
-  const selected = options.find((option) => option.value === value);
+  const selected = uniqueOptions.find((option) => option.value === value);
   const display = open ? query : selected?.label ?? '';
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter((option) => option.label.toLowerCase().includes(q));
-  }, [options, query]);
+    if (!q) return uniqueOptions;
+    return uniqueOptions.filter((option) => option.label.toLowerCase().includes(q));
+  }, [uniqueOptions, query]);
 
   useLayoutEffect(() => {
     if (!open || !useSearch) return;
@@ -127,7 +138,7 @@ export default function SearchableSelect({
     return (
       <select id={id} name={name} required={required} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">{placeholder}</option>
-        {options.map((option) => (
+        {uniqueOptions.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>

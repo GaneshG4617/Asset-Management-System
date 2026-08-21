@@ -19,10 +19,10 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.core.deps import require_read
-from app.models.asset import Asset, AssetAssignment, AssetRepair
-from app.models.employee import Employee
+from app.models.asset import Asset, AssetAssignment, AssetRepair, AssignmentMember
 from app.models.user import User
 from app.models.vendor import Vendor
+from app.services.assignment_support import holder_name
 from app.services.labels import format_asset_type_name
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -264,7 +264,7 @@ def complete_asset_report(
                 "vendor": a.vendor.name if a.vendor else "",
                 "purchase_date": a.purchase_date.isoformat() if a.purchase_date else "",
                 "status": a.status,
-                "employee": asn.employee.name if asn else "",
+                "employee": holder_name(asn) or "",
             }
         )
     headers = [
@@ -315,29 +315,47 @@ def employee_asset_report(
     asns = (
         _filter_period(
             db.query(AssetAssignment)
-            .join(Employee)
             .options(
                 joinedload(AssetAssignment.asset).joinedload(Asset.asset_type),
                 joinedload(AssetAssignment.employee),
+                joinedload(AssetAssignment.members).joinedload(AssignmentMember.employee),
             )
             .filter(AssetAssignment.returned_date.is_(None)),
             AssetAssignment.assigned_date,
             period,
         )
-        .order_by(Employee.name)
+        .order_by(AssetAssignment.assigned_date)
         .all()
     )
-    rows_data = [
-        {
-            "employee_code": a.employee.employee_code,
-            "employee_name": a.employee.name,
-            "department": a.employee.department,
-            "asset_code": a.asset.asset_code,
-            "asset_type": format_asset_type_name(a.asset.asset_type.name),
-            "assigned_date": a.assigned_date.isoformat(),
-        }
-        for a in asns
-    ]
+    rows_data = []
+    for a in asns:
+        if a.assignment_kind == "team":
+            for member in a.members:
+                emp = member.employee
+                if not emp:
+                    continue
+                rows_data.append(
+                    {
+                        "employee_code": emp.employee_code,
+                        "employee_name": emp.name,
+                        "department": a.team_department or emp.department,
+                        "asset_code": a.asset.asset_code,
+                        "asset_type": format_asset_type_name(a.asset.asset_type.name),
+                        "assigned_date": a.assigned_date.isoformat(),
+                    }
+                )
+        elif a.employee:
+            rows_data.append(
+                {
+                    "employee_code": a.employee.employee_code,
+                    "employee_name": a.employee.name,
+                    "department": a.employee.department,
+                    "asset_code": a.asset.asset_code,
+                    "asset_type": format_asset_type_name(a.asset.asset_type.name),
+                    "assigned_date": a.assigned_date.isoformat(),
+                }
+            )
+    rows_data.sort(key=lambda r: (r["employee_name"], r["asset_code"]))
     headers = ["Employee Code", "Employee Name", "Department", "Asset ID", "Asset Type", "Assigned Date"]
     table_rows = [
         [
@@ -437,7 +455,7 @@ def repair_report(
         rows_data.append(
             {
                 "asset_code": r.asset.asset_code,
-                "employee": asn.employee.name if asn else "",
+                "employee": holder_name(asn) or "",
                 "problem": r.problem,
                 "repair_date": r.repair_date.isoformat(),
                 "repair_cost": str(r.repair_cost) if r.repair_cost is not None else "",

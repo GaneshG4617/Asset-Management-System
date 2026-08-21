@@ -853,6 +853,61 @@ a.dash-stat:hover {
   gap: 1rem;
 }
 
+.employee-detail {
+  display: grid;
+  gap: 1rem;
+}
+
+.employee-profile .detail-list {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem 1.25rem;
+}
+
+.employee-profile .detail-list dd {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.employee-assets-table th,
+.employee-assets-table td {
+  text-align: left;
+  padding: 0.75rem 0.65rem;
+}
+
+.employee-assets-table th:nth-child(2),
+.employee-assets-table td:nth-child(2) {
+  width: 12rem;
+  white-space: nowrap;
+}
+
+.employee-assets-table th:last-child,
+.employee-assets-table td:last-child {
+  width: 8.5rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.assignment-kind {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.22rem 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.assignment-kind.is-personal {
+  background: #eef3f6;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.assignment-kind.is-team {
+  background: var(--sidebar-top);
+  color: #fff;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -898,6 +953,32 @@ form.toolbar {
   background: var(--surface);
   color: var(--ink);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.form-grid input[type='checkbox'],
+.form-grid input[type='radio'],
+.modal input[type='checkbox'],
+.modal input[type='radio'] {
+  width: 1.05rem;
+  height: 1.05rem;
+  min-width: 1.05rem;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 3px;
+  background: none;
+  box-shadow: none;
+  flex: none;
+  accent-color: var(--brand-strong);
+}
+
+.form-grid input[type='checkbox']:focus,
+.form-grid input[type='radio']:focus,
+.modal input[type='checkbox']:focus,
+.modal input[type='radio']:focus {
+  box-shadow: none;
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
 .toolbar input:focus,
@@ -1272,6 +1353,55 @@ form.toolbar {
 
 .detail-list.inline {
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+}
+
+.detail-list.assignment-facts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.assignment-members {
+  margin-top: 1rem;
+}
+
+.member-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  margin-top: 1rem;
+}
+
+.member-editor .member-picker {
+  width: 100%;
+  max-width: 40rem;
+}
+
+.member-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+a.member-chip,
+.member-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  max-width: 100%;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 0.88rem;
+  line-height: 1.3;
+}
+
+a.member-chip:hover {
+  color: var(--brand-strong);
+  text-decoration: none;
+  background: #d7ebf4;
 }
 
 .detail-list div {
@@ -1456,10 +1586,128 @@ form.toolbar {
   flex-wrap: wrap;
 }
 
+.kind-toggle {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 0.92rem;
+  color: var(--muted);
+}
+
+.member-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.member-picker-bar {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.member-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 0.15rem;
+}
+
+.form-grid .member-picker label.checkbox,
+.modal .member-picker label.checkbox,
+.member-picker .checkbox {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 0.7rem;
+  width: 100%;
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border-radius: 8px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.member-picker .checkbox:hover {
+  background: var(--brand-soft);
+}
+
+.member-picker .checkbox:has(input:checked) {
+  background: #e7f2f8;
+}
+
+.member-select-all {
+  border-bottom: 1px solid var(--line);
+  border-radius: 8px 8px 0 0;
+  padding-bottom: 0.65rem;
+  font-weight: 600;
+}
+
+.form-grid .member-picker label.member-select-all,
+.modal .member-picker label.member-select-all,
+.member-picker .member-select-all {
+  align-items: center;
+}
+
+.member-option-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.55rem;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.member-option-code {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.78rem;
+  color: var(--muted);
+  flex: none;
+}
+
+.member-option-name {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.member-picker-meta {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.member-picker-meta button {
+  margin-left: 0.65rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand-strong);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.member-picker-meta button:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+
 .checkbox-row label,
 label.checkbox {
   flex-direction: row;
   align-items: center;
+  justify-content: flex-start;
   gap: 0.4rem;
 }
 
@@ -1619,6 +1867,10 @@ label.checkbox {
   .detail-list.inline {
     grid-template-columns: 1fr;
   }
+
+  .employee-profile .detail-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 860px) {
@@ -1665,7 +1917,8 @@ label.checkbox {
   .dash-stats,
   .dash-quick,
   .form-grid,
-  .modal.form-modal form.form-grid {
+  .modal.form-modal form.form-grid,
+  .employee-profile .detail-list {
     grid-template-columns: 1fr;
   }
 

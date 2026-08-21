@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { assetSelectLabel, formatAssetTypeName } from '../format';
+import AssignmentTarget, { type AssignmentKind } from '../components/AssignmentTarget';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import SearchableSelect from '../components/SearchableSelect';
@@ -21,7 +22,10 @@ export default function Assignments() {
   const [showForm, setShowForm] = useState(canEdit && Boolean(params.get('asset_id')));
   const [form, setForm] = useState({
     asset_id: params.get('asset_id') || '',
+    kind: 'employee' as AssignmentKind,
     employee_id: '',
+    team_department: '',
+    member_ids: [] as string[],
     assigned_date: new Date().toISOString().slice(0, 10),
     condition: 'Refurbished',
     remarks: '',
@@ -58,6 +62,9 @@ export default function Assignments() {
           `${a.brand} ${a.model}`,
           a.employee_name,
           a.employee_code,
+          a.team_department,
+          a.assignment_kind === 'team' ? 'Team' : '',
+          ...(a.members || []).map((m) => m.name),
           a.assigned_date,
           a.returned_date,
           a.is_current ? 'Current' : '',
@@ -70,21 +77,63 @@ export default function Assignments() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
+    if (form.kind === 'employee' && !form.employee_id) {
+      setError('Please select an employee');
+      return;
+    }
+    if (form.kind === 'team') {
+      if (!form.team_department) {
+        setError('Please select a team');
+        return;
+      }
+      if (form.member_ids.length === 0) {
+        setError('Select at least one team member');
+        return;
+      }
+    }
     try {
+      const assetId = Number(form.asset_id);
+      if (!Number.isInteger(assetId) || assetId <= 0) {
+        setError('Please select an asset');
+        return;
+      }
+      const memberIds = form.member_ids
+        .map((id) => Number(id))
+        .filter((id) => Number.isInteger(id) && id > 0);
+      if (form.kind === 'team' && memberIds.length === 0) {
+        setError('Select at least one team member');
+        return;
+      }
+      const payload =
+        form.kind === 'team'
+          ? {
+              asset_id: assetId,
+              kind: 'team' as const,
+              team_department: form.team_department,
+              member_ids: memberIds,
+              assigned_date: form.assigned_date,
+              condition: form.condition,
+              remarks: form.remarks || null,
+            }
+          : {
+              asset_id: assetId,
+              kind: 'employee' as const,
+              employee_id: Number(form.employee_id),
+              assigned_date: form.assigned_date,
+              condition: form.condition,
+              remarks: form.remarks || null,
+            };
       await api('/api/assignments', {
         method: 'POST',
-        body: JSON.stringify({
-          asset_id: Number(form.asset_id),
-          employee_id: Number(form.employee_id),
-          assigned_date: form.assigned_date,
-          condition: form.condition,
-          remarks: form.remarks || null,
-        }),
+        body: JSON.stringify(payload),
       });
       setShowForm(false);
       setForm({
         asset_id: '',
+        kind: 'employee',
         employee_id: '',
+        team_department: '',
+        member_ids: [],
         assigned_date: new Date().toISOString().slice(0, 10),
         condition: 'Refurbished',
         remarks: '',
@@ -122,19 +171,21 @@ export default function Assignments() {
               onChange={(asset_id) => setForm({ ...form, asset_id })}
             />
           </label>
-          <label>
-            Employee
-            <SearchableSelect
-              required
-              value={form.employee_id}
-              placeholder="Select…"
-              options={employees.map((e) => ({
-                value: String(e.id),
-                label: `${e.employee_code} — ${e.name}`,
-              }))}
-              onChange={(employee_id) => setForm({ ...form, employee_id })}
-            />
-          </label>
+          <AssignmentTarget
+            employees={employees}
+            kind={form.kind}
+            employeeId={form.employee_id}
+            teamDepartment={form.team_department}
+            memberIds={form.member_ids}
+            onKindChange={(kind) =>
+              setForm((prev) => ({ ...prev, kind, employee_id: '', team_department: '', member_ids: [] }))
+            }
+            onEmployeeIdChange={(employee_id) => setForm((prev) => ({ ...prev, employee_id }))}
+            onTeamDepartmentChange={(team_department) =>
+              setForm((prev) => ({ ...prev, team_department, member_ids: [] }))
+            }
+            onMemberIdsChange={(member_ids) => setForm((prev) => ({ ...prev, member_ids }))}
+          />
           <label>
             Assignment date
             <input
@@ -176,7 +227,7 @@ export default function Assignments() {
             <tr>
               <th>Assignment</th>
               <th>Asset</th>
-              <th>Employee</th>
+              <th>Assigned to</th>
               <th>Assigned</th>
               <th>Returned</th>
               <th>By</th>
@@ -202,8 +253,14 @@ export default function Assignments() {
                     </div>
                   </td>
                   <td>
-                    {a.employee_name}
-                    <div className="muted">{a.employee_code}</div>
+                    {a.assignment_kind === 'team' ? (
+                      `Team ${a.team_department}`
+                    ) : (
+                      <>
+                        {a.employee_name}
+                        <div className="muted">{a.employee_code}</div>
+                      </>
+                    )}
                   </td>
                   <td>{a.assigned_date}</td>
                   <td>{a.returned_date || (a.is_current ? 'Current' : '—')}</td>

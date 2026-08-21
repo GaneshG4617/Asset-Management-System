@@ -40,6 +40,7 @@ export interface EmployeeDetail extends Employee {
     model: string;
     assigned_date: string;
     status: string;
+    team_department?: string | null;
   }[];
 }
 
@@ -115,6 +116,12 @@ export interface AssetListItem {
   current_employee_code: string | null;
 }
 
+export interface AssignmentMember {
+  id: number;
+  employee_code: string;
+  name: string;
+}
+
 export interface AssetDetail {
   id: number;
   asset_code: string;
@@ -135,12 +142,15 @@ export interface AssetDetail {
   current_assignment: {
     id: number;
     assignment_code: string;
-    employee_id: number;
-    employee_code: string;
-    employee_name: string;
+    assignment_kind?: string;
+    team_department?: string | null;
+    employee_id: number | null;
+    employee_code: string | null;
+    employee_name: string | null;
     assigned_date: string;
     condition: string | null;
     remarks: string | null;
+    members?: AssignmentMember[];
   } | null;
   history: {
     id: number;
@@ -161,9 +171,12 @@ export interface Assignment {
   asset_type_name?: string | null;
   brand: string;
   model: string;
-  employee_id: number;
-  employee_code: string;
-  employee_name: string;
+  assignment_kind?: string;
+  team_department?: string | null;
+  employee_id: number | null;
+  employee_code: string | null;
+  employee_name: string | null;
+  members?: AssignmentMember[];
   assigned_date: string;
   returned_date: string | null;
   assigned_by: string | null;
@@ -191,8 +204,9 @@ export interface AssetReturn {
   id: number;
   asset_id: number;
   asset_code: string;
-  employee_id: number;
+  employee_id: number | null;
   employee_name: string;
+  team_department?: string | null;
   return_date: string;
   condition: string | null;
   accessories: Record<string, boolean> | null;

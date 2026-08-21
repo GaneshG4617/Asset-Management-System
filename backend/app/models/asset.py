@@ -11,6 +11,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -104,7 +105,11 @@ class AssetAssignment(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     assignment_code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
     asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), nullable=False, index=True)
-    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), nullable=False, index=True)
+    assignment_kind: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="employee", server_default="employee"
+    )
+    employee_id: Mapped[int | None] = mapped_column(ForeignKey("employees.id"), nullable=True, index=True)
+    team_department: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     assigned_date: Mapped[date] = mapped_column(Date, nullable=False)
     returned_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     assigned_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -114,6 +119,20 @@ class AssetAssignment(Base):
 
     asset = relationship("Asset", back_populates="assignments")
     employee = relationship("Employee", back_populates="assignments")
+    members = relationship("AssignmentMember", back_populates="assignment", cascade="all, delete-orphan")
+
+
+class AssignmentMember(Base):
+    __tablename__ = "assignment_members"
+    __table_args__ = (UniqueConstraint("assignment_id", "employee_id", name="uq_assignment_members"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    assignment_id: Mapped[int] = mapped_column(ForeignKey("asset_assignments.id"), nullable=False, index=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    assignment = relationship("AssetAssignment", back_populates="members")
+    employee = relationship("Employee")
 
 
 class AssetReturn(Base):
@@ -121,7 +140,7 @@ class AssetReturn(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), nullable=False, index=True)
-    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), nullable=False)
+    employee_id: Mapped[int | None] = mapped_column(ForeignKey("employees.id"), nullable=True)
     assignment_id: Mapped[int | None] = mapped_column(ForeignKey("asset_assignments.id"), nullable=True)
     return_date: Mapped[date] = mapped_column(Date, nullable=False)
     condition: Mapped[str | None] = mapped_column(String(50), nullable=True)
@@ -131,6 +150,7 @@ class AssetReturn(Base):
 
     asset = relationship("Asset", back_populates="returns")
     employee = relationship("Employee")
+    assignment = relationship("AssetAssignment")
 
 
 class AssetRepair(Base):

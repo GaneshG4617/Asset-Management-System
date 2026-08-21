@@ -19,7 +19,15 @@ function readDetail(data: unknown, fallback: string): string {
   const detail = (data as { detail?: unknown }).detail;
   if (typeof detail === 'string' && detail.trim()) return detail;
   if (Array.isArray(detail)) {
-    return detail.map((item: { msg?: string }) => item.msg || JSON.stringify(item)).join(', ');
+    return detail
+      .map((item: { loc?: unknown[]; msg?: string }) => {
+        const loc = Array.isArray(item.loc)
+          ? item.loc.filter((part) => part !== 'body').join('.')
+          : '';
+        const msg = item.msg || JSON.stringify(item);
+        return loc ? `${loc}: ${msg}` : msg;
+      })
+      .join(', ');
   }
   return fallback;
 }

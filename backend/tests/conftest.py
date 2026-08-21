@@ -51,6 +51,7 @@ TABLES_IN_TRUNCATE_ORDER = (
     "asset_history",
     "asset_repairs",
     "asset_returns",
+    "assignment_members",
     "asset_assignments",
     "asset_specifications",
     "assets",

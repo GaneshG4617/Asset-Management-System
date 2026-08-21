@@ -233,3 +233,84 @@ def test_list_assignments_returns_and_repairs(
 
     repairs = client.get("/api/repairs", headers=auth_headers)
     assert repairs.status_code == 200
+
+
+@pytest.mark.integration
+def test_assign_to_team_via_api(
+    client: TestClient,
+    auth_headers: dict,
+    available_asset: Asset,
+    employee_a: Employee,
+    employee_c: Employee,
+    db: Session,
+):
+    response = client.post(
+        "/api/assignments",
+        headers=auth_headers,
+        json={
+            "asset_id": available_asset.id,
+            "kind": "team",
+            "team_department": "Engineering",
+            "member_ids": [employee_a.id, employee_c.id],
+            "assigned_date": "2025-05-10",
+        },
+    )
+    assert response.status_code == 201, response.text
+    data = response.json()
+    assert data["assignment_kind"] == "team"
+    assert data["employee_name"] == "Team: Engineering"
+    assert {m["id"] for m in data["members"]} == {employee_a.id, employee_c.id}
+
+    detail = client.get(f"/api/employees/{employee_c.id}", headers=auth_headers)
+    assert detail.status_code == 200
+    codes = [a["asset_code"] for a in detail.json()["assigned_assets"]]
+    assert available_asset.asset_code in codes
+
+    returned = client.post(
+        "/api/returns",
+        headers=auth_headers,
+        json={"asset_id": available_asset.id, "return_date": "2025-06-01", "condition": "Refurbished"},
+    )
+    assert returned.status_code == 201, returned.text
+    assert "Engineering" in returned.json()["employee_name"]
+    db.refresh(available_asset)
+    assert available_asset.status == "AVAILABLE"
+
+
+@pytest.mark.integration
+def test_update_team_members_via_api(
+    client: TestClient,
+    auth_headers: dict,
+    available_asset: Asset,
+    employee_a: Employee,
+    employee_c: Employee,
+):
+    created = client.post(
+        "/api/assignments",
+        headers=auth_headers,
+        json={
+            "asset_id": available_asset.id,
+            "kind": "team",
+            "team_department": "Engineering",
+            "member_ids": [employee_a.id, employee_c.id],
+            "assigned_date": "2025-05-10",
+        },
+    )
+    assert created.status_code == 201, created.text
+    assignment_id = created.json()["id"]
+
+    same = client.patch(
+        f"/api/assignments/{assignment_id}/members",
+        headers=auth_headers,
+        json={"member_ids": [employee_a.id, employee_c.id]},
+    )
+    assert same.status_code == 200, same.text
+    assert {m["id"] for m in same.json()["members"]} == {employee_a.id, employee_c.id}
+
+    reduced = client.patch(
+        f"/api/assignments/{assignment_id}/members",
+        headers=auth_headers,
+        json={"member_ids": [employee_c.id]},
+    )
+    assert reduced.status_code == 200, reduced.text
+    assert [m["id"] for m in reduced.json()["members"]] == [employee_c.id]

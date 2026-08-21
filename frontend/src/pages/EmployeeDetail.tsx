@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
-import { assignedAssetTypeName } from '../format';
+import { assignedAssetTypeName, formatBrandModel } from '../format';
 import type { EmployeeDetail as EmployeeDetailType } from '../types';
 
 export default function EmployeeDetail() {
@@ -31,8 +31,8 @@ export default function EmployeeDetail() {
           </Link>
         }
       />
-      <div className="two-col">
-        <section className="panel">
+      <div className="employee-detail">
+        <section className="panel employee-profile">
           <h2>Profile</h2>
           <dl className="detail-list">
             <div>
@@ -60,12 +60,11 @@ export default function EmployeeDetail() {
           {emp.assigned_assets.length === 0 ? (
             <p className="muted">No assets currently assigned.</p>
           ) : (
-            <table>
+            <table className="employee-assets-table">
               <thead>
                 <tr>
                   <th>Asset</th>
-                  <th>Type</th>
-                  <th>Model</th>
+                  <th>Assigned as</th>
                   <th>Assigned</th>
                 </tr>
               </thead>
@@ -74,10 +73,16 @@ export default function EmployeeDetail() {
                   <tr key={a.asset_id}>
                     <td>
                       <Link to={`/assets/${a.asset_id}`}>{a.asset_code}</Link>
+                      <div className="muted">
+                        {[assignedAssetTypeName(a), formatBrandModel(a.brand, a.model)]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
                     </td>
-                    <td>{assignedAssetTypeName(a)}</td>
                     <td>
-                      {a.brand} {a.model}
+                      <span className={`assignment-kind ${a.team_department ? 'is-team' : 'is-personal'}`}>
+                        {a.team_department ? `Team ${a.team_department}` : 'Employee only'}
+                      </span>
                     </td>
                     <td>{a.assigned_date}</td>
                   </tr>

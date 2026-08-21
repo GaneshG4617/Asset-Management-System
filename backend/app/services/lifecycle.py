@@ -12,6 +12,14 @@ from app.schemas.asset import (
     RepairComplete,
     RepairCreate,
     ReturnRequest,
+    UpdateMembersRequest,
+)
+from app.services.assignment_support import (
+    assignment_source_label,
+    attach_members,
+    departments_match,
+    normalize_department,
+    validate_team_members,
 )
 from app.services.codes import next_assignment_code
 from app.services.history import append_history
@@ -32,6 +40,64 @@ def _current_assignment(db: Session, asset_id: int) -> AssetAssignment | None:
     )
 
 
+def _employee_target(db: Session, employee_id: int | None) -> Employee:
+    if not employee_id:
+        raise HTTPException(status_code=400, detail="employee_id is required")
+    employee = db.query(Employee).filter(Employee.id == employee_id).first()
+    if not employee:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    if employee.status != "Active":
+        raise HTTPException(status_code=400, detail="Employee is not active")
+    return employee
+
+
+def _build_assignment(
+    db: Session,
+    *,
+    asset: Asset,
+    kind: str,
+    employee_id: int | None,
+    team_department: str | None,
+    member_ids: list[int],
+    assigned_date: date,
+    performed_by: str,
+    condition: str | None,
+    remarks: str | None,
+) -> tuple[AssetAssignment, str, dict | None, int | None]:
+    if kind == "team":
+        members = validate_team_members(db, team_department or "", member_ids)
+        asn = AssetAssignment(
+            assignment_code=next_assignment_code(db),
+            asset_id=asset.id,
+            assignment_kind="team",
+            employee_id=None,
+            team_department=normalize_department(members[0].department),
+            assigned_date=assigned_date,
+            assigned_by=performed_by,
+            condition=condition,
+            remarks=remarks,
+        )
+        attach_members(db, asn, members)
+        description = f"Assigned to team {asn.team_department} ({len(members)} members)"
+        metadata = {"team_department": asn.team_department, "member_ids": [m.id for m in members]}
+        return asn, description, metadata, None
+
+    employee = _employee_target(db, employee_id)
+    asn = AssetAssignment(
+        assignment_code=next_assignment_code(db),
+        asset_id=asset.id,
+        assignment_kind="employee",
+        employee_id=employee.id,
+        team_department=None,
+        assigned_date=assigned_date,
+        assigned_by=performed_by,
+        condition=condition,
+        remarks=remarks,
+    )
+    description = f"Assigned to {employee.name} ({employee.employee_code})"
+    return asn, description, None, employee.id
+
+
 def assign_asset(db: Session, body: AssignRequest, performed_by: str) -> AssetAssignment:
     asset = _get_asset(db, body.asset_id)
     if asset.status == "DUMPED":
@@ -41,18 +107,15 @@ def assign_asset(db: Session, body: AssignRequest, performed_by: str) -> AssetAs
     if _current_assignment(db, asset.id):
         raise HTTPException(status_code=400, detail="Asset already has an active assignment")
 
-    employee = db.query(Employee).filter(Employee.id == body.employee_id).first()
-    if not employee:
-        raise HTTPException(status_code=404, detail="Employee not found")
-    if employee.status != "Active":
-        raise HTTPException(status_code=400, detail="Employee is not active")
-
-    asn = AssetAssignment(
-        assignment_code=next_assignment_code(db),
-        asset_id=asset.id,
-        employee_id=employee.id,
+    asn, description, metadata, to_employee_id = _build_assignment(
+        db,
+        asset=asset,
+        kind=body.kind,
+        employee_id=body.employee_id,
+        team_department=body.team_department,
+        member_ids=body.member_ids,
         assigned_date=body.assigned_date,
-        assigned_by=performed_by,
+        performed_by=performed_by,
         condition=body.condition,
         remarks=body.remarks,
     )
@@ -64,10 +127,11 @@ def assign_asset(db: Session, body: AssignRequest, performed_by: str) -> AssetAs
         db,
         asset_id=asset.id,
         action="ASSIGNED",
-        description=f"Assigned to {employee.name} ({employee.employee_code})",
+        description=description,
         performed_by=performed_by,
-        to_employee_id=employee.id,
+        to_employee_id=to_employee_id,
         event_date=body.assigned_date,
+        metadata=metadata,
     )
     db.commit()
     db.refresh(asn)
@@ -82,11 +146,20 @@ def return_asset(db: Session, body: ReturnRequest, performed_by: str) -> AssetRe
     if not asn:
         raise HTTPException(status_code=400, detail="No active assignment to return")
 
-    employee = db.query(Employee).filter(Employee.id == asn.employee_id).first()
+    employee = db.query(Employee).filter(Employee.id == asn.employee_id).first() if asn.employee_id else None
     asn.returned_date = body.return_date
     asset.status = "AVAILABLE"
     if body.condition:
         asset.condition = body.condition
+
+    if asn.assignment_kind == "team" and asn.team_department:
+        description = f"Returned by team {asn.team_department}"
+        metadata: dict | None = {"team_department": asn.team_department}
+        if body.accessories:
+            metadata["accessories"] = body.accessories
+    else:
+        description = f"Returned by {employee.name if employee else 'employee'}"
+        metadata = {"accessories": body.accessories} if body.accessories else None
 
     ret = AssetReturn(
         asset_id=asset.id,
@@ -102,11 +175,11 @@ def return_asset(db: Session, body: ReturnRequest, performed_by: str) -> AssetRe
         db,
         asset_id=asset.id,
         action="RETURNED",
-        description=f"Returned by {employee.name if employee else 'employee'}",
+        description=description,
         performed_by=performed_by,
         from_employee_id=asn.employee_id,
         event_date=body.return_date,
-        metadata={"accessories": body.accessories} if body.accessories else None,
+        metadata=metadata,
     )
     db.commit()
     db.refresh(ret)
@@ -121,25 +194,34 @@ def reassign_asset(db: Session, body: ReassignRequest, performed_by: str) -> Ass
     if not asn:
         raise HTTPException(status_code=400, detail="No active assignment found")
 
-    old_employee = db.query(Employee).filter(Employee.id == asn.employee_id).first()
-    new_employee = db.query(Employee).filter(Employee.id == body.new_employee_id).first()
-    if not new_employee:
-        raise HTTPException(status_code=404, detail="New employee not found")
-    if new_employee.status != "Active":
-        raise HTTPException(status_code=400, detail="New employee is not active")
-    if new_employee.id == asn.employee_id:
-        raise HTTPException(status_code=400, detail="New employee is the same as current")
+    if body.kind == "employee":
+        if body.new_employee_id == asn.employee_id and asn.assignment_kind == "employee":
+            raise HTTPException(status_code=400, detail="New employee is the same as current")
+    else:
+        current_ids = sorted(m.employee_id for m in asn.members)
+        next_ids = sorted(set(body.member_ids))
+        if (
+            asn.assignment_kind == "team"
+            and departments_match(asn.team_department, body.team_department)
+            and current_ids == next_ids
+        ):
+            raise HTTPException(status_code=400, detail="Asset is already assigned to this team")
 
+    old_label = assignment_source_label(asn)
     asn.returned_date = body.reassignment_date
-    new_asn = AssetAssignment(
-        assignment_code=next_assignment_code(db),
-        asset_id=asset.id,
-        employee_id=new_employee.id,
+    new_asn, assigned_description, metadata, to_employee_id = _build_assignment(
+        db,
+        asset=asset,
+        kind=body.kind,
+        employee_id=body.new_employee_id,
+        team_department=body.team_department,
+        member_ids=body.member_ids,
         assigned_date=body.reassignment_date,
-        assigned_by=performed_by,
+        performed_by=performed_by,
         condition=body.condition or asn.condition,
         remarks=body.reason,
     )
+    new_label = assigned_description.replace("Assigned to ", "", 1)
     asset.status = "ASSIGNED"
     db.add(new_asn)
     reason = f" Reason: {body.reason}" if body.reason else ""
@@ -147,18 +229,44 @@ def reassign_asset(db: Session, body: ReassignRequest, performed_by: str) -> Ass
         db,
         asset_id=asset.id,
         action="REASSIGNED",
-        description=(
-            f"Reassigned from {old_employee.name if old_employee else 'previous'} "
-            f"to {new_employee.name} ({new_employee.employee_code}).{reason}"
-        ),
+        description=f"Reassigned from {old_label} to {new_label}.{reason}",
         performed_by=performed_by,
         from_employee_id=asn.employee_id,
-        to_employee_id=new_employee.id,
+        to_employee_id=to_employee_id,
         event_date=body.reassignment_date,
+        metadata=metadata,
     )
     db.commit()
     db.refresh(new_asn)
     return new_asn
+
+
+def update_assignment_members(
+    db: Session, assignment_id: int, body: UpdateMembersRequest, performed_by: str
+) -> AssetAssignment:
+    asn = (
+        db.query(AssetAssignment)
+        .filter(AssetAssignment.id == assignment_id, AssetAssignment.returned_date.is_(None))
+        .first()
+    )
+    if not asn:
+        raise HTTPException(status_code=404, detail="Current assignment not found")
+    if asn.assignment_kind != "team" or not asn.team_department:
+        raise HTTPException(status_code=400, detail="Members can only be changed on a team assignment")
+
+    members = validate_team_members(db, asn.team_department, body.member_ids)
+    attach_members(db, asn, members)
+    append_history(
+        db,
+        asset_id=asn.asset_id,
+        action="UPDATED",
+        description=f"Updated team {asn.team_department} members ({len(members)})",
+        performed_by=performed_by,
+        metadata={"team_department": asn.team_department, "member_ids": [m.id for m in members]},
+    )
+    db.commit()
+    db.refresh(asn)
+    return asn
 
 
 def start_repair(db: Session, body: RepairCreate, performed_by: str) -> AssetRepair:

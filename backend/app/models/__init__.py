@@ -1,4 +1,13 @@
-from app.models.asset import Asset, AssetAssignment, AssetHistory, AssetRepair, AssetReturn, AssetSpecification, AssetType
+from app.models.asset import (
+    Asset,
+    AssetAssignment,
+    AssetHistory,
+    AssetRepair,
+    AssetReturn,
+    AssetSpecification,
+    AssetType,
+    AssignmentMember,
+)
 from app.models.employee import Employee
 from app.models.password_reset import PasswordResetOtp
 from app.models.user import User
@@ -16,4 +25,5 @@ __all__ = [
     "AssetReturn",
     "AssetRepair",
     "AssetHistory",
+    "AssignmentMember",
 ]

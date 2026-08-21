@@ -149,3 +149,92 @@ def test_assignment_creates_assignment_record(
     rows = db.query(AssetAssignment).filter(AssetAssignment.asset_id == available_asset.id).all()
     assert len(rows) == 1
     assert rows[0].returned_date is None
+
+
+@pytest.mark.unit
+def test_assign_to_team_members(
+    db: Session, available_asset: Asset, employee_a: Employee, employee_c: Employee
+):
+    asn = assign_asset(
+        db,
+        AssignRequest(
+            asset_id=available_asset.id,
+            kind="team",
+            team_department="Engineering",
+            member_ids=[employee_a.id, employee_c.id],
+            assigned_date=date(2025, 5, 10),
+        ),
+        performed_by="Admin User",
+    )
+    db.refresh(available_asset)
+    assert available_asset.status == "ASSIGNED"
+    assert asn.assignment_kind == "team"
+    assert asn.employee_id is None
+    assert asn.team_department == "Engineering"
+    assert {m.employee_id for m in asn.members} == {employee_a.id, employee_c.id}
+
+    history = (
+        db.query(AssetHistory)
+        .filter(AssetHistory.asset_id == available_asset.id, AssetHistory.action == "ASSIGNED")
+        .all()
+    )
+    assert any("team Engineering" in h.description for h in history)
+
+
+@pytest.mark.unit
+def test_assign_to_team_ignores_department_whitespace(
+    db: Session, available_asset: Asset, employee_a: Employee, employee_c: Employee
+):
+    employee_c.department = "Engineering "
+    db.commit()
+
+    asn = assign_asset(
+        db,
+        AssignRequest(
+            asset_id=available_asset.id,
+            kind="team",
+            team_department="  engineering",
+            member_ids=[employee_a.id, employee_c.id],
+            assigned_date=date(2025, 5, 10),
+        ),
+        performed_by="Admin User",
+    )
+
+    assert asn.team_department == "Engineering"
+    assert {m.employee_id for m in asn.members} == {employee_a.id, employee_c.id}
+
+
+@pytest.mark.unit
+def test_cannot_assign_team_member_from_other_department(
+    db: Session, available_asset: Asset, employee_a: Employee, employee_b: Employee
+):
+    with pytest.raises(HTTPException) as exc:
+        assign_asset(
+            db,
+            AssignRequest(
+                asset_id=available_asset.id,
+                kind="team",
+                team_department="Engineering",
+                member_ids=[employee_a.id, employee_b.id],
+                assigned_date=date(2025, 5, 10),
+            ),
+            performed_by="Admin User",
+        )
+    assert exc.value.status_code == 400
+
+
+@pytest.mark.unit
+def test_team_assign_request_ignores_null_employee_and_blank_member_ids():
+    body = AssignRequest.model_validate(
+        {
+            "asset_id": 8,
+            "kind": "team",
+            "employee_id": None,
+            "team_department": "AIML",
+            "member_ids": [261, None, "", 262],
+            "assigned_date": "2026-08-21",
+        }
+    )
+    assert body.employee_id is None
+    assert body.member_ids == [261, 262]
+    assert body.kind == "team"

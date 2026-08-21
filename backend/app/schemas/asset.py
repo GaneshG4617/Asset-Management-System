@@ -1,8 +1,8 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class AssetTypeOut(BaseModel):
@@ -93,15 +93,24 @@ class AssetListItem(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class AssignmentMemberOut(BaseModel):
+    id: int
+    employee_code: str
+    name: str
+
+
 class CurrentAssignmentOut(BaseModel):
     id: int
     assignment_code: str
-    employee_id: int
-    employee_code: str
-    employee_name: str
+    assignment_kind: str = "employee"
+    team_department: str | None = None
+    employee_id: int | None = None
+    employee_code: str | None = None
+    employee_name: str | None = None
     assigned_date: date
     condition: str | None = None
     remarks: str | None = None
+    members: list[AssignmentMemberOut] = []
 
 
 class HistoryOut(BaseModel):
@@ -139,10 +148,49 @@ class AssetDetail(BaseModel):
 
 class AssignRequest(BaseModel):
     asset_id: int
-    employee_id: int
+    kind: Literal["employee", "team"] = "employee"
+    employee_id: int | None = None
+    team_department: str | None = None
+    member_ids: list[int] = Field(default_factory=list)
     assigned_date: date
     condition: str | None = "Refurbished"
     remarks: str | None = None
+
+    @field_validator("employee_id", mode="before")
+    @classmethod
+    def empty_employee_id(cls, value: object) -> object:
+        if value == "" or value is False:
+            return None
+        return value
+
+    @field_validator("member_ids", mode="before")
+    @classmethod
+    def clean_member_ids(cls, value: object) -> object:
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            return value
+        cleaned: list[object] = []
+        for item in value:
+            if item is None or item == "":
+                continue
+            cleaned.append(item)
+        return cleaned
+
+    @model_validator(mode="after")
+    def validate_target(self):
+        if self.kind == "employee":
+            if not self.employee_id:
+                raise ValueError("employee_id is required")
+            self.member_ids = []
+            self.team_department = None
+        else:
+            if not (self.team_department or "").strip():
+                raise ValueError("team_department is required")
+            if not self.member_ids:
+                raise ValueError("Select at least one team member")
+            self.employee_id = None
+        return self
 
 
 class ReturnRequest(BaseModel):
@@ -155,10 +203,48 @@ class ReturnRequest(BaseModel):
 
 class ReassignRequest(BaseModel):
     asset_id: int
-    new_employee_id: int
+    kind: Literal["employee", "team"] = "employee"
+    new_employee_id: int | None = None
+    team_department: str | None = None
+    member_ids: list[int] = Field(default_factory=list)
     reassignment_date: date
     reason: str | None = None
     condition: str | None = None
+
+    @field_validator("new_employee_id", mode="before")
+    @classmethod
+    def empty_employee_id(cls, value: object) -> object:
+        if value == "" or value is False:
+            return None
+        return value
+
+    @field_validator("member_ids", mode="before")
+    @classmethod
+    def clean_member_ids(cls, value: object) -> object:
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            return value
+        return [item for item in value if item is not None and item != ""]
+
+    @model_validator(mode="after")
+    def validate_target(self):
+        if self.kind == "employee":
+            if not self.new_employee_id:
+                raise ValueError("new_employee_id is required")
+            self.member_ids = []
+            self.team_department = None
+        else:
+            if not (self.team_department or "").strip():
+                raise ValueError("team_department is required")
+            if not self.member_ids:
+                raise ValueError("Select at least one team member")
+            self.new_employee_id = None
+        return self
+
+
+class UpdateMembersRequest(BaseModel):
+    member_ids: list[int] = Field(..., min_length=1)
 
 
 class RepairCreate(BaseModel):
@@ -194,9 +280,12 @@ class AssignmentOut(BaseModel):
     asset_type_name: str | None = None
     brand: str
     model: str
-    employee_id: int
-    employee_code: str
-    employee_name: str
+    assignment_kind: str = "employee"
+    team_department: str | None = None
+    employee_id: int | None = None
+    employee_code: str | None = None
+    employee_name: str | None = None
+    members: list[AssignmentMemberOut] = []
     assigned_date: date
     returned_date: date | None = None
     assigned_by: str | None = None
@@ -209,8 +298,9 @@ class ReturnOut(BaseModel):
     id: int
     asset_id: int
     asset_code: str
-    employee_id: int
+    employee_id: int | None = None
     employee_name: str
+    team_department: str | None = None
     return_date: date
     condition: str | None = None
     accessories: dict[str, Any] | None = None

@@ -15,6 +15,7 @@ const ACRONYMS = new Set([
   'LAN',
   'LCD',
   'LED',
+  'LG',
   'NVME',
   'OLED',
   'OS',
@@ -24,6 +25,7 @@ const ACRONYMS = new Set([
   'R45',
   'RAM',
   'RJ45',
+  'RTX',
   'SATA',
   'SSD',
   'TP',
@@ -61,6 +63,15 @@ export function assignedAssetTypeName(a: {
   asset_type_name?: string | null;
 }) {
   return formatAssetTypeName(a.asset_type_name) || typeNameFromAssetCode(a.asset_code) || '—';
+}
+
+export function formatBrandModel(brand?: string | null, model?: string | null) {
+  return [brand, model]
+    .filter(Boolean)
+    .map((part) => formatAssetTypeName(part))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export function isOtherAssetType(type: { code?: string | null; name?: string | null }) {
