@@ -3,7 +3,16 @@ import { api } from '../api/client';
 import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
+import StatusBadge from '../components/StatusBadge';
 import { matchesSearch } from '../search';
+
+function isStatusColumn(name: string) {
+  return name.toLowerCase().includes('status');
+}
+
+function columnLabel(name: string) {
+  return name.replaceAll('_', ' ');
+}
 
 const REPORTS = [
   {
@@ -113,39 +122,38 @@ export default function Reports() {
     () => rows.filter((row) => matchesSearch(q, columns.map((c) => row[c]))),
     [rows, q, columns],
   );
-  const searchPlaceholder = columns.length
-    ? `Search ${columns.map((c) => c.replaceAll('_', ' ')).join(', ').toLowerCase()}`
-    : 'Search report';
-
   return (
     <div>
       <PageHeader title="Reports" subtitle="Operational reports you can view and download" />
       {error ? <div className="alert error">{error}</div> : null}
 
-      <div className="report-tabs" role="tablist" aria-label="Report type">
-        {REPORTS.map((r) => (
-          <button
-            key={r.key}
-            type="button"
-            role="tab"
-            aria-selected={active === r.key}
-            className={active === r.key ? 'active' : ''}
-            onClick={() => void load(r.key, period)}
-          >
-            {r.tab}
-          </button>
-        ))}
-      </div>
+      <section className="panel report-panel">
+        <div className="report-tabs" role="tablist" aria-label="Report type">
+          {REPORTS.map((r) => (
+            <button
+              key={r.key}
+              type="button"
+              role="tab"
+              aria-selected={active === r.key}
+              className={active === r.key ? 'active' : ''}
+              onClick={() => void load(r.key, period)}
+            >
+              {r.tab}
+            </button>
+          ))}
+        </div>
 
-      <section className="panel">
-        <div className="panel-toolbar">
-          <div>
-            <h2>{current?.title}</h2>
-            <p className="muted">{current?.description}</p>
+        <div className="report-body">
+          <div className="panel-toolbar">
+            <div>
+              <h2>{current?.title}</h2>
+              <p className="muted">{current?.description}</p>
+            </div>
           </div>
-          <div className="page-actions">
+
+          <SearchBar value={q} onChange={setQ} placeholder="Search this report">
             <FilterMenu
-              label="Filter"
+              label="Period"
               value={period}
               options={PERIODS.map((p) => ({ value: p.value, label: p.label }))}
               onChange={(next) => void load(active, next as Period)}
@@ -162,50 +170,52 @@ export default function Reports() {
             >
               {downloading ? 'Downloading…' : 'Download'}
             </button>
-          </div>
-        </div>
+          </SearchBar>
 
-        {loading ? (
-          <p className="report-empty">Loading report…</p>
-        ) : rows.length === 0 ? (
-          <p className="report-empty">No rows in this report for {periodLabel.toLowerCase()}.</p>
-        ) : (
-          <>
-            <SearchBar value={q} onChange={setQ} placeholder={searchPlaceholder} />
-            <p className="hint">
-              {visible.length} {visible.length === 1 ? 'row' : 'rows'}
-              {q.trim() ? ` matching “${q.trim()}”` : ''} · {periodLabel}
-            </p>
-            <div className="table-scroll report-table">
-              <table className="table-align-center">
-                <thead>
-                  <tr>
-                    {columns.map((c) => (
-                      <th key={c}>{c.replaceAll('_', ' ')}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.length === 0 ? (
+          {loading ? (
+            <p className="report-empty">Loading report…</p>
+          ) : rows.length === 0 ? (
+            <p className="report-empty">No rows in this report for {periodLabel.toLowerCase()}.</p>
+          ) : (
+            <>
+              <p className="muted page-stats-count report-count">
+                Showing {visible.length} of {rows.length} {rows.length === 1 ? 'row' : 'rows'}
+                {q.trim() ? ` matching “${q.trim()}”` : ''}
+                {` · ${periodLabel}`}
+              </p>
+              <div className="table-scroll report-table">
+                <table className="table-align-center">
+                  <thead>
                     <tr>
-                      <td colSpan={columns.length} className="muted">
-                        No rows found.
-                      </td>
+                      {columns.map((c) => (
+                        <th key={c}>{columnLabel(c)}</th>
+                      ))}
                     </tr>
-                  ) : (
-                    visible.map((row, idx) => (
-                      <tr key={idx}>
-                        {columns.map((c) => (
-                          <td key={c}>{row[c] ?? '—'}</td>
-                        ))}
+                  </thead>
+                  <tbody>
+                    {visible.length === 0 ? (
+                      <tr>
+                        <td colSpan={columns.length} className="muted">
+                          No rows found.
+                        </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
+                    ) : (
+                      visible.map((row, idx) => (
+                        <tr key={idx}>
+                          {columns.map((c) => (
+                            <td key={c}>
+                              {isStatusColumn(c) && row[c] ? <StatusBadge status={row[c]} /> : (row[c] || '—')}
+                            </td>
+                          ))}
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
       </section>
 
       {downloadOpen ? (

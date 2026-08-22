@@ -3,11 +3,56 @@ import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { IconEdit, IconTrash } from '../components/icons';
+import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
 import { matchesSearch } from '../search';
 import type { Employee } from '../types';
+
+function IconPeople() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="9" cy="8" r="3" />
+      <path d="M3.8 18.5a5.2 5.2 0 0 1 10.4 0M16.8 11.2a2.8 2.8 0 1 0-1-5.4M20.5 18.5a4.8 4.8 0 0 0-3.8-4.7" />
+    </svg>
+  );
+}
+
+function IconCheck() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 7.5 9.75 17.2 4.5 12.2" />
+    </svg>
+  );
+}
+
+function IconInactive() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="8" />
+      <path d="M8 12h8" />
+    </svg>
+  );
+}
+
+function IconDepartments() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4.5 20V7.5L12 4l7.5 3.5V20" />
+      <path d="M9 20v-5h6v5M4.5 20h15" />
+    </svg>
+  );
+}
+
+function IconLocation() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 21s6.5-5.4 6.5-10.2A6.5 6.5 0 0 0 5.5 10.8C5.5 15.6 12 21 12 21Z" />
+      <circle cx="12" cy="10.5" r="2.2" />
+    </svg>
+  );
+}
 
 const emptyForm = {
   employee_code: '',
@@ -37,7 +82,10 @@ export default function Employees() {
   const { canWrite } = useAuth();
   const canEdit = canWrite('employees');
   const [items, setItems] = useState<Employee[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [q, setQ] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [locationFilter, setLocationFilter] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -45,26 +93,78 @@ export default function Employees() {
 
   async function load() {
     setItems(await api<Employee[]>('/api/employees'));
+    setLoaded(true);
   }
 
   useEffect(() => {
     void load().catch((e) => setError(e.message));
   }, []);
 
+  const stats = useMemo(() => {
+    let active = 0;
+    let inactive = 0;
+    const departments = new Set<string>();
+    const locationCounts = new Map<string, number>();
+    for (const emp of items) {
+      if (emp.status === 'Active') active += 1;
+      else inactive += 1;
+      const department = emp.department.trim();
+      if (department) departments.add(department);
+      const location = emp.location.trim();
+      if (location) locationCounts.set(location, (locationCounts.get(location) ?? 0) + 1);
+    }
+    const locations = [...locationCounts.keys()].sort((a, b) => a.localeCompare(b));
+    return {
+      total: items.length,
+      active,
+      inactive,
+      departments: departments.size,
+      locations,
+      locationCounts,
+    };
+  }, [items]);
+
+  useEffect(() => {
+    if (locationFilter && !stats.locationCounts.has(locationFilter)) {
+      setLocationFilter('');
+    }
+  }, [locationFilter, stats.locationCounts]);
+
+  const selectedLocationCount = locationFilter ? (stats.locationCounts.get(locationFilter) ?? 0) : stats.locations.length;
+
+  const locationOptions = useMemo(
+    () => [
+      { value: '', label: 'All locations' },
+      ...stats.locations.map((location) => ({ value: location, label: location })),
+    ],
+    [stats.locations],
+  );
+
   const visible = useMemo(
     () =>
-      items.filter((emp) =>
-        matchesSearch(q, [
+      items.filter((emp) => {
+        if (statusFilter && emp.status !== statusFilter) return false;
+        if (locationFilter && emp.location.trim() !== locationFilter) return false;
+        return matchesSearch(q, [
           emp.employee_code,
           emp.name,
           emp.department,
           emp.designation,
           emp.location,
           emp.status,
-        ]),
-      ),
-    [items, q],
+        ]);
+      }),
+    [items, q, statusFilter, locationFilter],
   );
+
+  function clearListFilters() {
+    setStatusFilter('');
+    setLocationFilter('');
+  }
+
+  function setOrClearStatus(next: string) {
+    setStatusFilter((current) => (current === next ? '' : next));
+  }
 
   function closeForm() {
     setShowForm(false);
@@ -146,6 +246,83 @@ export default function Employees() {
       />
       {error && !showForm ? <div className="alert error">{error}</div> : null}
 
+      <section className="page-stats" aria-label="Employee summary">
+        {[
+          {
+            key: 'total',
+            label: 'Total employees',
+            hint: 'People on record',
+            value: stats.total,
+            icon: <IconPeople />,
+            extra: '',
+            onClick: clearListFilters,
+            selected: statusFilter === '' && locationFilter === '',
+          },
+          {
+            key: 'active',
+            label: 'Active',
+            hint: 'Can hold assets',
+            value: stats.active,
+            icon: <IconCheck />,
+            extra: '',
+            onClick: () => setOrClearStatus('Active'),
+            selected: statusFilter === 'Active',
+          },
+          {
+            key: 'inactive',
+            label: 'Inactive',
+            hint: 'Not currently active',
+            value: stats.inactive,
+            icon: <IconInactive />,
+            extra: '',
+            onClick: () => setOrClearStatus('Inactive'),
+            selected: statusFilter === 'Inactive',
+          },
+        ].map((card) => (
+          <button
+            type="button"
+            key={card.key}
+            className={`dash-stat ${card.extra}${card.selected ? ' is-selected' : ''}`.trim()}
+            onClick={card.onClick}
+            aria-pressed={card.selected}
+          >
+            <span className="dash-stat-top">
+              <span className="dash-stat-icon">{card.icon}</span>
+              <span className="dash-stat-label">{card.label}</span>
+            </span>
+            <strong>{loaded ? card.value : '—'}</strong>
+            <small className="dash-stat-hint">{card.hint}</small>
+          </button>
+        ))}
+        <article className="dash-stat">
+          <span className="dash-stat-top">
+            <span className="dash-stat-icon">
+              <IconDepartments />
+            </span>
+            <span className="dash-stat-label">Departments</span>
+          </span>
+          <strong>{loaded ? stats.departments : '—'}</strong>
+          <small className="dash-stat-hint">Teams represented</small>
+        </article>
+        <article className={`dash-stat${locationFilter ? ' is-selected' : ''}`}>
+          <span className="dash-stat-top">
+            <span className="dash-stat-icon">
+              <IconLocation />
+            </span>
+            <span className="dash-stat-label">Locations</span>
+          </span>
+          <strong>{loaded ? selectedLocationCount : '—'}</strong>
+          <FilterMenu
+            label="Location"
+            value={locationFilter}
+            options={locationOptions}
+            disabled={!loaded}
+            compact
+            onChange={setLocationFilter}
+          />
+        </article>
+      </section>
+
       {showForm ? (
         <div className="modal-backdrop" onClick={closeForm}>
           <div
@@ -212,6 +389,13 @@ export default function Employees() {
       />
 
       <section className="panel">
+        <div className="panel-toolbar">
+          <p className="muted page-stats-count">
+            {loaded
+              ? `Showing ${visible.length} of ${stats.total} employee${stats.total === 1 ? '' : 's'}`
+              : 'Loading employees…'}
+          </p>
+        </div>
         <table className="table-align-center">
           <thead>
             <tr>
@@ -240,7 +424,7 @@ export default function Employees() {
                   <td>{emp.name}</td>
                   <td>{emp.department}</td>
                   <td>{emp.designation}</td>
-                  <td>{emp.location}</td>
+                  <td>{emp.location || '—'}</td>
                   <td>
                     <StatusBadge status={emp.status} />
                   </td>
