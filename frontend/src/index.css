@@ -1394,6 +1394,10 @@ form.toolbar {
   gap: 0.4rem;
 }
 
+a.icon-btn {
+  text-decoration: none;
+}
+
 .icon-btn {
   width: 34px;
   height: 34px;

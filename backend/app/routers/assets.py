@@ -18,6 +18,7 @@ from app.schemas.asset import (
     CurrentAssignmentOut,
     HistoryOut,
 )
+from app.services.asset_edit import persist_asset_edit
 from app.services.assignment_support import holder_code, holder_name, member_outs
 from app.services.codes import next_asset_code, resolve_or_create_asset_type
 from app.services.history import append_history
@@ -396,31 +397,5 @@ def update_asset(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_write("assets")),
 ):
-    asset = db.query(Asset).filter(Asset.id == asset_id).first()
-    if not asset:
-        raise HTTPException(status_code=404, detail="Asset not found")
-    if asset.status == "DUMPED":
-        raise HTTPException(status_code=400, detail="Cannot edit a dumped asset")
-
-    data = body.model_dump(exclude_unset=True)
-    specs = data.pop("specifications", None)
-    if "serial_number" in data:
-        exists = (
-            db.query(Asset)
-            .filter(Asset.serial_number == data["serial_number"], Asset.id != asset_id)
-            .first()
-        )
-        if exists:
-            raise HTTPException(status_code=400, detail="Serial number already exists")
-    for key, value in data.items():
-        setattr(asset, key, value)
-
-    if specs is not None:
-        if asset.specification:
-            for key, value in specs.items():
-                setattr(asset.specification, key, value)
-        else:
-            db.add(AssetSpecification(asset_id=asset.id, **specs))
-
-    db.commit()
+    persist_asset_edit(db, asset_id, body, current_user.full_name)
     return get_asset(asset_id, db, current_user)

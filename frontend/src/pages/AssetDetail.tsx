@@ -241,9 +241,16 @@ export default function AssetDetail() {
         title={asset.asset_code}
         subtitle={`${asset.brand} ${asset.model}`}
         actions={
-          <Link className="btn" to="/assets">
-            Back to assets
-          </Link>
+          <>
+            {canWrite('assets') && asset.status !== 'DUMPED' ? (
+              <Link className="btn primary" to={`/assets/${asset.id}/edit`}>
+                Edit details
+              </Link>
+            ) : null}
+            <Link className="btn" to="/assets">
+              Back to assets
+            </Link>
+          </>
         }
       />
       {error ? <div className="alert error">{error}</div> : null}

@@ -109,6 +109,14 @@ export default function App() {
             }
           />
           <Route
+            path="assets/:id/edit"
+            element={
+              <ModuleRoute module="assets" write>
+                <AssetForm />
+              </ModuleRoute>
+            }
+          />
+          <Route
             path="assets/:id"
             element={
               <ModuleRoute module="assets">

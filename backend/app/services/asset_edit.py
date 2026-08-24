@@ -1,0 +1,120 @@
+from datetime import datetime, timezone
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
+
+from app.models.asset import Asset, AssetSpecification
+from app.models.vendor import Vendor
+from app.schemas.asset import AssetUpdate
+from app.services.history import append_history
+
+ASSET_FIELDS = (
+    "vendor_id",
+    "brand",
+    "model",
+    "serial_number",
+    "purchase_date",
+    "purchase_cost",
+    "received_date",
+    "location",
+    "condition",
+    "notes",
+)
+
+SPEC_FIELDS = (
+    "processor",
+    "generation",
+    "ram",
+    "ram_type",
+    "storage",
+    "storage_type",
+    "gpu",
+    "gpu_memory",
+    "operating_system",
+    "screen_size",
+    "resolution",
+    "panel_type",
+    "ports",
+    "connection_type",
+    "storage_capacity",
+    "interface",
+    "cable_type",
+    "length",
+    "connector",
+    "other_details",
+)
+
+
+def persist_asset_edit(db: Session, asset_id: int, body: AssetUpdate, performed_by: str) -> Asset:
+    asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    if asset.status == "DUMPED":
+        raise HTTPException(status_code=400, detail="Cannot edit a dumped asset")
+
+    data = body.model_dump(exclude_unset=True)
+    specs = data.pop("specifications", None)
+    if "serial_number" in data:
+        serial = (data["serial_number"] or "").strip()
+        if not serial:
+            raise HTTPException(status_code=400, detail="Serial number is required")
+        data["serial_number"] = serial
+        exists = (
+            db.query(Asset)
+            .filter(Asset.serial_number == serial, Asset.id != asset_id)
+            .first()
+        )
+        if exists:
+            raise HTTPException(status_code=400, detail="Serial number already exists")
+    if data.get("vendor_id") and not db.query(Vendor).filter(Vendor.id == data["vendor_id"]).first():
+        raise HTTPException(status_code=400, detail="Invalid vendor")
+    for key in ("brand", "model"):
+        if key in data:
+            value = (data[key] or "").strip()
+            if not value:
+                raise HTTPException(status_code=400, detail=f"{key.replace('_', ' ').title()} is required")
+            data[key] = value
+    for key in ("location", "notes"):
+        if key in data and isinstance(data[key], str):
+            data[key] = data[key].strip() or None
+
+    changed: list[str] = []
+    for key in ASSET_FIELDS:
+        if key not in data:
+            continue
+        value = data[key]
+        if getattr(asset, key) != value:
+            changed.append(key.replace("_", " "))
+        setattr(asset, key, value)
+
+    if specs is not None:
+        spec_data = {key: specs.get(key) for key in SPEC_FIELDS if key in specs}
+        spec = asset.specification
+        if spec is None:
+            spec = AssetSpecification(asset_id=asset.id, **spec_data)
+            db.add(spec)
+            asset.specification = spec
+        else:
+            for key, value in spec_data.items():
+                setattr(spec, key, value)
+        if "other_details" in spec_data:
+            flag_modified(spec, "other_details")
+        changed.append("specifications")
+
+    if changed:
+        asset.updated_at = datetime.now(timezone.utc)
+        append_history(
+            db,
+            asset_id=asset.id,
+            action="UPDATED",
+            description="Updated " + ", ".join(dict.fromkeys(changed)),
+            performed_by=performed_by,
+        )
+
+    db.flush()
+    db.commit()
+    db.refresh(asset)
+    if asset.specification is not None:
+        db.refresh(asset.specification)
+    return asset

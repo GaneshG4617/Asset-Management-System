@@ -10,6 +10,7 @@ const COLORS: Record<string, string> = {
   Inactive: 'badge-slate',
   'In Progress': 'badge-amber',
   Completed: 'badge-green',
+  UPDATED: 'badge-blue',
 };
 
 export default function StatusBadge({ status }: { status: string }) {

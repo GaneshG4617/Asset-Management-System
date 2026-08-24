@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { formatAssetTypeName, isOtherAssetType } from '../format';
+import { IconEdit } from '../components/icons';
 import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
@@ -178,12 +179,13 @@ export default function Assets() {
               <th>Status</th>
               <th>Employee</th>
               <th>Location</th>
+              {canEdit ? <th className="col-actions">Actions</th> : null}
             </tr>
           </thead>
           <tbody>
             {visible.length === 0 ? (
               <tr>
-                <td colSpan={7} className="muted">
+                <td colSpan={canEdit ? 8 : 7} className="muted">
                   No assets found.
                 </td>
               </tr>
@@ -203,6 +205,22 @@ export default function Assets() {
                   </td>
                   <td>{a.current_employee_name || '—'}</td>
                   <td>{a.location || '—'}</td>
+                  {canEdit ? (
+                    <td className="col-actions">
+                      {a.status === 'DUMPED' ? (
+                        <span className="muted">—</span>
+                      ) : (
+                        <Link
+                          className="icon-btn edit"
+                          to={`/assets/${a.id}/edit`}
+                          title="Edit details"
+                          aria-label={`Edit ${a.asset_code}`}
+                        >
+                          <IconEdit />
+                        </Link>
+                      )}
+                    </td>
+                  ) : null}
                 </tr>
               ))
             )}

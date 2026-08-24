@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { formatAssetTypeName } from '../format';
 import PageHeader from '../components/PageHeader';
 import SearchableSelect from '../components/SearchableSelect';
-import type { AssetDetail, AssetType, Vendor } from '../types';
+import type { AssetDetail, AssetSpec, AssetType, Vendor } from '../types';
 
 type SpecField = {
   key: string;
@@ -347,6 +347,20 @@ function profileFor(code: string | undefined): TypeProfile {
   }
 }
 
+function specsFromAsset(asset: AssetDetail): Record<string, string> {
+  const next: Record<string, string> = {};
+  const spec = asset.specifications;
+  if (!spec) return next;
+  for (const key of SPEC_COLUMNS) {
+    const value = spec[key as keyof AssetSpec];
+    if (typeof value === 'string' && value.trim()) next[key] = value;
+  }
+  for (const [key, value] of Object.entries(spec.other_details || {})) {
+    if (value != null && String(value).trim()) next[key] = String(value);
+  }
+  return next;
+}
+
 function isListedSpec(value: string, options: string[]) {
   return !value || value === NOT_APPLICABLE || options.includes(value);
 }
@@ -426,9 +440,14 @@ function SpecInput({
 
 export default function AssetForm() {
   const navigate = useNavigate();
+  const { id } = useParams();
+  const editingId = id ? Number(id) : null;
   const { canRead } = useAuth();
   const [types, setTypes] = useState<AssetType[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [existing, setExisting] = useState<AssetDetail | null>(null);
+  const [loading, setLoading] = useState(Boolean(editingId));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [customTypeName, setCustomTypeName] = useState('');
   const [notes, setNotes] = useState('');
@@ -461,8 +480,34 @@ export default function AssetForm() {
     if (canRead('vendors')) {
       requests.push(api<Vendor[]>('/api/vendors').then(setVendors));
     }
-    Promise.all(requests).catch((e) => setError(e.message));
-  }, [canRead]);
+    if (editingId) {
+      requests.push(
+        api<AssetDetail>(`/api/assets/${editingId}`).then((asset) => {
+          if (asset.status === 'DUMPED') {
+            throw new Error('Dumped assets cannot be edited');
+          }
+          setExisting(asset);
+          setForm({
+            asset_type_id: String(asset.asset_type.id),
+            vendor_id: asset.vendor_id ? String(asset.vendor_id) : '',
+            brand: asset.brand,
+            model: asset.model,
+            serial_number: asset.serial_number,
+            purchase_date: asset.purchase_date ? asset.purchase_date.slice(0, 10) : '',
+            purchase_cost: asset.purchase_cost != null ? String(asset.purchase_cost) : '',
+            received_date: asset.received_date ? asset.received_date.slice(0, 10) : '',
+            location: asset.location || '',
+            condition: asset.condition || 'Refurbished',
+          });
+          setNotes(asset.notes || '');
+          setSpecs(specsFromAsset(asset));
+        }),
+      );
+    }
+    Promise.all(requests)
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [canRead, editingId]);
 
   const selectedType = useMemo(
     () => types.find((t) => String(t.id) === form.asset_type_id),
@@ -480,6 +525,36 @@ export default function AssetForm() {
     setSpecs({});
   }
 
+  function specPayload(clearMissing: boolean) {
+    const columns: Record<string, string | null> = {};
+    const extra: Record<string, string> = {
+      ...((existing?.specifications?.other_details as Record<string, string> | undefined) || {}),
+    };
+    for (const [key, value] of Object.entries(specs)) {
+      const trimmed = value.trim();
+      if (SPEC_COLUMNS.has(key)) {
+        if (trimmed) columns[key] = trimmed;
+        else if (clearMissing) columns[key] = null;
+      } else if (trimmed) {
+        extra[key] = trimmed;
+      } else {
+        delete extra[key];
+      }
+    }
+    if (clearMissing) {
+      for (const key of SPEC_COLUMNS) {
+        if (!(key in columns)) columns[key] = null;
+      }
+    }
+    const hasColumns = Object.values(columns).some((value) => value);
+    const hasExtra = Object.keys(extra).length > 0;
+    if (!hasColumns && !hasExtra && !clearMissing) return null;
+    return {
+      ...columns,
+      other_details: hasExtra ? extra : null,
+    };
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
@@ -487,57 +562,76 @@ export default function AssetForm() {
       setError('Please select an asset type');
       return;
     }
-    if (isOtherType && !customTypeName.trim()) {
+    if (!editingId && isOtherType && !customTypeName.trim()) {
       setError('Please enter the asset type name');
       return;
     }
+    setSaving(true);
     try {
-      const columns: Record<string, string> = {};
-      const extra: Record<string, string> = {};
-      for (const [key, value] of Object.entries(specs)) {
-        if (!value.trim()) continue;
-        if (SPEC_COLUMNS.has(key)) columns[key] = value.trim();
-        else extra[key] = value.trim();
-      }
-      const specPayload =
-        Object.keys(columns).length || Object.keys(extra).length
-          ? {
-              ...columns,
-              ...(Object.keys(extra).length ? { other_details: extra } : {}),
-            }
-          : null;
-
-      const created = await api<AssetDetail>('/api/assets', {
-        method: 'POST',
-        body: JSON.stringify({
-          asset_type_id: Number(form.asset_type_id),
-          custom_asset_type_name: isOtherType ? customTypeName.trim() : null,
-          vendor_id: form.vendor_id ? Number(form.vendor_id) : null,
-          brand: form.brand,
-          model: form.model,
-          serial_number: form.serial_number,
-          purchase_date: form.purchase_date || null,
-          purchase_cost: form.purchase_cost ? Number(form.purchase_cost) : null,
-          received_date: form.received_date || null,
-          location: form.location || null,
-          condition: form.condition,
-          notes: notes.trim() || null,
-          specifications: specPayload,
-        }),
-      });
-      navigate(`/assets/${created.id}`);
+      const payload = {
+        vendor_id: form.vendor_id ? Number(form.vendor_id) : null,
+        brand: form.brand.trim(),
+        model: form.model.trim(),
+        serial_number: form.serial_number.trim(),
+        purchase_date: form.purchase_date || null,
+        purchase_cost: form.purchase_cost.trim() || null,
+        received_date: form.received_date || null,
+        location: form.location.trim() || null,
+        condition: form.condition,
+        notes: notes.trim() || null,
+        specifications: specPayload(Boolean(editingId)),
+      };
+      const saved = editingId
+        ? await api<AssetDetail>(`/api/assets/${editingId}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          })
+        : await api<AssetDetail>('/api/assets', {
+            method: 'POST',
+            body: JSON.stringify({
+              ...payload,
+              asset_type_id: Number(form.asset_type_id),
+              custom_asset_type_name: isOtherType ? customTypeName.trim() : null,
+            }),
+          });
+      navigate(`/assets/${saved.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
+    } finally {
+      setSaving(false);
     }
   }
+
+  if (loading) return <p className="muted">Loading asset…</p>;
+  if (editingId && !existing) {
+    return (
+      <div>
+        <PageHeader
+          title="Edit asset"
+          actions={
+            <Link className="btn" to={editingId ? `/assets/${editingId}` : '/assets'}>
+              Back
+            </Link>
+          }
+        />
+        <div className="alert error">{error || 'Asset not found.'}</div>
+      </div>
+    );
+  }
+
+  const cancelTo = editingId ? `/assets/${editingId}` : '/assets';
 
   return (
     <div>
       <PageHeader
-        title="Add asset"
-        subtitle="Choose the asset type first. The form fields will match that type."
+        title={editingId ? `Edit ${existing?.asset_code || 'asset'}` : 'Add asset'}
+        subtitle={
+          editingId
+            ? 'Update the details for this asset. Changes show on assignments, reports, and employee records.'
+            : 'Choose the asset type first. The form fields will match that type.'
+        }
         actions={
-          <Link className="btn" to="/assets">
+          <Link className="btn" to={cancelTo}>
             Cancel
           </Link>
         }
@@ -546,18 +640,22 @@ export default function AssetForm() {
       <form className="panel form-grid" onSubmit={onSubmit}>
         <label className="field-short">
           Asset type
-          <SearchableSelect
-            required
-            value={form.asset_type_id}
-            placeholder="Select asset type"
-            options={types.map((t) => ({
-              value: String(t.id),
-              label: formatAssetTypeName(t.name),
-            }))}
-            onChange={onTypeChange}
-          />
+          {editingId ? (
+            <input disabled value={formatAssetTypeName(selectedType?.name || existing?.asset_type.name || '')} />
+          ) : (
+            <SearchableSelect
+              required
+              value={form.asset_type_id}
+              placeholder="Select asset type"
+              options={types.map((t) => ({
+                value: String(t.id),
+                label: formatAssetTypeName(t.name),
+              }))}
+              onChange={onTypeChange}
+            />
+          )}
         </label>
-        {isOtherType ? (
+        {!editingId && isOtherType ? (
           <label className="field-short">
             Enter asset type
             <input
@@ -677,9 +775,12 @@ export default function AssetForm() {
             </label>
 
             <div className="form-actions full">
-              <button className="btn primary" type="submit">
-                Create asset
+              <button className="btn primary" type="submit" disabled={saving}>
+                {saving ? 'Saving…' : editingId ? 'Save changes' : 'Create asset'}
               </button>
+              <Link className="btn" to={cancelTo}>
+                Cancel
+              </Link>
             </div>
           </>
         ) : (

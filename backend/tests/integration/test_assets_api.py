@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
-from app.models.asset import Asset, AssetType
+from app.models.asset import Asset, AssetHistory, AssetSpecification, AssetType
 from app.models.vendor import Vendor
 
 
@@ -131,18 +134,61 @@ def test_list_and_get_asset(
 
 @pytest.mark.integration
 def test_update_asset_stores_changes(
-    client: TestClient, auth_headers: dict, available_asset: Asset
+    client: TestClient, auth_headers: dict, available_asset: Asset, db: Session
 ):
     response = client.put(
         f"/api/assets/{available_asset.id}",
         headers=auth_headers,
-        json={"brand": "Lenovo", "location": "Pune Office", "condition": "Fair"},
+        json={
+            "brand": "Lenovo",
+            "model": "ThinkPad T14",
+            "serial_number": "SN-EDIT-DB-001",
+            "location": "Pune Office",
+            "condition": "Fair",
+            "notes": "RAM upgraded after issue",
+            "purchase_cost": "72000.50",
+            "specifications": {
+                "processor": "Intel Core i7",
+                "ram": "32 GB",
+                "storage": "1 TB",
+                "operating_system": "Windows 11 Pro",
+                "other_details": {"adapter_brand": "Lenovo", "adapter_wattage": "65W"},
+            },
+        },
     )
     assert response.status_code == 200, response.text
     data = response.json()
     assert data["brand"] == "Lenovo"
+    assert data["model"] == "ThinkPad T14"
+    assert data["serial_number"] == "SN-EDIT-DB-001"
     assert data["location"] == "Pune Office"
     assert data["condition"] == "Fair"
+    assert data["notes"] == "RAM upgraded after issue"
+    assert data["specifications"]["processor"] == "Intel Core i7"
+    assert data["specifications"]["other_details"]["adapter_brand"] == "Lenovo"
+    assert any(h["action"] == "UPDATED" for h in data["history"])
+
+    db.expire_all()
+    saved = db.query(Asset).filter(Asset.id == available_asset.id).one()
+    assert saved.brand == "Lenovo"
+    assert saved.model == "ThinkPad T14"
+    assert saved.serial_number == "SN-EDIT-DB-001"
+    assert saved.location == "Pune Office"
+    assert saved.condition == "Fair"
+    assert saved.notes == "RAM upgraded after issue"
+    assert saved.purchase_cost == Decimal("72000.50")
+    spec = db.query(AssetSpecification).filter(AssetSpecification.asset_id == saved.id).one()
+    assert spec.processor == "Intel Core i7"
+    assert spec.ram == "32 GB"
+    assert spec.storage == "1 TB"
+    assert spec.operating_system == "Windows 11 Pro"
+    assert spec.other_details == {"adapter_brand": "Lenovo", "adapter_wattage": "65W"}
+    assert (
+        db.query(AssetHistory)
+        .filter(AssetHistory.asset_id == saved.id, AssetHistory.action == "UPDATED")
+        .count()
+        == 1
+    )
 
 
 @pytest.mark.integration
