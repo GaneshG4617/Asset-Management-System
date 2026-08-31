@@ -231,6 +231,8 @@ CREATE TABLE assets (
     status          VARCHAR(50)    NOT NULL DEFAULT 'AVAILABLE',
     condition       VARCHAR(50)    NOT NULL DEFAULT 'Refurbished',
     notes           TEXT           NULL,
+    warranty_months INTEGER        NULL,
+    warranty_expiry_date DATE      NULL,
     dumped_at       DATE           NULL,
     dump_reason     TEXT           NULL,
     created_at      TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
@@ -259,6 +261,9 @@ CREATE TABLE assets (
     CONSTRAINT ck_assets_dump_fields CHECK (
         (status = 'DUMPED' AND dumped_at IS NOT NULL AND dump_reason IS NOT NULL)
         OR (status <> 'DUMPED' AND dumped_at IS NULL)
+    ),
+    CONSTRAINT ck_assets_warranty_months CHECK (
+        warranty_months IS NULL OR warranty_months IN (3, 6, 12, 24, 36, 60)
     )
 );
 
@@ -269,6 +274,7 @@ CREATE INDEX ix_assets_brand ON assets (brand);
 CREATE INDEX ix_assets_model ON assets (model);
 CREATE INDEX ix_assets_location ON assets (location);
 CREATE INDEX ix_assets_purchase_date ON assets (purchase_date);
+CREATE INDEX ix_assets_warranty_expiry ON assets (warranty_expiry_date);
 
 CREATE TRIGGER trg_assets_updated_at
 BEFORE UPDATE ON assets
@@ -278,6 +284,37 @@ COMMENT ON TABLE assets IS 'Physical assets. Never hard-delete; dump with status
 COMMENT ON COLUMN assets.status IS 'Current state only. Lifecycle detail is in asset_history.';
 COMMENT ON COLUMN assets.dumped_at IS 'Set when status becomes DUMPED; retained forever.';
 COMMENT ON COLUMN assets.dump_reason IS 'Why the asset was disposed.';
+COMMENT ON COLUMN assets.warranty_months IS 'Preset coverage: 3, 6, 12, 24, 36, or 60 months.';
+COMMENT ON COLUMN assets.warranty_expiry_date IS 'Computed from purchase_date + warranty_months.';
+
+-- =============================================================================
+-- 5b) ASSET ATTACHMENTS (bills and warranty cards)
+-- =============================================================================
+
+CREATE TABLE asset_attachments (
+    id                SERIAL PRIMARY KEY,
+    asset_id          INTEGER        NOT NULL,
+    kind              VARCHAR(20)    NOT NULL,
+    original_filename VARCHAR(255)   NOT NULL,
+    stored_filename   VARCHAR(255)   NOT NULL,
+    content_type      VARCHAR(100)   NOT NULL,
+    size_bytes        INTEGER        NOT NULL,
+    file_data         BYTEA          NOT NULL,
+    uploaded_by       VARCHAR(255)   NULL,
+    created_at        TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT fk_asset_attachments_asset
+        FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE CASCADE,
+    CONSTRAINT ck_asset_attachments_kind CHECK (
+        kind IN ('BILL', 'WARRANTY_CARD')
+    ),
+    CONSTRAINT ck_asset_attachments_size CHECK (size_bytes > 0)
+);
+
+CREATE INDEX ix_asset_attachments_asset ON asset_attachments (asset_id);
+
+COMMENT ON TABLE asset_attachments IS 'Purchase bills and warranty cards. File bytes live in file_data.';
+COMMENT ON COLUMN asset_attachments.file_data IS 'Raw file contents stored in PostgreSQL.';
 
 -- =============================================================================
 -- 6) ASSET SPECIFICATIONS (1:1, type-dependent fields)

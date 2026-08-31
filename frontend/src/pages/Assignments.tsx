@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { assetSelectLabel, formatAssetTypeName } from '../format';
+import { assetSelectLabel, formatAssetTypeName, formatBrandModel } from '../format';
 import AssignmentTarget, { type AssignmentKind } from '../components/AssignmentTarget';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import SearchableSelect from '../components/SearchableSelect';
+import TableRowLink from '../components/TableRowLink';
 import { matchesSearch } from '../search';
 import type { AssetListItem, Assignment, Employee } from '../types';
 
@@ -222,54 +223,78 @@ export default function Assignments() {
       />
 
       <section className="panel">
-        <table>
-          <thead>
-            <tr>
-              <th>Assignment</th>
-              <th>Asset</th>
-              <th>Assigned to</th>
-              <th>Assigned</th>
-              <th>Returned</th>
-              <th>By</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visible.length === 0 ? (
+        <div className="panel-toolbar">
+          <p className="muted page-stats-count">
+            Showing {visible.length} of {items.length} assignment{items.length === 1 ? '' : 's'}
+          </p>
+        </div>
+        <div className="table-scroll">
+          <table className="assignments-table">
+            <thead>
               <tr>
-                <td colSpan={6} className="muted">
-                  No assignments found.
-                </td>
+                <th>Assignment</th>
+                <th>Asset</th>
+                <th>Assigned to</th>
+                <th>Assigned</th>
+                <th>Returned</th>
+                <th>By</th>
               </tr>
-            ) : (
-              visible.map((a) => (
-                <tr key={a.id}>
-                  <td>{a.assignment_code}</td>
-                  <td>
-                    <Link to={`/assets/${a.asset_id}`}>{a.asset_code}</Link>
-                    <div className="muted">
-                      {[formatAssetTypeName(a.asset_type_name), `${a.brand} ${a.model}`.trim()]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </div>
+            </thead>
+            <tbody>
+              {visible.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="muted">
+                    No assignments found.
                   </td>
-                  <td>
-                    {a.assignment_kind === 'team' ? (
-                      `Team ${a.team_department}`
-                    ) : (
-                      <>
-                        {a.employee_name}
-                        <div className="muted">{a.employee_code}</div>
-                      </>
-                    )}
-                  </td>
-                  <td>{a.assigned_date}</td>
-                  <td>{a.returned_date || (a.is_current ? 'Current' : '—')}</td>
-                  <td>{a.assigned_by || '—'}</td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                visible.map((a) => (
+                  <TableRowLink key={a.id} to={`/assets/${a.asset_id}`}>
+                    <td className="col-code">{a.assignment_code}</td>
+                    <td>
+                      <Link className="cell-primary" to={`/assets/${a.asset_id}`}>
+                        {a.asset_code}
+                      </Link>
+                      <div className="cell-secondary">
+                        {[formatAssetTypeName(a.asset_type_name), formatBrandModel(a.brand, a.model)]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    </td>
+                    <td>
+                      {a.assignment_kind === 'team' ? (
+                        <>
+                          <div className="cell-primary">Team {a.team_department}</div>
+                          {(a.members || []).length > 0 ? (
+                            <div className="cell-secondary">
+                              {(a.members || []).length} member{(a.members || []).length === 1 ? '' : 's'}
+                            </div>
+                          ) : null}
+                        </>
+                      ) : (
+                        <>
+                          <div className="cell-primary">{a.employee_name || '—'}</div>
+                          {a.employee_code ? <div className="cell-secondary">{a.employee_code}</div> : null}
+                        </>
+                      )}
+                    </td>
+                    <td className="col-date">{a.assigned_date}</td>
+                    <td className="col-date">
+                      {a.returned_date ? (
+                        a.returned_date
+                      ) : a.is_current ? (
+                        <span className="badge badge-green">Current</span>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td>{a.assigned_by || '—'}</td>
+                  </TableRowLink>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );

@@ -191,4 +191,52 @@ export function resetPasswordWithToken(resetToken: string, newPassword: string) 
   });
 }
 
+export async function fetchAuthorizedBlob(path: string): Promise<Blob> {
+  const headers = new Headers();
+  const token = getToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { headers });
+  } catch {
+    throw new ApiError(
+      'Cannot reach API. Make sure the backend is running (npm start / node start.js).',
+      0,
+    );
+  }
+  if (res.status === 401) {
+    localStorage.removeItem('token');
+    if (!window.location.pathname.includes('/login')) {
+      window.location.href = '/login';
+    }
+    throw new ApiError('Unauthorized', 401);
+  }
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      detail = readDetail(await res.json(), detail);
+    } catch {
+      /* ignore */
+    }
+    throw new ApiError(detail, res.status);
+  }
+  return res.blob();
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function downloadFile(path: string, filename: string) {
+  triggerBlobDownload(await fetchAuthorizedBlob(path), filename);
+}
+
 export { API_BASE };

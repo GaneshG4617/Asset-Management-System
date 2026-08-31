@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -48,6 +49,8 @@ class Asset(Base):
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="AVAILABLE", index=True)
     condition: Mapped[str] = mapped_column(String(50), nullable=False, default="Refurbished")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    warranty_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    warranty_expiry_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     dumped_at: Mapped[date | None] = mapped_column(Date, nullable=True)
     dump_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -63,7 +66,30 @@ class Asset(Base):
     assignments = relationship("AssetAssignment", back_populates="asset")
     returns = relationship("AssetReturn", back_populates="asset")
     repairs = relationship("AssetRepair", back_populates="asset")
+    attachments = relationship(
+        "AssetAttachment",
+        back_populates="asset",
+        cascade="all, delete-orphan",
+        order_by="AssetAttachment.created_at",
+    )
     history = relationship("AssetHistory", back_populates="asset", order_by="AssetHistory.created_at")
+
+
+class AssetAttachment(Base):
+    __tablename__ = "asset_attachments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    stored_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    file_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+    uploaded_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    asset = relationship("Asset", back_populates="attachments")
 
 
 class AssetSpecification(Base):

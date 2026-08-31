@@ -53,6 +53,7 @@ TABLES_IN_TRUNCATE_ORDER = (
     "asset_returns",
     "assignment_members",
     "asset_assignments",
+    "asset_attachments",
     "asset_specifications",
     "assets",
     "asset_types",

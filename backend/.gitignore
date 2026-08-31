@@ -19,3 +19,5 @@ htmlcov/
 coverage.xml
 *.db
 *.sqlite3
+uploads/**
+!uploads/.gitkeep

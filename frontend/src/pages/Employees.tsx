@@ -7,6 +7,7 @@ import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
+import TableRowLink from '../components/TableRowLink';
 import { matchesSearch } from '../search';
 import type { Employee } from '../types';
 
@@ -417,7 +418,7 @@ export default function Employees() {
               </tr>
             ) : (
               visible.map((emp) => (
-                <tr key={emp.id}>
+                <TableRowLink key={emp.id} to={`/employees/${emp.id}`}>
                   <td>
                     <Link to={`/employees/${emp.id}`}>{emp.employee_code}</Link>
                   </td>
@@ -452,7 +453,7 @@ export default function Employees() {
                       </div>
                     </td>
                   ) : null}
-                </tr>
+                </TableRowLink>
               ))
             )}
           </tbody>

@@ -137,3 +137,5 @@ Desktop.ini
 # =============================================================================
 *.xlsx
 *.xls
+backend/uploads/**
+!backend/uploads/.gitkeep

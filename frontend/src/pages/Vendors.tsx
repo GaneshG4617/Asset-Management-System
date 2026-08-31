@@ -6,6 +6,7 @@ import { IconEdit, IconTrash } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
+import TableRowLink from '../components/TableRowLink';
 import { matchesSearch } from '../search';
 import type { Vendor } from '../types';
 
@@ -221,7 +222,7 @@ export default function Vendors() {
               </tr>
             ) : (
               visible.map((vendor) => (
-                <tr key={vendor.id}>
+                <TableRowLink key={vendor.id} to={`/vendors/${vendor.id}`}>
                   <td>
                     <Link to={`/vendors/${vendor.id}`}>{vendor.vendor_code}</Link>
                   </td>
@@ -255,7 +256,7 @@ export default function Vendors() {
                       </div>
                     </td>
                   ) : null}
-                </tr>
+                </TableRowLink>
               ))
             )}
           </tbody>

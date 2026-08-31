@@ -8,6 +8,7 @@ from app.models.asset import Asset, AssetSpecification
 from app.models.vendor import Vendor
 from app.schemas.asset import AssetUpdate
 from app.services.history import append_history
+from app.services.warranty import apply_warranty
 
 ASSET_FIELDS = (
     "vendor_id",
@@ -20,6 +21,7 @@ ASSET_FIELDS = (
     "location",
     "condition",
     "notes",
+    "warranty_months",
 )
 
 SPEC_FIELDS = (
@@ -87,6 +89,12 @@ def persist_asset_edit(db: Session, asset_id: int, body: AssetUpdate, performed_
         if getattr(asset, key) != value:
             changed.append(key.replace("_", " "))
         setattr(asset, key, value)
+
+    if "purchase_date" in data or "warranty_months" in data:
+        previous_expiry = asset.warranty_expiry_date
+        apply_warranty(asset)
+        if asset.warranty_expiry_date != previous_expiry and "warranty months" not in changed:
+            changed.append("warranty expiry")
 
     if specs is not None:
         spec_data = {key: specs.get(key) for key in SPEC_FIELDS if key in specs}

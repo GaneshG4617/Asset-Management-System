@@ -1,6 +1,7 @@
 from app.models.asset import (
     Asset,
     AssetAssignment,
+    AssetAttachment,
     AssetHistory,
     AssetRepair,
     AssetReturn,
@@ -20,6 +21,7 @@ __all__ = [
     "Vendor",
     "AssetType",
     "Asset",
+    "AssetAttachment",
     "AssetSpecification",
     "AssetAssignment",
     "AssetReturn",

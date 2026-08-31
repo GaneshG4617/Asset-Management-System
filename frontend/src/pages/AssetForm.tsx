@@ -1,11 +1,24 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api } from '../api/client';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { api, downloadFile, fetchAuthorizedBlob, triggerBlobDownload } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { formatAssetTypeName } from '../format';
+import {
+  addMonths,
+  formatAssetTypeName,
+  WARRANTY_PERIODS,
+} from '../format';
+import AttachmentDropzone, {
+  AttachmentPreview,
+  type AttachmentCardItem,
+  type PreviewState,
+} from '../components/AttachmentDropzone';
 import PageHeader from '../components/PageHeader';
 import SearchableSelect from '../components/SearchableSelect';
-import type { AssetDetail, AssetSpec, AssetType, Vendor } from '../types';
+import type { AssetAttachment, AssetDetail, AssetSpec, AssetType, AttachmentKind, Vendor } from '../types';
+
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
+const ALLOWED_ATTACHMENT_EXT = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp']);
 
 type SpecField = {
   key: string;
@@ -438,8 +451,15 @@ function SpecInput({
   );
 }
 
+function isAllowedAttachment(file: File) {
+  const ext = file.name.includes('.') ? `.${file.name.split('.').pop()?.toLowerCase()}` : '';
+  if (file.type && ALLOWED_ATTACHMENT_TYPES.has(file.type)) return true;
+  return ALLOWED_ATTACHMENT_EXT.has(ext);
+}
+
 export default function AssetForm() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { id } = useParams();
   const editingId = id ? Number(id) : null;
   const { canRead } = useAuth();
@@ -451,6 +471,11 @@ export default function AssetForm() {
   const [error, setError] = useState('');
   const [customTypeName, setCustomTypeName] = useState('');
   const [notes, setNotes] = useState('');
+  const [warrantyMonths, setWarrantyMonths] = useState('');
+  const [pendingBills, setPendingBills] = useState<File[]>([]);
+  const [pendingCards, setPendingCards] = useState<File[]>([]);
+  const [removingId, setRemovingId] = useState<number | null>(null);
+  const [preview, setPreview] = useState<PreviewState | null>(null);
   const [form, setForm] = useState({
     asset_type_id: '',
     vendor_id: '',
@@ -500,6 +525,7 @@ export default function AssetForm() {
             condition: asset.condition || 'Refurbished',
           });
           setNotes(asset.notes || '');
+          setWarrantyMonths(asset.warranty_months != null ? String(asset.warranty_months) : '');
           setSpecs(specsFromAsset(asset));
         }),
       );
@@ -508,6 +534,13 @@ export default function AssetForm() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [canRead, editingId]);
+
+  useEffect(() => {
+    const uploadError = (location.state as { uploadError?: string } | null)?.uploadError;
+    if (!uploadError) return;
+    setError(uploadError);
+    navigate(location.pathname, { replace: true, state: {} });
+  }, [location, navigate]);
 
   const selectedType = useMemo(
     () => types.find((t) => String(t.id) === form.asset_type_id),
@@ -555,6 +588,118 @@ export default function AssetForm() {
     };
   }
 
+  function collectFiles(
+    incoming: FileList | null,
+    setter: (update: (current: File[]) => File[]) => void,
+  ) {
+    if (!incoming?.length) return;
+    const accepted: File[] = [];
+    for (const file of Array.from(incoming)) {
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        setError(`${file.name} is larger than 10 MB`);
+        continue;
+      }
+      if (!isAllowedAttachment(file)) {
+        setError(`${file.name} must be a PDF, JPG, PNG, or WEBP file`);
+        continue;
+      }
+      accepted.push(file);
+    }
+    if (accepted.length) setter((current) => [...current, ...accepted]);
+  }
+
+  async function uploadPending(assetId: number, files: File[], kind: AttachmentKind) {
+    for (const file of files) {
+      const body = new FormData();
+      body.append('kind', kind);
+      body.append('file', file);
+      await api(`/api/assets/${assetId}/attachments`, { method: 'POST', body });
+    }
+  }
+
+  function closePreview() {
+    setPreview((current) => {
+      if (current) URL.revokeObjectURL(current.url);
+      return null;
+    });
+  }
+
+  function previewLocal(file: File) {
+    setPreview((current) => {
+      if (current) URL.revokeObjectURL(current.url);
+      return {
+        name: file.name,
+        url: URL.createObjectURL(file),
+        contentType: file.type || 'application/octet-stream',
+      };
+    });
+  }
+
+  async function previewSaved(row: AssetAttachment) {
+    if (!editingId) return;
+    const blob = await fetchAuthorizedBlob(`/api/assets/${editingId}/attachments/${row.id}`);
+    setPreview((current) => {
+      if (current) URL.revokeObjectURL(current.url);
+      return {
+        name: row.original_filename,
+        url: URL.createObjectURL(blob),
+        contentType: blob.type || row.content_type,
+      };
+    });
+  }
+
+  function savedItems(kind: AttachmentKind): AttachmentCardItem[] {
+    return (existing?.attachments || [])
+      .filter((row) => row.kind === kind)
+      .map((row) => ({
+        key: `saved-${row.id}`,
+        name: row.original_filename,
+        size: row.size_bytes,
+        contentType: row.content_type,
+        removing: removingId === row.id,
+        onView: () => previewSaved(row).catch((err) => setError(err instanceof Error ? err.message : 'View failed')),
+        onDownload: () =>
+          downloadFile(`/api/assets/${editingId}/attachments/${row.id}`, row.original_filename).catch((err) =>
+            setError(err instanceof Error ? err.message : 'Download failed'),
+          ),
+        onRemove: () => removeExisting(row),
+      }));
+  }
+
+  function pendingItems(files: File[], kind: AttachmentKind): AttachmentCardItem[] {
+    return files.map((file, index) => ({
+      key: `pending-${kind}-${file.name}-${file.size}-${index}`,
+      name: file.name,
+      size: file.size,
+      contentType: file.type,
+      pending: true,
+      onView: () => previewLocal(file),
+      onDownload: () => triggerBlobDownload(file, file.name),
+      onRemove: () => {
+        if (kind === 'BILL') setPendingBills((current) => current.filter((_, i) => i !== index));
+        else setPendingCards((current) => current.filter((_, i) => i !== index));
+      },
+    }));
+  }
+
+  async function removeExisting(attachment: AssetAttachment) {
+    if (!editingId) return;
+    setRemovingId(attachment.id);
+    setError('');
+    try {
+      await api(`/api/assets/${editingId}/attachments/${attachment.id}`, { method: 'DELETE' });
+      setExisting((current) =>
+        current
+          ? { ...current, attachments: current.attachments.filter((row) => row.id !== attachment.id) }
+          : current,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to remove file');
+    } finally {
+      setRemovingId(null);
+    }
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
@@ -579,6 +724,7 @@ export default function AssetForm() {
         location: form.location.trim() || null,
         condition: form.condition,
         notes: notes.trim() || null,
+        warranty_months: warrantyMonths ? Number(warrantyMonths) : null,
         specifications: specPayload(Boolean(editingId)),
       };
       const saved = editingId
@@ -594,7 +740,24 @@ export default function AssetForm() {
               custom_asset_type_name: isOtherType ? customTypeName.trim() : null,
             }),
           });
-      navigate(`/assets/${saved.id}`);
+      try {
+        await uploadPending(saved.id, pendingBills, 'BILL');
+        await uploadPending(saved.id, pendingCards, 'WARRANTY_CARD');
+        navigate(`/assets/${saved.id}`);
+      } catch (uploadErr) {
+        const message =
+          uploadErr instanceof Error ? uploadErr.message : 'Failed to upload attachments';
+        const detail = `${message} The asset was saved. You can add files below.`;
+        if (!editingId) {
+          navigate(`/assets/${saved.id}/edit`, { replace: true, state: { uploadError: detail } });
+          return;
+        }
+        const refreshed = await api<AssetDetail>(`/api/assets/${saved.id}`);
+        setExisting(refreshed);
+        setPendingBills([]);
+        setPendingCards([]);
+        setError(detail);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -728,6 +891,31 @@ export default function AssetForm() {
               />
             </label>
             <label>
+              Warranty period
+              <select value={warrantyMonths} onChange={(e) => setWarrantyMonths(e.target.value)}>
+                <option value="">No warranty</option>
+                {WARRANTY_PERIODS.map((period) => (
+                  <option key={period.months} value={period.months}>
+                    {period.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Warranty expiry
+              <input
+                disabled
+                value={
+                  warrantyMonths && form.purchase_date
+                    ? addMonths(form.purchase_date, Number(warrantyMonths))
+                    : ''
+                }
+                placeholder={
+                  warrantyMonths ? 'Set a purchase date to calculate expiry' : 'No warranty'
+                }
+              />
+            </label>
+            <label>
               Location
               <input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
             </label>
@@ -764,6 +952,29 @@ export default function AssetForm() {
               </div>
             ))}
 
+            <div className="full attachment-section">
+              <h3>Attachments</h3>
+              <p className="muted warranty-hint">
+                Keep purchase bills and warranty cards with this asset. View or download any file at any time.
+              </p>
+              <div className="attachment-grid">
+                <AttachmentDropzone
+                  title="Purchase bills"
+                  description="Invoices and receipts"
+                  items={[...savedItems('BILL'), ...pendingItems(pendingBills, 'BILL')]}
+                  onAdd={(files) => collectFiles(files, setPendingBills)}
+                  emptyText="No bills uploaded yet."
+                />
+                <AttachmentDropzone
+                  title="Warranty card"
+                  description="Warranty card or extra pages"
+                  items={[...savedItems('WARRANTY_CARD'), ...pendingItems(pendingCards, 'WARRANTY_CARD')]}
+                  onAdd={(files) => collectFiles(files, setPendingCards)}
+                  emptyText="No warranty card uploaded yet."
+                />
+              </div>
+            </div>
+
             <label className="full">
               Notes
               <textarea
@@ -787,6 +998,16 @@ export default function AssetForm() {
           <p className="muted full">Select an asset type to see the matching fields.</p>
         )}
       </form>
+      <AttachmentPreview
+        preview={preview}
+        onClose={closePreview}
+        onDownload={() => {
+          if (!preview) return;
+          void fetch(preview.url)
+            .then((res) => res.blob())
+            .then((blob) => triggerBlobDownload(blob, preview.name));
+        }}
+      />
     </div>
   );
 }

@@ -4,6 +4,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+ALLOWED_WARRANTY_MONTHS = frozenset({3, 6, 12, 24, 36, 60})
+
 
 class AssetTypeOut(BaseModel):
     id: int
@@ -44,6 +46,27 @@ class AssetSpecOut(AssetSpecBase):
     model_config = {"from_attributes": True}
 
 
+def _validate_warranty_months(value: object) -> int | None:
+    if value is None or value == "":
+        return None
+    months = int(value) if not isinstance(value, bool) else value
+    if months not in ALLOWED_WARRANTY_MONTHS:
+        raise ValueError("Warranty period must be 3, 6, 12, 24, 36, or 60 months")
+    return months
+
+
+class AttachmentOut(BaseModel):
+    id: int
+    kind: str
+    original_filename: str
+    content_type: str
+    size_bytes: int
+    uploaded_by: str | None = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 class AssetCreate(BaseModel):
     asset_type_id: int
     custom_asset_type_name: str | None = None
@@ -57,7 +80,13 @@ class AssetCreate(BaseModel):
     location: str | None = None
     condition: str = "Refurbished"
     notes: str | None = None
+    warranty_months: int | None = None
     specifications: AssetSpecBase | None = None
+
+    @field_validator("warranty_months", mode="before")
+    @classmethod
+    def validate_create_warranty(cls, value: object) -> int | None:
+        return _validate_warranty_months(value)
 
 
 class AssetUpdate(BaseModel):
@@ -71,7 +100,13 @@ class AssetUpdate(BaseModel):
     location: str | None = None
     condition: str | None = None
     notes: str | None = None
+    warranty_months: int | None = None
     specifications: AssetSpecBase | None = None
+
+    @field_validator("warranty_months", mode="before")
+    @classmethod
+    def validate_update_warranty(cls, value: object) -> int | None:
+        return _validate_warranty_months(value)
 
 
 class AssetListItem(BaseModel):
@@ -87,6 +122,8 @@ class AssetListItem(BaseModel):
     condition: str
     location: str | None = None
     purchase_date: date | None = None
+    warranty_expiry_date: date | None = None
+    warranty_status: str = "NONE"
     current_employee_name: str | None = None
     current_employee_code: str | None = None
 
@@ -141,8 +178,12 @@ class AssetDetail(BaseModel):
     status: str
     condition: str
     notes: str | None = None
+    warranty_months: int | None = None
+    warranty_expiry_date: date | None = None
+    warranty_status: str = "NONE"
     specifications: AssetSpecOut | None = None
     current_assignment: CurrentAssignmentOut | None = None
+    attachments: list[AttachmentOut] = []
     history: list[HistoryOut] = []
 
 

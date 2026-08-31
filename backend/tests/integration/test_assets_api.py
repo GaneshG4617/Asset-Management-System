@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models.asset import Asset, AssetHistory, AssetSpecification, AssetType
 from app.models.vendor import Vendor
+from app.services.warranty import warranty_status
 
 
 @pytest.mark.integration
@@ -225,3 +227,175 @@ def test_assets_require_authentication(client: TestClient, asset_type_laptop: As
         },
     )
     assert response.status_code == 401
+
+
+@pytest.mark.integration
+def test_create_asset_computes_warranty_expiry(
+    client: TestClient,
+    auth_headers: dict,
+    asset_type_laptop: AssetType,
+):
+    response = client.post(
+        "/api/assets",
+        headers=auth_headers,
+        json={
+            "asset_type_id": asset_type_laptop.id,
+            "brand": "Dell",
+            "model": "Latitude 5550",
+            "serial_number": "SN-WARR-001",
+            "purchase_date": "2025-01-10",
+            "warranty_months": 12,
+        },
+    )
+    assert response.status_code == 201, response.text
+    data = response.json()
+    assert data["warranty_months"] == 12
+    assert data["warranty_expiry_date"] == "2026-01-10"
+    assert data["warranty_status"] == warranty_status(date(2026, 1, 10))
+
+
+@pytest.mark.integration
+def test_clearing_purchase_date_clears_warranty_expiry(
+    client: TestClient, auth_headers: dict, available_asset: Asset
+):
+    set_warranty = client.put(
+        f"/api/assets/{available_asset.id}",
+        headers=auth_headers,
+        json={"warranty_months": 12, "purchase_date": "2025-01-10"},
+    )
+    assert set_warranty.status_code == 200, set_warranty.text
+    assert set_warranty.json()["warranty_expiry_date"] == "2026-01-10"
+
+    cleared = client.put(
+        f"/api/assets/{available_asset.id}",
+        headers=auth_headers,
+        json={"purchase_date": None},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["warranty_expiry_date"] is None
+    assert cleared.json()["warranty_status"] == "NONE"
+
+
+@pytest.mark.integration
+def test_invalid_warranty_months_rejected(
+    client: TestClient, auth_headers: dict, asset_type_laptop: AssetType
+):
+    response = client.post(
+        "/api/assets",
+        headers=auth_headers,
+        json={
+            "asset_type_id": asset_type_laptop.id,
+            "brand": "Dell",
+            "model": "X",
+            "serial_number": "SN-WARR-BAD",
+            "warranty_months": 18,
+        },
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.integration
+def test_upload_download_and_delete_attachments(
+    client: TestClient,
+    auth_headers: dict,
+    available_asset: Asset,
+    db: Session,
+):
+    from sqlalchemy.orm import undefer
+
+    from app.models.asset import AssetAttachment
+
+    bill = b"%PDF-1.4 bill"
+    card = b"\x89PNG\r\n\x1a\n" + b"card"
+
+    bill_res = client.post(
+        f"/api/assets/{available_asset.id}/attachments",
+        headers=auth_headers,
+        data={"kind": "BILL"},
+        files={"file": ("invoice.pdf", bill, "application/pdf")},
+    )
+    assert bill_res.status_code == 201, bill_res.text
+    bill_id = bill_res.json()["id"]
+    assert bill_res.json()["kind"] == "BILL"
+
+    card_res = client.post(
+        f"/api/assets/{available_asset.id}/attachments",
+        headers=auth_headers,
+        data={"kind": "WARRANTY_CARD"},
+        files={"file": ("warranty.png", card, "image/png")},
+    )
+    assert card_res.status_code == 201, card_res.text
+    card_id = card_res.json()["id"]
+
+    detail = client.get(f"/api/assets/{available_asset.id}", headers=auth_headers)
+    assert detail.status_code == 200
+    kinds = {row["kind"] for row in detail.json()["attachments"]}
+    assert kinds == {"BILL", "WARRANTY_CARD"}
+
+    downloaded = client.get(
+        f"/api/assets/{available_asset.id}/attachments/{bill_id}",
+        headers=auth_headers,
+    )
+    assert downloaded.status_code == 200
+    assert downloaded.content == bill
+    db.expire_all()
+    stored = (
+        db.query(AssetAttachment)
+        .options(undefer(AssetAttachment.file_data))
+        .filter(AssetAttachment.id == bill_id)
+        .one()
+    )
+    assert stored.file_data == bill
+    assert stored.size_bytes == len(bill)
+
+    deleted = client.delete(
+        f"/api/assets/{available_asset.id}/attachments/{card_id}",
+        headers=auth_headers,
+    )
+    assert deleted.status_code == 204
+    remaining = client.get(f"/api/assets/{available_asset.id}", headers=auth_headers).json()["attachments"]
+    assert [row["id"] for row in remaining] == [bill_id]
+
+
+@pytest.mark.integration
+def test_reject_oversize_and_wrong_mime_attachments(
+    client: TestClient,
+    auth_headers: dict,
+    available_asset: Asset,
+    monkeypatch,
+):
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "max_upload_bytes", 20)
+
+    too_big = client.post(
+        f"/api/assets/{available_asset.id}/attachments",
+        headers=auth_headers,
+        data={"kind": "BILL"},
+        files={"file": ("invoice.pdf", b"012345678901234567890", "application/pdf")},
+    )
+    assert too_big.status_code == 400
+    assert "10 MB" in too_big.json()["detail"]
+
+    wrong_type = client.post(
+        f"/api/assets/{available_asset.id}/attachments",
+        headers=auth_headers,
+        data={"kind": "BILL"},
+        files={"file": ("notes.txt", b"hello", "text/plain")},
+    )
+    assert wrong_type.status_code == 400
+    assert "PDF" in wrong_type.json()["detail"]
+
+
+@pytest.mark.integration
+def test_cannot_attach_to_dumped_asset(
+    client: TestClient, auth_headers: dict, dumped_asset: Asset
+):
+    response = client.post(
+        f"/api/assets/{dumped_asset.id}/attachments",
+        headers=auth_headers,
+        data={"kind": "BILL"},
+        files={"file": ("invoice.pdf", b"%PDF-1.4 x", "application/pdf")},
+    )
+    assert response.status_code == 400
+    assert "dumped" in response.json()["detail"].lower()

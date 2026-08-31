@@ -1,10 +1,18 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import Response
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.core.deps import require_read, require_write
-from app.models.asset import Asset, AssetAssignment, AssetSpecification, AssetType, AssignmentMember
+from app.models.asset import (
+    Asset,
+    AssetAssignment,
+    AssetAttachment,
+    AssetSpecification,
+    AssetType,
+    AssignmentMember,
+)
 from app.models.employee import Employee
 from app.models.user import User
 from app.models.vendor import Vendor
@@ -15,14 +23,17 @@ from app.schemas.asset import (
     AssetSpecOut,
     AssetTypeOut,
     AssetUpdate,
+    AttachmentOut,
     CurrentAssignmentOut,
     HistoryOut,
 )
 from app.services.asset_edit import persist_asset_edit
 from app.services.assignment_support import holder_code, holder_name, member_outs
+from app.services.attachments import delete_attachment, load_attachment, save_attachment
 from app.services.codes import next_asset_code, resolve_or_create_asset_type
 from app.services.history import append_history
 from app.services.labels import format_asset_type_name, is_other_asset_type
+from app.services.warranty import apply_warranty, warranty_status
 
 router = APIRouter(prefix="/api/assets", tags=["assets"])
 
@@ -47,6 +58,8 @@ def _serialize_list_item(db: Session, asset: Asset) -> AssetListItem:
         condition=asset.condition,
         location=asset.location,
         purchase_date=asset.purchase_date,
+        warranty_expiry_date=asset.warranty_expiry_date,
+        warranty_status=warranty_status(asset.warranty_expiry_date),
         current_employee_name=holder_name(asn) if asn else None,
         current_employee_code=holder_code(asn) if asn else None,
     )
@@ -261,7 +274,9 @@ def create_asset(
         status="AVAILABLE",
         condition=body.condition,
         notes=body.notes.strip() if body.notes and body.notes.strip() else None,
+        warranty_months=body.warranty_months,
     )
+    apply_warranty(asset)
     db.add(asset)
     db.flush()
 
@@ -316,6 +331,7 @@ def get_asset(
             joinedload(Asset.asset_type),
             joinedload(Asset.vendor),
             joinedload(Asset.specification),
+            joinedload(Asset.attachments),
             joinedload(Asset.history).joinedload(AssetHistory.from_employee),
             joinedload(Asset.history).joinedload(AssetHistory.to_employee),
         )
@@ -384,10 +400,68 @@ def get_asset(
         status=asset.status,
         condition=asset.condition,
         notes=asset.notes,
+        warranty_months=asset.warranty_months,
+        warranty_expiry_date=asset.warranty_expiry_date,
+        warranty_status=warranty_status(asset.warranty_expiry_date),
         specifications=AssetSpecOut.model_validate(asset.specification) if asset.specification else None,
         current_assignment=current,
+        attachments=[AttachmentOut.model_validate(row) for row in asset.attachments],
         history=history,
     )
+
+
+def _get_asset_or_404(db: Session, asset_id: int) -> Asset:
+    asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    return asset
+
+
+@router.post("/{asset_id}/attachments", response_model=AttachmentOut, status_code=201)
+def upload_asset_attachment(
+    asset_id: int,
+    kind: str = Form(...),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_write("assets")),
+):
+    asset = _get_asset_or_404(db, asset_id)
+    return save_attachment(db, asset, file, kind, current_user.full_name)
+
+
+@router.get("/{asset_id}/attachments/{attachment_id}")
+def download_asset_attachment(
+    asset_id: int,
+    attachment_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_read("assets")),
+):
+    attachment = load_attachment(db, asset_id, attachment_id)
+    return Response(
+        content=attachment.file_data,
+        media_type=attachment.content_type,
+        headers={
+            "Content-Disposition": f'inline; filename="{attachment.original_filename}"',
+        },
+    )
+
+
+@router.delete("/{asset_id}/attachments/{attachment_id}", status_code=204)
+def remove_asset_attachment(
+    asset_id: int,
+    attachment_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_write("assets")),
+):
+    asset = _get_asset_or_404(db, asset_id)
+    attachment = (
+        db.query(AssetAttachment)
+        .filter(AssetAttachment.id == attachment_id, AssetAttachment.asset_id == asset_id)
+        .first()
+    )
+    if not attachment:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    delete_attachment(db, asset, attachment)
 
 
 @router.put("/{asset_id}", response_model=AssetDetail)

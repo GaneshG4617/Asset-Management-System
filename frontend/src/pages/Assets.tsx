@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { formatAssetTypeName, isOtherAssetType } from '../format';
+import { formatAssetTypeName, formatBrandModel, isOtherAssetType } from '../format';
 import { IconEdit } from '../components/icons';
 import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
+import TableRowLink from '../components/TableRowLink';
 import { matchesSearch } from '../search';
 import type { AssetListItem, AssetType, Vendor } from '../types';
 
@@ -134,7 +135,7 @@ export default function Assets() {
       <SearchBar
         value={q}
         onChange={setQ}
-        placeholder="Search asset ID, type, brand, model, serial, status, employee, location"
+        placeholder="Search asset ID, type, brand, model, status, employee, location"
       >
         <FilterMenu
           label="Status"
@@ -169,63 +170,75 @@ export default function Assets() {
       </SearchBar>
 
       <section className="panel">
-        <table>
-          <thead>
-            <tr>
-              <th>Asset ID</th>
-              <th>Type</th>
-              <th>Brand / Model</th>
-              <th>Serial</th>
-              <th>Status</th>
-              <th>Employee</th>
-              <th>Location</th>
-              {canEdit ? <th className="col-actions">Actions</th> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {visible.length === 0 ? (
+        <div className="panel-toolbar">
+          <p className="muted page-stats-count">
+            Showing {visible.length} of {items.length} asset{items.length === 1 ? '' : 's'}
+          </p>
+        </div>
+        <div className="table-scroll">
+          <table className="assets-table">
+            <thead>
               <tr>
-                <td colSpan={canEdit ? 8 : 7} className="muted">
-                  No assets found.
-                </td>
+                <th>Asset</th>
+                <th>Type</th>
+                <th>Status</th>
+                <th>Warranty</th>
+                <th>Assigned to</th>
+                <th>Location</th>
+                {canEdit ? <th className="col-actions">Actions</th> : null}
               </tr>
-            ) : (
-              visible.map((a) => (
-                <tr key={a.id}>
-                  <td>
-                    <Link to={`/assets/${a.id}`}>{a.asset_code}</Link>
+            </thead>
+            <tbody>
+              {visible.length === 0 ? (
+                <tr>
+                  <td colSpan={canEdit ? 7 : 6} className="muted">
+                    No assets found.
                   </td>
-                  <td>{formatAssetTypeName(a.asset_type_name)}</td>
-                  <td>
-                    {a.brand} {a.model}
-                  </td>
-                  <td>{a.serial_number}</td>
-                  <td>
-                    <StatusBadge status={a.status} />
-                  </td>
-                  <td>{a.current_employee_name || '—'}</td>
-                  <td>{a.location || '—'}</td>
-                  {canEdit ? (
-                    <td className="col-actions">
-                      {a.status === 'DUMPED' ? (
-                        <span className="muted">—</span>
+                </tr>
+              ) : (
+                visible.map((a) => (
+                  <TableRowLink key={a.id} to={`/assets/${a.id}`}>
+                    <td>
+                      <Link className="asset-primary" to={`/assets/${a.id}`}>
+                        {a.asset_code}
+                      </Link>
+                      <div className="asset-secondary">{formatBrandModel(a.brand, a.model) || '—'}</div>
+                    </td>
+                    <td>{formatAssetTypeName(a.asset_type_name)}</td>
+                    <td>
+                      <StatusBadge status={a.status} />
+                    </td>
+                    <td>
+                      {a.warranty_status && a.warranty_status !== 'NONE' ? (
+                        <StatusBadge status={a.warranty_status} />
                       ) : (
-                        <Link
-                          className="icon-btn edit"
-                          to={`/assets/${a.id}/edit`}
-                          title="Edit details"
-                          aria-label={`Edit ${a.asset_code}`}
-                        >
-                          <IconEdit />
-                        </Link>
+                        <span className="muted">None</span>
                       )}
                     </td>
-                  ) : null}
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+                    <td>{a.current_employee_name || '—'}</td>
+                    <td>{a.location || '—'}</td>
+                    {canEdit ? (
+                      <td className="col-actions">
+                        {a.status === 'DUMPED' ? (
+                          <span className="muted">—</span>
+                        ) : (
+                          <Link
+                            className="icon-btn edit"
+                            to={`/assets/${a.id}/edit`}
+                            title="Edit details"
+                            aria-label={`Edit ${a.asset_code}`}
+                          >
+                            <IconEdit />
+                          </Link>
+                        )}
+                      </td>
+                    ) : null}
+                  </TableRowLink>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       {manageTypes ? (

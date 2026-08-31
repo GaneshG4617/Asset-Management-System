@@ -1,14 +1,141 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api } from '../api/client';
+import { api, downloadFile, fetchAuthorizedBlob, triggerBlobDownload } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { formatAssetTypeName } from '../format';
+import { formatAssetTypeName, warrantyPeriodLabel } from '../format';
 import AssignmentTarget, { sameDepartment, type AssignmentKind } from '../components/AssignmentTarget';
+import AttachmentDropzone, {
+  AttachmentPreview,
+  type PreviewState,
+} from '../components/AttachmentDropzone';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
-import type { AssetDetail as AssetDetailType, Employee } from '../types';
+import type { AssetAttachment, AssetDetail as AssetDetailType, AssetSpec, Employee } from '../types';
 
 type Modal = 'return' | 'reassign' | 'repair' | 'dump' | null;
+
+function Fact({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={className}>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function IconInfoCard() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="5" y="3.5" width="14" height="17" rx="2" />
+      <path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4.5" />
+    </svg>
+  );
+}
+
+function IconSpecCard() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="4" width="16" height="16" rx="2.5" />
+      <path d="M9 4v3.5M15 4v3.5M9 16.5V20M15 16.5V20M4 9h3.5M16.5 9H20M4 15h3.5M16.5 15H20" />
+      <rect x="9" y="9" width="6" height="6" rx="1" />
+    </svg>
+  );
+}
+
+const SPEC_SKIP = new Set(['id', 'asset_id', 'other_details']);
+
+const SPEC_GROUPS: { heading: string; keys: string[] }[] = [
+  {
+    heading: 'CPU',
+    keys: [
+      'processor',
+      'generation',
+      'ram',
+      'ram_type',
+      'storage',
+      'storage_type',
+      'gpu',
+      'gpu_memory',
+      'operating_system',
+    ],
+  },
+  {
+    heading: 'Screen',
+    keys: ['screen_brand', 'screen_model', 'screen_size', 'resolution', 'panel_type'],
+  },
+  {
+    heading: 'Keyboard',
+    keys: ['keyboard_brand', 'keyboard_model', 'keyboard_connection'],
+  },
+  {
+    heading: 'Mouse',
+    keys: ['mouse_brand', 'mouse_model', 'mouse_connection'],
+  },
+  {
+    heading: 'Adapter',
+    keys: ['adapter_brand', 'adapter_model', 'adapter_wattage', 'adapter_connector'],
+  },
+];
+
+function specValueMap(spec: AssetSpec) {
+  const values: Record<string, string> = {};
+  for (const [key, value] of Object.entries(spec)) {
+    if (SPEC_SKIP.has(key) || value == null || value === '') continue;
+    if (typeof value === 'object') continue;
+    values[key] = String(value);
+  }
+  for (const [key, value] of Object.entries(spec.other_details || {})) {
+    if (value == null || String(value).trim() === '') continue;
+    values[key] = String(value);
+  }
+  return values;
+}
+
+function specFieldLabel(key: string, heading: string) {
+  const prefix = `${heading.toLowerCase()}_`;
+  const raw = key.startsWith(prefix) ? key.slice(prefix.length) : key;
+  return formatAssetTypeName(raw.replaceAll('_', ' '));
+}
+
+function groupedSpecifications(spec: AssetSpec | null) {
+  if (!spec) return [];
+  const values = specValueMap(spec);
+  const used = new Set<string>();
+  const groups: { heading: string; items: { key: string; label: string; value: string }[] }[] = [];
+
+  for (const group of SPEC_GROUPS) {
+    const items = group.keys
+      .filter((key) => values[key])
+      .map((key) => ({
+        key,
+        label: specFieldLabel(key, group.heading),
+        value: values[key],
+      }));
+    if (!items.length) continue;
+    const isCpuWithoutComputer =
+      group.heading === 'CPU' &&
+      !values.processor &&
+      !values.generation &&
+      !values.gpu &&
+      !values.operating_system &&
+      !values.storage;
+    if (isCpuWithoutComputer) continue;
+    groups.push({ heading: group.heading, items });
+    items.forEach((item) => used.add(item.key));
+  }
+
+  const leftover = Object.keys(values)
+    .filter((key) => !used.has(key))
+    .map((key) => ({
+      key,
+      label: formatAssetTypeName(key.replaceAll('_', ' ')),
+      value: values[key],
+    }));
+  if (leftover.length) {
+    groups.push({ heading: groups.length ? 'Other' : '', items: leftover });
+  }
+  return groups;
+}
 
 export default function AssetDetail() {
   const { id } = useParams();
@@ -16,6 +143,7 @@ export default function AssetDetail() {
   const [asset, setAsset] = useState<AssetDetailType | null>(null);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [error, setError] = useState('');
+  const [preview, setPreview] = useState<PreviewState | null>(null);
   const [modal, setModal] = useState<Modal>(null);
   const [busy, setBusy] = useState(false);
   const [newEmployeeId, setNewEmployeeId] = useState('');
@@ -24,6 +152,7 @@ export default function AssetDetail() {
   const [memberIds, setMemberIds] = useState<string[]>([]);
   const [editMembers, setEditMembers] = useState(false);
   const [savingMembers, setSavingMembers] = useState(false);
+  const [showAllHistory, setShowAllHistory] = useState(false);
 
   const teamEmployees = useMemo(
     () =>
@@ -38,12 +167,33 @@ export default function AssetDetail() {
     teamEmployees.length > 0 && teamEmployees.every((emp) => memberIds.includes(String(emp.id)));
   const someTeamSelected = teamEmployees.some((emp) => memberIds.includes(String(emp.id)));
 
+  function closePreview() {
+    setPreview((current) => {
+      if (current) URL.revokeObjectURL(current.url);
+      return null;
+    });
+  }
+
+  async function previewSaved(row: AssetAttachment) {
+    if (!asset) return;
+    const blob = await fetchAuthorizedBlob(`/api/assets/${asset.id}/attachments/${row.id}`);
+    setPreview((current) => {
+      if (current) URL.revokeObjectURL(current.url);
+      return {
+        name: row.original_filename,
+        url: URL.createObjectURL(blob),
+        contentType: blob.type || row.content_type,
+      };
+    });
+  }
+
   async function load() {
     const data = await api<AssetDetailType>(`/api/assets/${id}`);
     setAsset(data);
   }
 
   useEffect(() => {
+    setShowAllHistory(false);
     const requests: Promise<unknown>[] = [load()];
     if (canRead('employees')) {
       requests.push(
@@ -220,20 +370,38 @@ export default function AssetDetail() {
   const canAssign = asset.status === 'AVAILABLE';
 
   const today = new Date().toISOString().slice(0, 10);
-  const specEntries = asset.specifications
-    ? [
-        ...Object.entries(asset.specifications).filter(
-          ([k, v]) =>
-            !['id', 'asset_id', 'other_details'].includes(k) &&
-            v !== null &&
-            v !== undefined &&
-            v !== '',
+  const specGroups = groupedSpecifications(asset.specifications);
+
+  const bills = (asset.attachments || []).filter((row) => row.kind === 'BILL');
+  const cards = (asset.attachments || []).filter((row) => row.kind === 'WARRANTY_CARD');
+  const assetId = asset.id;
+
+  function attachmentItems(rows: AssetAttachment[]) {
+    return rows.map((row) => ({
+      key: String(row.id),
+      name: row.original_filename,
+      size: row.size_bytes,
+      contentType: row.content_type,
+      onView: () =>
+        previewSaved(row).catch((err) => setError(err instanceof Error ? err.message : 'View failed')),
+      onDownload: () =>
+        downloadFile(`/api/assets/${assetId}/attachments/${row.id}`, row.original_filename).catch((err) =>
+          setError(err instanceof Error ? err.message : 'Download failed'),
         ),
-        ...Object.entries(asset.specifications.other_details || {}).filter(
-          ([, v]) => v !== null && v !== undefined && v !== '',
-        ),
-      ]
-    : [];
+    }));
+  }
+
+  const historyNewestFirst = [...asset.history].reverse();
+  const extraHistory = Math.max(0, historyNewestFirst.length - 3);
+  const visibleHistory = showAllHistory ? historyNewestFirst : historyNewestFirst.slice(0, 3);
+  const warrantyTone =
+    asset.warranty_status === 'EXPIRED'
+      ? 'is-expired'
+      : asset.warranty_status === 'EXPIRING_SOON'
+        ? 'is-expiring'
+        : asset.warranty_status === 'ACTIVE'
+          ? 'is-active'
+          : 'is-none';
 
   return (
     <div>
@@ -301,70 +469,95 @@ export default function AssetDetail() {
         </div>
       </div>
 
-      <div className="two-col">
-        <section className="panel">
-          <h2>Basic information</h2>
-          <dl className="detail-list">
+      <div className="asset-overview">
+        <section className="panel asset-card">
+          <header className="asset-card-head">
+            <span className="asset-card-icon">
+              <IconInfoCard />
+            </span>
             <div>
-              <dt>Type</dt>
-              <dd>{formatAssetTypeName(asset.asset_type.name)}</dd>
+              <p className="asset-card-kicker">Overview</p>
+              <h2>Basic information</h2>
             </div>
-            <div>
-              <dt>Serial</dt>
-              <dd>{asset.serial_number}</dd>
-            </div>
-            <div>
-              <dt>Vendor</dt>
-              <dd>{asset.vendor_name || '—'}</dd>
-            </div>
-            <div>
-              <dt>Purchase</dt>
-              <dd>
-                {asset.purchase_date || '—'}
-                {asset.purchase_cost != null ? ` · ₹${asset.purchase_cost}` : ''}
-              </dd>
-            </div>
-            <div>
-              <dt>Received</dt>
-              <dd>{asset.received_date || '—'}</dd>
-            </div>
-            <div>
-              <dt>Location</dt>
-              <dd>{asset.location || '—'}</dd>
-            </div>
-            <div>
-              <dt>Condition</dt>
-              <dd>{asset.condition}</dd>
-            </div>
+          </header>
+
+          <dl className={`warranty-banner ${warrantyTone}`}>
+            <Fact label="Warranty">
+              <StatusBadge status={asset.warranty_status || 'NONE'} />
+            </Fact>
+            <Fact label="Coverage">{warrantyPeriodLabel(asset.warranty_months)}</Fact>
+            <Fact label="Expires">{asset.warranty_expiry_date || '—'}</Fact>
+          </dl>
+
+          <dl className="info-tiles">
+            <Fact label="Type">{formatAssetTypeName(asset.asset_type.name)}</Fact>
+            <Fact label="Serial">
+              <span className="fact-serial">{asset.serial_number}</span>
+            </Fact>
+            <Fact label="Vendor">{asset.vendor_name || '—'}</Fact>
+            <Fact label="Location">{asset.location || '—'}</Fact>
+            <Fact label="Purchase">{asset.purchase_date || '—'}</Fact>
+            <Fact label="Cost">{asset.purchase_cost != null ? `₹${asset.purchase_cost}` : '—'}</Fact>
+            <Fact label="Received">{asset.received_date || '—'}</Fact>
+            <Fact label="Condition">{asset.condition}</Fact>
             {asset.notes ? (
-              <div className="full">
-                <dt>Notes</dt>
-                <dd style={{ whiteSpace: 'pre-wrap' }}>{asset.notes}</dd>
-              </div>
+              <Fact label="Notes" className="full">
+                <span className="fact-notes">{asset.notes}</span>
+              </Fact>
             ) : null}
           </dl>
         </section>
 
-        <section className="panel">
-          <h2>Specifications</h2>
-          {specEntries.length === 0 ? (
-            <p className="muted">No specifications recorded.</p>
+        <section className="panel asset-card">
+          <header className="asset-card-head">
+            <span className="asset-card-icon">
+              <IconSpecCard />
+            </span>
+            <div>
+              <p className="asset-card-kicker">Hardware</p>
+              <h2>Specifications</h2>
+            </div>
+          </header>
+          {specGroups.length === 0 ? (
+            <div className="info-empty">
+              <p className="muted">No specifications recorded.</p>
+            </div>
           ) : (
-            <dl className="detail-list">
-              {specEntries.map(([k, v]) => (
-                <div key={k}>
-                  <dt>{k.replaceAll('_', ' ')}</dt>
-                  <dd>{String(v)}</dd>
+            <div className="spec-groups">
+              {specGroups.map((group) => (
+                <div key={group.heading || 'details'} className="spec-group">
+                  {group.heading ? <h3 className="spec-group-title">{group.heading}</h3> : null}
+                  <dl className="info-tiles">
+                    {group.items.map((item) => (
+                      <Fact key={item.key} label={item.label}>
+                        {item.value}
+                      </Fact>
+                    ))}
+                  </dl>
                 </div>
               ))}
-            </dl>
+            </div>
           )}
         </section>
       </div>
 
       {asset.current_assignment ? (
         <section className="panel">
-          <h2>Current assignment</h2>
+          <div className="panel-toolbar">
+            <h2>Current assignment</h2>
+            {asset.current_assignment.assignment_kind === 'team' && canWrite('assignments') && !editMembers ? (
+              <button
+                type="button"
+                className="btn compact"
+                onClick={() => {
+                  setMemberIds((asset.current_assignment?.members || []).map((m) => String(m.id)));
+                  setEditMembers(true);
+                }}
+              >
+                Edit members
+              </button>
+            ) : null}
+          </div>
           {asset.current_assignment.assignment_kind === 'team' ? (
             <>
               <dl className="detail-list inline assignment-facts">
@@ -479,40 +672,72 @@ export default function AssetDetail() {
                   </button>
                 </div>
               </div>
-            ) : (
-              <div className="form-actions">
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    setMemberIds((asset.current_assignment?.members || []).map((m) => String(m.id)));
-                    setEditMembers(true);
-                  }}
-                >
-                  Edit members
-                </button>
-              </div>
-            )
+            ) : null
           ) : null}
         </section>
       ) : null}
 
       <section className="panel">
-        <h2>Asset history</h2>
-        <ul className="timeline">
-          {asset.history.map((h) => (
-            <li key={h.id}>
-              <div className="timeline-date">
-                {h.timestamp ? new Date(h.timestamp).toLocaleDateString() : '—'}
-              </div>
-              <div>
-                <strong>{h.action.replaceAll('_', ' ')}</strong>
-                <p>{h.description}</p>
-                {h.performed_by ? <small className="muted">by {h.performed_by}</small> : null}
-              </div>
-            </li>
-          ))}
-        </ul>
+        <div className="panel-toolbar">
+          <h2>Asset history</h2>
+          {asset.history.length > 0 ? (
+            <span className="muted">{asset.history.length} event{asset.history.length === 1 ? '' : 's'}</span>
+          ) : null}
+        </div>
+        {asset.history.length === 0 ? (
+          <p className="muted">No history recorded yet.</p>
+        ) : (
+          <>
+            <div className={`timeline-scroll${showAllHistory && extraHistory > 0 ? ' is-expanded' : ''}`}>
+              <ol className="timeline">
+                {visibleHistory.map((h) => (
+                  <li key={h.id}>
+                    <div className="timeline-body">
+                      <div className="timeline-meta">
+                        <strong>{h.action.replaceAll('_', ' ')}</strong>
+                        <span className="timeline-date">
+                          {h.timestamp ? new Date(h.timestamp).toLocaleString() : '—'}
+                        </span>
+                      </div>
+                      <p>{h.description}</p>
+                      {h.performed_by ? <small className="muted">by {h.performed_by}</small> : null}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+            {extraHistory > 0 ? (
+              <button
+                type="button"
+                className="btn compact timeline-more"
+                onClick={() => setShowAllHistory((open) => !open)}
+              >
+                {showAllHistory ? 'Show less' : `Show more (${extraHistory} more)`}
+              </button>
+            ) : null}
+          </>
+        )}
+      </section>
+
+      <section className="panel attachment-section" id="attachments">
+        <h2>Attachments</h2>
+        <p className="muted warranty-hint">
+          Open a bill or warranty card here, or download a copy. Use Edit details to add or remove files.
+        </p>
+        <div className="attachment-grid">
+          <AttachmentDropzone
+            title="Purchase bills"
+            description="Invoices and receipts"
+            emptyText="No purchase bills on this asset."
+            items={attachmentItems(bills)}
+          />
+          <AttachmentDropzone
+            title="Warranty card"
+            description="Warranty card or extra pages"
+            emptyText="No warranty card on this asset."
+            items={attachmentItems(cards)}
+          />
+        </div>
       </section>
 
       {modal ? (
@@ -676,6 +901,16 @@ export default function AssetDetail() {
           </div>
         </div>
       ) : null}
+      <AttachmentPreview
+        preview={preview}
+        onClose={closePreview}
+        onDownload={() => {
+          if (!preview) return;
+          void fetch(preview.url)
+            .then((res) => res.blob())
+            .then((blob) => triggerBlobDownload(blob, preview.name));
+        }}
+      />
     </div>
   );
 }

@@ -99,6 +99,19 @@ export interface AssetSpec {
   other_details?: Record<string, unknown> | null;
 }
 
+export type WarrantyStatus = 'NONE' | 'ACTIVE' | 'EXPIRING_SOON' | 'EXPIRED';
+export type AttachmentKind = 'BILL' | 'WARRANTY_CARD';
+
+export interface AssetAttachment {
+  id: number;
+  kind: AttachmentKind;
+  original_filename: string;
+  content_type: string;
+  size_bytes: number;
+  uploaded_by: string | null;
+  created_at: string;
+}
+
 export interface AssetListItem {
   id: number;
   asset_code: string;
@@ -112,6 +125,8 @@ export interface AssetListItem {
   condition: string;
   location: string | null;
   purchase_date: string | null;
+  warranty_expiry_date?: string | null;
+  warranty_status?: WarrantyStatus;
   current_employee_name: string | null;
   current_employee_code: string | null;
 }
@@ -138,6 +153,10 @@ export interface AssetDetail {
   status: string;
   condition: string;
   notes: string | null;
+  warranty_months: number | null;
+  warranty_expiry_date: string | null;
+  warranty_status: WarrantyStatus;
+  attachments: AssetAttachment[];
   specifications: AssetSpec | null;
   current_assignment: {
     id: number;

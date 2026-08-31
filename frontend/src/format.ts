@@ -74,6 +74,48 @@ export function formatBrandModel(brand?: string | null, model?: string | null) {
     .trim();
 }
 
+export const WARRANTY_PERIODS = [
+  { months: 3, label: '3 months' },
+  { months: 6, label: '6 months' },
+  { months: 12, label: '1 year' },
+  { months: 24, label: '2 years' },
+  { months: 36, label: '3 years' },
+  { months: 60, label: '5 years' },
+] as const;
+
+export function warrantyPeriodLabel(months?: number | null) {
+  if (!months) return 'No warranty';
+  return WARRANTY_PERIODS.find((period) => period.months === months)?.label ?? `${months} months`;
+}
+
+export function addMonths(isoDate: string, months: number) {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  if (!year || !month || !day) return '';
+  const cursor = new Date(Date.UTC(year, month - 1 + months, 1));
+  const lastDay = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 0)).getUTCDate();
+  cursor.setUTCDate(Math.min(day, lastDay));
+  return cursor.toISOString().slice(0, 10);
+}
+
+export function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function fileFormatLabel(name: string, contentType?: string | null) {
+  const ext = name.includes('.') ? name.split('.').pop()?.toUpperCase() : '';
+  if (contentType === 'application/pdf' || ext === 'PDF') return 'PDF';
+  if (contentType === 'image/jpeg' || ext === 'JPG' || ext === 'JPEG') return 'JPG';
+  if (contentType === 'image/png' || ext === 'PNG') return 'PNG';
+  if (contentType === 'image/webp' || ext === 'WEBP') return 'WEBP';
+  return ext || 'FILE';
+}
+
+export function isPdfAttachment(name: string, contentType?: string | null) {
+  return fileFormatLabel(name, contentType) === 'PDF';
+}
+
 export function isOtherAssetType(type: { code?: string | null; name?: string | null }) {
   return type.code?.toUpperCase() === 'OTHER' || type.name?.trim().toLowerCase() === 'other';
 }
