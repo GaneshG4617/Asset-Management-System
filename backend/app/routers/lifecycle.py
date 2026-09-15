@@ -13,6 +13,7 @@ from app.schemas.asset import (
     RepairComplete,
     RepairCreate,
     RepairOut,
+    RepairUpdate,
     ReturnOut,
     ReturnRequest,
     UpdateMembersRequest,
@@ -161,46 +162,7 @@ def update_members(
     return _assignment_out(asn)
 
 
-@router.get("/repairs", response_model=list[RepairOut])
-def list_repairs(db: Session = Depends(get_db), _: User = Depends(require_read("repairs"))):
-    rows = (
-        db.query(AssetRepair)
-        .options(joinedload(AssetRepair.asset))
-        .order_by(AssetRepair.repair_date.desc())
-        .all()
-    )
-    return [
-        RepairOut(
-            id=r.id,
-            asset_id=r.asset_id,
-            asset_code=r.asset.asset_code,
-            brand=r.asset.brand,
-            model=r.asset.model,
-            repair_date=r.repair_date,
-            problem=r.problem,
-            repair_vendor=r.repair_vendor,
-            repair_cost=r.repair_cost,
-            returned_date=r.returned_date,
-            status=r.status,
-            remarks=r.remarks,
-        )
-        for r in rows
-    ]
-
-
-@router.post("/repairs", response_model=RepairOut, status_code=201)
-def create_repair(
-    body: RepairCreate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_write("repairs")),
-):
-    repair = lifecycle_service.start_repair(db, body, current_user.full_name)
-    repair = (
-        db.query(AssetRepair)
-        .options(joinedload(AssetRepair.asset))
-        .filter(AssetRepair.id == repair.id)
-        .first()
-    )
+def _repair_out(repair: AssetRepair) -> RepairOut:
     return RepairOut(
         id=repair.id,
         asset_id=repair.asset_id,
@@ -215,6 +177,47 @@ def create_repair(
         status=repair.status,
         remarks=repair.remarks,
     )
+
+
+def _repair_with_asset(db: Session, repair_id: int) -> AssetRepair:
+    return (
+        db.query(AssetRepair)
+        .options(joinedload(AssetRepair.asset))
+        .filter(AssetRepair.id == repair_id)
+        .first()
+    )
+
+
+@router.get("/repairs", response_model=list[RepairOut])
+def list_repairs(db: Session = Depends(get_db), _: User = Depends(require_read("repairs"))):
+    rows = (
+        db.query(AssetRepair)
+        .options(joinedload(AssetRepair.asset))
+        .order_by(AssetRepair.repair_date.desc())
+        .all()
+    )
+    return [_repair_out(r) for r in rows]
+
+
+@router.post("/repairs", response_model=RepairOut, status_code=201)
+def create_repair(
+    body: RepairCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_write("repairs")),
+):
+    repair = lifecycle_service.start_repair(db, body, current_user.full_name)
+    return _repair_out(_repair_with_asset(db, repair.id))
+
+
+@router.put("/repairs/{repair_id}", response_model=RepairOut)
+def update_repair(
+    repair_id: int,
+    body: RepairUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_write("repairs")),
+):
+    repair = lifecycle_service.persist_repair_edit(db, repair_id, body, current_user.full_name)
+    return _repair_out(_repair_with_asset(db, repair.id))
 
 
 @router.post("/repairs/{repair_id}/complete", response_model=RepairOut)
@@ -225,26 +228,7 @@ def complete_repair(
     current_user: User = Depends(require_write("repairs")),
 ):
     repair = lifecycle_service.complete_repair(db, repair_id, body, current_user.full_name)
-    repair = (
-        db.query(AssetRepair)
-        .options(joinedload(AssetRepair.asset))
-        .filter(AssetRepair.id == repair.id)
-        .first()
-    )
-    return RepairOut(
-        id=repair.id,
-        asset_id=repair.asset_id,
-        asset_code=repair.asset.asset_code,
-        brand=repair.asset.brand,
-        model=repair.asset.model,
-        repair_date=repair.repair_date,
-        problem=repair.problem,
-        repair_vendor=repair.repair_vendor,
-        repair_cost=repair.repair_cost,
-        returned_date=repair.returned_date,
-        status=repair.status,
-        remarks=repair.remarks,
-    )
+    return _repair_out(_repair_with_asset(db, repair.id))
 
 
 @router.post("/dump")

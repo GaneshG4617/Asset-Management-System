@@ -11,6 +11,7 @@ from app.schemas.asset import (
     ReassignRequest,
     RepairComplete,
     RepairCreate,
+    RepairUpdate,
     ReturnRequest,
     UpdateMembersRequest,
 )
@@ -296,6 +297,44 @@ def start_repair(db: Session, body: RepairCreate, performed_by: str) -> AssetRep
         event_date=body.repair_date,
         metadata={"previous_status": previous_status},
     )
+    db.commit()
+    db.refresh(repair)
+    return repair
+
+
+def persist_repair_edit(db: Session, repair_id: int, body: RepairUpdate, performed_by: str) -> AssetRepair:
+    repair = db.query(AssetRepair).filter(AssetRepair.id == repair_id).first()
+    if not repair:
+        raise HTTPException(status_code=404, detail="Repair not found")
+
+    data = body.model_dump(exclude_unset=True)
+    if "problem" in data:
+        problem = (data["problem"] or "").strip()
+        if not problem:
+            raise HTTPException(status_code=400, detail="Problem is required")
+        data["problem"] = problem
+    for key in ("repair_vendor", "remarks"):
+        if key in data and isinstance(data[key], str):
+            data[key] = data[key].strip() or None
+
+    changed: list[str] = []
+    for key in ("repair_date", "problem", "repair_vendor", "repair_cost", "remarks"):
+        if key not in data:
+            continue
+        value = data[key]
+        if getattr(repair, key) != value:
+            changed.append(key.replace("_", " "))
+        setattr(repair, key, value)
+
+    if changed:
+        append_history(
+            db,
+            asset_id=repair.asset_id,
+            action="UPDATED",
+            description="Updated repair: " + ", ".join(changed),
+            performed_by=performed_by,
+        )
+
     db.commit()
     db.refresh(repair)
     return repair

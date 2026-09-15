@@ -305,6 +305,14 @@ class RepairComplete(BaseModel):
     restore_to_employee: bool = False
 
 
+class RepairUpdate(BaseModel):
+    repair_date: date | None = None
+    problem: str | None = None
+    repair_vendor: str | None = None
+    repair_cost: Decimal | None = None
+    remarks: str | None = None
+
+
 class DumpRequest(BaseModel):
     asset_id: int
     dump_date: date
