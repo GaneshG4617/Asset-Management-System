@@ -22,7 +22,7 @@ from app.core.deps import require_read
 from app.models.asset import Asset, AssetAssignment, AssetRepair, AssignmentMember
 from app.models.user import User
 from app.models.vendor import Vendor
-from app.services.assignment_support import holder_name
+from app.services.assignment_support import holder_name, team_label
 from app.services.labels import format_asset_type_name
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -329,7 +329,7 @@ def employee_asset_report(
     )
     rows_data = []
     for a in asns:
-        if a.assignment_kind == "team":
+        if a.assignment_kind == "team" and a.team_department:
             for member in a.members:
                 emp = member.employee
                 if not emp:
@@ -338,10 +338,11 @@ def employee_asset_report(
                     {
                         "employee_code": emp.employee_code,
                         "employee_name": emp.name,
-                        "department": a.team_department or emp.department,
+                        "department": emp.department,
                         "asset_code": a.asset.asset_code,
                         "asset_type": format_asset_type_name(a.asset.asset_type.name),
                         "assigned_date": a.assigned_date.isoformat(),
+                        "assignment_type": team_label(a.team_department),
                     }
                 )
         elif a.employee:
@@ -353,10 +354,19 @@ def employee_asset_report(
                     "asset_code": a.asset.asset_code,
                     "asset_type": format_asset_type_name(a.asset.asset_type.name),
                     "assigned_date": a.assigned_date.isoformat(),
+                    "assignment_type": "Individual",
                 }
             )
     rows_data.sort(key=lambda r: (r["employee_name"], r["asset_code"]))
-    headers = ["Employee Code", "Employee Name", "Department", "Asset ID", "Asset Type", "Assigned Date"]
+    headers = [
+        "Employee Code",
+        "Employee Name",
+        "Department",
+        "Asset ID",
+        "Asset Type",
+        "Assigned Date",
+        "Assignment Type",
+    ]
     table_rows = [
         [
             r["employee_code"],
@@ -365,6 +375,7 @@ def employee_asset_report(
             r["asset_code"],
             r["asset_type"],
             r["assigned_date"],
+            r["assignment_type"],
         ]
         for r in rows_data
     ]
@@ -372,6 +383,71 @@ def employee_asset_report(
         format,
         _stem("employee_assets", period),
         _report_title("Employee Asset Report", period),
+        headers,
+        table_rows,
+    )
+    if exported is not None:
+        return exported
+    return rows_data
+
+
+@router.get("/team-assets")
+def team_asset_report(
+    format: str = Query("json"),
+    period: str = Query("all"),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_read("reports")),
+):
+    period = _normalize_period(period)
+    asns = (
+        _filter_period(
+            db.query(AssetAssignment)
+            .options(
+                joinedload(AssetAssignment.asset).joinedload(Asset.asset_type),
+                joinedload(AssetAssignment.members).joinedload(AssignmentMember.employee),
+            )
+            .filter(
+                AssetAssignment.returned_date.is_(None),
+                AssetAssignment.assignment_kind == "team",
+            ),
+            AssetAssignment.assigned_date,
+            period,
+        )
+        .order_by(AssetAssignment.assigned_date)
+        .all()
+    )
+    rows_data = []
+    for a in asns:
+        if not a.team_department:
+            continue
+        members = sorted(m.employee.name for m in a.members if m.employee)
+        rows_data.append(
+            {
+                "team": a.team_department,
+                "asset_code": a.asset.asset_code,
+                "asset_type": format_asset_type_name(a.asset.asset_type.name),
+                "members": ", ".join(members),
+                "member_count": len(members),
+                "assigned_date": a.assigned_date.isoformat(),
+            }
+        )
+    rows_data.sort(key=lambda r: (r["team"], r["asset_code"]))
+    headers = ["Team", "Asset ID", "Asset Type", "Members", "Member Count", "Assigned Date"]
+    table_rows = [
+        [
+            r["team"],
+            r["asset_code"],
+            r["asset_type"],
+            r["members"],
+            r["member_count"],
+            r["assigned_date"],
+        ]
+        for r in rows_data
+    ]
+    exported = _export(
+        format,
+        _stem("team_assets", period),
+        _report_title("Team Asset Report", period),
         headers,
         table_rows,
     )

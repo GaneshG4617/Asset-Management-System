@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
@@ -87,6 +87,7 @@ export default function Employees() {
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [locationFilter, setLocationFilter] = useState('');
+  const [assignedFilter, setAssignedFilter] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -104,11 +105,15 @@ export default function Employees() {
   const stats = useMemo(() => {
     let active = 0;
     let inactive = 0;
+    let assigned = 0;
+    let unassigned = 0;
     const departments = new Set<string>();
     const locationCounts = new Map<string, number>();
     for (const emp of items) {
       if (emp.status === 'Active') active += 1;
       else inactive += 1;
+      if (emp.has_assigned_assets) assigned += 1;
+      else unassigned += 1;
       const department = emp.department.trim();
       if (department) departments.add(department);
       const location = emp.location.trim();
@@ -119,6 +124,8 @@ export default function Employees() {
       total: items.length,
       active,
       inactive,
+      assigned,
+      unassigned,
       departments: departments.size,
       locations,
       locationCounts,
@@ -146,6 +153,8 @@ export default function Employees() {
       items.filter((emp) => {
         if (statusFilter && emp.status !== statusFilter) return false;
         if (locationFilter && emp.location.trim() !== locationFilter) return false;
+        if (assignedFilter === 'assigned' && !emp.has_assigned_assets) return false;
+        if (assignedFilter === 'unassigned' && emp.has_assigned_assets) return false;
         return matchesSearch(q, [
           emp.employee_code,
           emp.name,
@@ -155,12 +164,13 @@ export default function Employees() {
           emp.status,
         ]);
       }),
-    [items, q, statusFilter, locationFilter],
+    [items, q, statusFilter, locationFilter, assignedFilter],
   );
 
   function clearListFilters() {
     setStatusFilter('');
     setLocationFilter('');
+    setAssignedFilter('');
   }
 
   function setOrClearStatus(next: string) {
@@ -247,7 +257,11 @@ export default function Employees() {
       />
       {error && !showForm ? <div className="alert error">{error}</div> : null}
 
-      <section className="page-stats" aria-label="Employee summary">
+      <section
+        className="page-stats"
+        aria-label="Employee summary"
+        style={{ '--stat-cols': assignedFilter ? 6 : 5 } as CSSProperties}
+      >
         {[
           {
             key: 'total',
@@ -257,7 +271,7 @@ export default function Employees() {
             icon: <IconPeople />,
             extra: '',
             onClick: clearListFilters,
-            selected: statusFilter === '' && locationFilter === '',
+            selected: statusFilter === '' && locationFilter === '' && assignedFilter === '',
           },
           {
             key: 'active',
@@ -322,6 +336,24 @@ export default function Employees() {
             onChange={setLocationFilter}
           />
         </article>
+        {assignedFilter ? (
+          <article className="dash-stat is-selected">
+            <span className="dash-stat-top">
+              <span className="dash-stat-icon">
+                {assignedFilter === 'assigned' ? <IconCheck /> : <IconInactive />}
+              </span>
+              <span className="dash-stat-label">
+                {assignedFilter === 'assigned' ? 'Assigned assets' : 'No assigned assets'}
+              </span>
+            </span>
+            <strong>
+              {loaded ? (assignedFilter === 'assigned' ? stats.assigned : stats.unassigned) : '—'}
+            </strong>
+            <small className="dash-stat-hint">
+              {assignedFilter === 'assigned' ? 'Employees currently holding assets' : 'Employees with nothing assigned'}
+            </small>
+          </article>
+        ) : null}
       </section>
 
       {showForm ? (
@@ -387,7 +419,19 @@ export default function Employees() {
         value={q}
         onChange={setQ}
         placeholder="Search code, name, department, designation, location, status"
-      />
+      >
+        <FilterMenu
+          label="Assets"
+          value={assignedFilter}
+          disabled={!loaded}
+          options={[
+            { value: '', label: 'All' },
+            { value: 'assigned', label: 'Assigned assets' },
+            { value: 'unassigned', label: 'No assigned assets' },
+          ]}
+          onChange={setAssignedFilter}
+        />
+      </SearchBar>
 
       <section className="panel">
         <div className="panel-toolbar">
@@ -403,7 +447,7 @@ export default function Employees() {
               <th>Code</th>
               <th>Name</th>
               <th>Department</th>
-              <th>Designation</th>
+              <th>Assigned</th>
               <th>Location</th>
               <th>Status</th>
               {canEdit ? <th className="col-actions">Actions</th> : null}
@@ -424,7 +468,9 @@ export default function Employees() {
                   </td>
                   <td>{emp.name}</td>
                   <td>{emp.department}</td>
-                  <td>{emp.designation}</td>
+                  <td>
+                    <StatusBadge status={emp.has_assigned_assets ? 'Assigned' : 'Not assigned'} />
+                  </td>
                   <td>{emp.location || '—'}</td>
                   <td>
                     <StatusBadge status={emp.status} />

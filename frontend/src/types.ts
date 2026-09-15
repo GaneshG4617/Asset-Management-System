@@ -29,6 +29,7 @@ export interface Employee {
   location: string;
   joining_date: string | null;
   status: string;
+  has_assigned_assets?: boolean;
 }
 
 export interface EmployeeDetail extends Employee {

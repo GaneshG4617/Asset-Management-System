@@ -10,6 +10,7 @@ from app.schemas.employee import (
     EmployeeAssignedAsset,
     EmployeeCreate,
     EmployeeDetail,
+    EmployeeListOut,
     EmployeeOut,
     EmployeeUpdate,
 )
@@ -17,7 +18,7 @@ from app.services.labels import format_asset_type_name
 router = APIRouter(prefix="/api/employees", tags=["employees"])
 
 
-@router.get("", response_model=list[EmployeeOut])
+@router.get("", response_model=list[EmployeeListOut])
 def list_employees(
     q: str | None = Query(None),
     status: str | None = None,
@@ -41,7 +42,32 @@ def list_employees(
         query = query.filter(Employee.status == status)
     if department:
         query = query.filter(Employee.department == department)
-    return query.order_by(Employee.name).all()
+    employees = query.order_by(Employee.name).all()
+
+    personal_ids = {
+        row[0]
+        for row in db.query(AssetAssignment.employee_id).filter(
+            AssetAssignment.returned_date.is_(None),
+            AssetAssignment.employee_id.isnot(None),
+        )
+    }
+    team_ids = {
+        row[0]
+        for row in db.query(AssignmentMember.employee_id)
+        .join(AssetAssignment, AssetAssignment.id == AssignmentMember.assignment_id)
+        .filter(
+            AssetAssignment.returned_date.is_(None),
+            AssetAssignment.assignment_kind == "team",
+        )
+    }
+    assigned_ids = personal_ids | team_ids
+
+    result = []
+    for emp in employees:
+        row = EmployeeListOut.model_validate(emp)
+        row.has_assigned_assets = emp.id in assigned_ids
+        result.append(row)
+    return result
 
 
 @router.post("", response_model=EmployeeOut, status_code=201)

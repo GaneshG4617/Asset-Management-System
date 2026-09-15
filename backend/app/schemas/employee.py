@@ -52,6 +52,10 @@ class EmployeeOut(EmployeeBase):
     model_config = {"from_attributes": True}
 
 
+class EmployeeListOut(EmployeeOut):
+    has_assigned_assets: bool = False
+
+
 class EmployeeAssignedAsset(BaseModel):
     asset_id: int
     asset_code: str

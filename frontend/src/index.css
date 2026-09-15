@@ -609,13 +609,31 @@ a.dash-stat:hover {
 
 .page-stats {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.85rem;
+  grid-template-columns: repeat(var(--stat-cols, 5), minmax(0, 1fr));
+  gap: 0.7rem;
   margin-bottom: 1.15rem;
 }
 
 .page-stats article.dash-stat {
   cursor: default;
+}
+
+.page-stats .dash-stat {
+  padding: 0.95rem 0.9rem 0.85rem;
+  min-height: 118px;
+  gap: 0.6rem;
+}
+
+.page-stats .dash-stat-label {
+  font-size: 0.86rem;
+}
+
+.page-stats .dash-stat strong {
+  font-size: 1.7rem;
+}
+
+.page-stats .dash-stat-hint {
+  font-size: 0.74rem;
 }
 
 button.dash-stat {
@@ -2589,6 +2607,29 @@ label.checkbox {
 .table-scroll.report-table {
   max-height: none;
   overflow: visible;
+}
+
+.member-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+  max-width: 380px;
+  margin: 0 auto;
+}
+
+.member-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  background: #eaf5fa;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--ink);
+  white-space: nowrap;
 }
 
 .row-featured td {

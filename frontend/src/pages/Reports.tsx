@@ -10,6 +10,10 @@ function isStatusColumn(name: string) {
   return name.toLowerCase().includes('status');
 }
 
+function isMembersColumn(name: string) {
+  return name.toLowerCase() === 'members';
+}
+
 function columnLabel(name: string) {
   return name.replaceAll('_', ' ');
 }
@@ -26,6 +30,12 @@ const REPORTS = [
     tab: 'By employee',
     title: 'Employee Asset Report',
     description: 'Currently assigned assets by employee',
+  },
+  {
+    key: 'team-assets',
+    tab: 'By Team',
+    title: 'Team Asset Report',
+    description: 'Currently assigned assets by team',
   },
   {
     key: 'vendor-assets',
@@ -204,7 +214,23 @@ export default function Reports() {
                         <tr key={idx}>
                           {columns.map((c) => (
                             <td key={c}>
-                              {isStatusColumn(c) && row[c] ? <StatusBadge status={row[c]} /> : (row[c] || '—')}
+                              {isStatusColumn(c) && row[c] ? (
+                                <StatusBadge status={row[c]} />
+                              ) : isMembersColumn(c) && row[c] ? (
+                                <span className="member-chips">
+                                  {row[c]
+                                    .split(',')
+                                    .map((name) => name.trim())
+                                    .filter(Boolean)
+                                    .map((name, i) => (
+                                      <span className="member-chip" key={i}>
+                                        {name}
+                                      </span>
+                                    ))}
+                                </span>
+                              ) : (
+                                row[c] || '—'
+                              )}
                             </td>
                           ))}
                         </tr>

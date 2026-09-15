@@ -15,6 +15,8 @@ const COLORS: Record<string, string> = {
   EXPIRING_SOON: 'badge-amber',
   EXPIRED: 'badge-red',
   NONE: 'badge-slate',
+  Assigned: 'badge-blue',
+  'Not assigned': 'badge-slate',
 };
 
 const LABELS: Record<string, string> = {
