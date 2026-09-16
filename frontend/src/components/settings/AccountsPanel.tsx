@@ -392,7 +392,8 @@ export default function AccountsPanel() {
       />
 
       <section className="panel">
-        <table>
+        <div className="table-scroll">
+        <table className="accounts-table">
           <thead>
             <tr>
               <th>Name</th>
@@ -454,6 +455,7 @@ export default function AccountsPanel() {
             )}
           </tbody>
         </table>
+        </div>
       </section>
     </>
   );

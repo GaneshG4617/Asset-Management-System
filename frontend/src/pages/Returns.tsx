@@ -144,7 +144,8 @@ export default function Returns() {
       />
 
       <section className="panel">
-        <table>
+        <div className="table-scroll">
+        <table className="returns-table">
           <thead>
             <tr>
               <th>Asset</th>
@@ -176,6 +177,7 @@ export default function Returns() {
             )}
           </tbody>
         </table>
+        </div>
       </section>
     </div>
   );

@@ -28,11 +28,20 @@ export default function Layout() {
   const { logout, canRead } = useAuth();
   const navigate = useNavigate();
   const visible = links.filter((link) => !link.module || canRead(link.module));
-  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem('ams-sidebar') !== 'hidden');
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    const stored = localStorage.getItem('ams-sidebar');
+    if (stored === 'hidden') return false;
+    if (stored === 'open') return true;
+    return window.innerWidth > 860;
+  });
 
   function setOpen(next: boolean) {
     setSidebarOpen(next);
     localStorage.setItem('ams-sidebar', next ? 'open' : 'hidden');
+  }
+
+  function onNavClick() {
+    if (window.innerWidth <= 860) setSidebarOpen(false);
   }
 
   return (
@@ -61,6 +70,7 @@ export default function Layout() {
               to={link.to}
               end={link.end}
               className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
+              onClick={onNavClick}
             >
               {link.label}
             </NavLink>
@@ -77,6 +87,14 @@ export default function Layout() {
           Log out
         </button>
       </aside>
+      {sidebarOpen ? (
+        <button
+          type="button"
+          className="sidebar-backdrop"
+          aria-label="Close menu"
+          onClick={() => setSidebarOpen(false)}
+        />
+      ) : null}
       <main className="main">
         <Outlet />
       </main>

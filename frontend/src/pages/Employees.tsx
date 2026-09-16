@@ -441,7 +441,8 @@ export default function Employees() {
               : 'Loading employees…'}
           </p>
         </div>
-        <table className="table-align-center">
+        <div className="table-scroll">
+        <table className="employees-table">
           <thead>
             <tr>
               <th>Code</th>
@@ -504,6 +505,7 @@ export default function Employees() {
             )}
           </tbody>
         </table>
+        </div>
       </section>
     </div>
   );

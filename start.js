@@ -55,12 +55,21 @@ function which(cmd) {
   }
 }
 
+function shellQuote(value) {
+  return /[\s"]/.test(value) ? `"${value.replace(/"/g, '\\"')}"` : value;
+}
+
 function run(command, args, cwd, options = {}) {
-  const result = spawnSync(command, args, {
+  const useShell = Boolean(options.shell);
+  // When shell is enabled, Node deprecates passing a separate args array (DEP0190)
+  // because it just concatenates them unescaped. Build one pre-quoted command string instead.
+  const spawnCommand = useShell ? [command, ...args.map(shellQuote)].join(' ') : command;
+  const spawnArgs = useShell ? [] : args;
+  const result = spawnSync(spawnCommand, spawnArgs, {
     cwd,
     stdio: 'inherit',
     windowsHide: true,
-    shell: Boolean(options.shell),
+    shell: useShell,
     env: { ...process.env, ...(options.env || {}) },
   });
   if (result.error) {
@@ -280,7 +289,6 @@ function shutdown(exitCode = 0) {
           spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
             stdio: 'ignore',
             windowsHide: true,
-            shell: true,
           });
         } else {
           child.kill('SIGTERM');

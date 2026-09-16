@@ -202,7 +202,8 @@ export default function Vendors() {
       />
 
       <section className="panel">
-        <table className="table-align-center">
+        <div className="table-scroll">
+        <table className="vendors-table">
           <thead>
             <tr>
               <th>Code</th>
@@ -261,6 +262,7 @@ export default function Vendors() {
             )}
           </tbody>
         </table>
+        </div>
       </section>
     </div>
   );

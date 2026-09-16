@@ -205,7 +205,8 @@ export default function Repairs() {
       />
 
       <section className="panel">
-        <table>
+        <div className="table-scroll">
+        <table className="repairs-table">
           <thead>
             <tr>
               <th>Asset</th>
@@ -264,6 +265,7 @@ export default function Repairs() {
             )}
           </tbody>
         </table>
+        </div>
       </section>
 
       {editRepair != null ? (
