@@ -14,6 +14,8 @@ function isMembersColumn(name: string) {
   return name.toLowerCase() === 'members';
 }
 
+const MEMBERS_PREVIEW_COUNT = 2;
+
 function columnLabel(name: string) {
   return name.replaceAll('_', ' ');
 }
@@ -83,6 +85,7 @@ export default function Reports() {
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [q, setQ] = useState('');
+  const [expandedMembers, setExpandedMembers] = useState<Set<string>>(new Set());
 
   async function load(key: ReportKey, nextPeriod: Period = period) {
     setActive(key);
@@ -90,6 +93,7 @@ export default function Reports() {
     if (key !== active || nextPeriod !== period) setQ('');
     setLoading(true);
     setError('');
+    setExpandedMembers(new Set());
     try {
       const data = await api<Record<string, string>[]>(reportQuery(key, nextPeriod));
       setRows(data);
@@ -99,6 +103,15 @@ export default function Reports() {
     } finally {
       setLoading(false);
     }
+  }
+
+  function toggleMembers(rowKey: string) {
+    setExpandedMembers((prev) => {
+      const next = new Set(prev);
+      if (next.has(rowKey)) next.delete(rowKey);
+      else next.add(rowKey);
+      return next;
+    });
   }
 
   useEffect(() => {
@@ -210,31 +223,59 @@ export default function Reports() {
                         </td>
                       </tr>
                     ) : (
-                      visible.map((row, idx) => (
-                        <tr key={idx}>
-                          {columns.map((c) => (
-                            <td key={c}>
-                              {isStatusColumn(c) && row[c] ? (
-                                <StatusBadge status={row[c]} />
-                              ) : isMembersColumn(c) && row[c] ? (
-                                <span className="member-chips">
-                                  {row[c]
-                                    .split(',')
-                                    .map((name) => name.trim())
-                                    .filter(Boolean)
-                                    .map((name, i) => (
-                                      <span className="member-chip" key={i}>
-                                        {name}
+                      visible.map((row, idx) => {
+                        const rowKey = columns.map((c) => row[c]).join('||') || String(idx);
+                        return (
+                          <tr key={rowKey}>
+                            {columns.map((c) => (
+                              <td key={c}>
+                                {isStatusColumn(c) && row[c] ? (
+                                  <StatusBadge status={row[c]} />
+                                ) : isMembersColumn(c) && row[c] ? (
+                                  (() => {
+                                    const names = row[c]
+                                      .split(',')
+                                      .map((name) => name.trim())
+                                      .filter(Boolean);
+                                    const expanded = expandedMembers.has(rowKey);
+                                    const shown = expanded ? names : names.slice(0, MEMBERS_PREVIEW_COUNT);
+                                    const remaining = names.length - shown.length;
+                                    return (
+                                      <span className="member-list">
+                                        {shown.map((name, i) => (
+                                          <span className="member-line" key={i}>
+                                            {name}
+                                            {i < shown.length - 1 || remaining > 0 ? ',' : ''}
+                                          </span>
+                                        ))}
+                                        {remaining > 0 ? (
+                                          <button
+                                            type="button"
+                                            className="member-more-link"
+                                            onClick={() => toggleMembers(rowKey)}
+                                          >
+                                            +{remaining} more
+                                          </button>
+                                        ) : names.length > MEMBERS_PREVIEW_COUNT ? (
+                                          <button
+                                            type="button"
+                                            className="member-more-link"
+                                            onClick={() => toggleMembers(rowKey)}
+                                          >
+                                            Show less
+                                          </button>
+                                        ) : null}
                                       </span>
-                                    ))}
-                                </span>
-                              ) : (
-                                row[c] || '—'
-                              )}
-                            </td>
-                          ))}
-                        </tr>
-                      ))
+                                    );
+                                  })()
+                                ) : (
+                                  row[c] || '—'
+                                )}
+                              </td>
+                            ))}
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>

@@ -9,6 +9,9 @@ from app.models.asset import (
     Asset,
     AssetAssignment,
     AssetAttachment,
+    AssetHistory,
+    AssetRepair,
+    AssetReturn,
     AssetSpecification,
     AssetType,
     AssignmentMember,
@@ -473,3 +476,41 @@ def update_asset(
 ):
     persist_asset_edit(db, asset_id, body, current_user.full_name)
     return get_asset(asset_id, db, current_user)
+
+
+@router.delete("/{asset_id}", status_code=204)
+def delete_asset(
+    asset_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_write("assets")),
+):
+    asset = _get_asset_or_404(db, asset_id)
+
+    active_assignment = (
+        db.query(AssetAssignment)
+        .filter(AssetAssignment.asset_id == asset_id, AssetAssignment.returned_date.is_(None))
+        .first()
+    )
+    if active_assignment:
+        raise HTTPException(
+            status_code=400,
+            detail="Return this asset before deleting it.",
+        )
+
+    active_repair = (
+        db.query(AssetRepair)
+        .filter(AssetRepair.asset_id == asset_id, AssetRepair.status != "Completed")
+        .first()
+    )
+    if active_repair:
+        raise HTTPException(
+            status_code=400,
+            detail="Complete or cancel the pending repair before deleting this asset.",
+        )
+
+    db.query(AssetReturn).filter(AssetReturn.asset_id == asset_id).delete()
+    db.query(AssetRepair).filter(AssetRepair.asset_id == asset_id).delete()
+    db.query(AssetHistory).filter(AssetHistory.asset_id == asset_id).delete()
+    db.query(AssetAssignment).filter(AssetAssignment.asset_id == asset_id).delete()
+    db.delete(asset)
+    db.commit()

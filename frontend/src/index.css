@@ -1069,47 +1069,81 @@ table {
 
 .assets-table {
   width: 100%;
+  table-layout: fixed;
+  font-size: 0.85rem;
 }
 
 .assets-table th,
 .assets-table td {
   text-align: left;
-  padding: 0.85rem 0.95rem;
+  padding: 0.75rem 0.7rem;
   vertical-align: middle;
+}
+
+.assets-table th {
+  white-space: nowrap;
+  font-size: 0.85rem;
+}
+
+.assets-table .badge {
+  font-size: 0.7rem;
+  padding: 0.16rem 0.45rem;
 }
 
 .assets-table th:nth-child(1),
 .assets-table td:nth-child(1) {
-  width: 24%;
+  width: 18%;
 }
 
 .assets-table th:nth-child(2),
 .assets-table td:nth-child(2) {
-  width: 10%;
+  width: 9%;
   white-space: nowrap;
 }
 
 .assets-table th:nth-child(3),
-.assets-table td:nth-child(3),
+.assets-table td:nth-child(3) {
+  width: 14%;
+  white-space: nowrap;
+}
+
 .assets-table th:nth-child(4),
 .assets-table td:nth-child(4) {
-  width: 11%;
+  width: 12%;
   white-space: nowrap;
 }
 
 .assets-table th:nth-child(5),
 .assets-table td:nth-child(5) {
-  width: 18%;
+  width: 12%;
+  white-space: nowrap;
 }
 
 .assets-table th:nth-child(6),
 .assets-table td:nth-child(6) {
-  width: 14%;
+  width: 15%;
+}
+
+.assets-table th:nth-child(7),
+.assets-table td:nth-child(7) {
+  width: 11%;
 }
 
 .assets-table .col-actions {
   text-align: center;
-  width: 4.75rem;
+  width: 96px;
+  padding-left: 0.4rem;
+  padding-right: 0.4rem;
+  white-space: nowrap;
+}
+
+.assets-table .table-actions {
+  gap: 0.3rem;
+}
+
+.assets-table .icon-btn {
+  width: 30px;
+  height: 30px;
 }
 
 .assignments-table {
@@ -2609,27 +2643,34 @@ label.checkbox {
   overflow: visible;
 }
 
-.member-chips {
+.member-list {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.35rem;
-  max-width: 380px;
-  margin: 0 auto;
+  flex-direction: column;
+  align-items: center;
+  color: var(--ink);
+  font-size: 0.85rem;
+  line-height: 1.4;
 }
 
-.member-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.2rem 0.6rem;
-  background: #eaf5fa;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-weight: 500;
-  line-height: 1.4;
+.member-line {
+  display: block;
+}
+
+.member-more-link {
+  display: block;
+  background: none;
+  border: none;
+  padding: 0;
+  margin-top: 0.1rem;
+  color: var(--brand-strong);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.member-more-link:hover {
   color: var(--ink);
-  white-space: nowrap;
 }
 
 .row-featured td {

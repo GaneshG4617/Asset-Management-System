@@ -17,6 +17,10 @@ const COLORS: Record<string, string> = {
   NONE: 'badge-slate',
   Assigned: 'badge-blue',
   'Not assigned': 'badge-slate',
+  New: 'badge-green',
+  Refurbished: 'badge-blue',
+  Fair: 'badge-amber',
+  Damaged: 'badge-red',
 };
 
 const LABELS: Record<string, string> = {

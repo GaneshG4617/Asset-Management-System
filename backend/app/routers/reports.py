@@ -103,6 +103,30 @@ def _csv_response(filename: str, headers: list[str], rows: list[list[Any]]) -> S
     )
 
 
+def _is_date_header(header: str) -> bool:
+    return "date" in header.lower()
+
+
+def _is_number_header(header: str) -> bool:
+    return any(k in header.lower() for k in ("cost", "count", "price", "amount"))
+
+
+def _typed_cell(value: str, is_date: bool, is_number: bool) -> Any:
+    if value == "":
+        return None
+    if is_date:
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            return value
+    if is_number:
+        try:
+            return float(value) if "." in value else int(value)
+        except ValueError:
+            return value
+    return value
+
+
 def _xlsx_response(
     filename: str, title: str, headers: list[str], rows: list[list[Any]]
 ) -> StreamingResponse:
@@ -110,8 +134,17 @@ def _xlsx_response(
     ws = wb.active
     ws.title = title[:31] or "Report"
     ws.append(headers)
+
+    date_cols = {i for i, h in enumerate(headers) if _is_date_header(h)}
+    number_cols = {i for i, h in enumerate(headers) if _is_number_header(h)}
+
     for row in rows:
-        ws.append(_cells(row))
+        ws.append(
+            [
+                _typed_cell(v, i in date_cols, i in number_cols)
+                for i, v in enumerate(_cells(row))
+            ]
+        )
 
     header_font = Font(bold=True, color="FFFFFF")
     header_fill = PatternFill("solid", fgColor="7BAAC9")
@@ -121,10 +154,23 @@ def _xlsx_response(
         cell.fill = header_fill
         cell.alignment = header_align
 
+    for i in date_cols:
+        for row_cells in ws.iter_rows(min_row=2, min_col=i + 1, max_col=i + 1):
+            cell = row_cells[0]
+            if isinstance(cell.value, date):
+                cell.number_format = "yyyy-mm-dd"
+    for i in number_cols:
+        for row_cells in ws.iter_rows(min_row=2, min_col=i + 1, max_col=i + 1):
+            cell = row_cells[0]
+            if isinstance(cell.value, float):
+                cell.number_format = "#,##0.00"
+            elif isinstance(cell.value, int):
+                cell.number_format = "#,##0"
+
     for col_idx, header in enumerate(headers, start=1):
         max_len = len(header)
         for row in ws.iter_rows(min_row=2, min_col=col_idx, max_col=col_idx):
-            max_len = max(max_len, len(str(row[0].value or "")))
+            max_len = max(max_len, len(str(row[0].value if row[0].value is not None else "")))
         ws.column_dimensions[get_column_letter(col_idx)].width = min(max(12, max_len + 2), 40)
 
     ws.auto_filter.ref = ws.dimensions

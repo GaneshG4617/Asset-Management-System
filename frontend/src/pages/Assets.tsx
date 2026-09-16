@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { formatAssetTypeName, formatBrandModel, isOtherAssetType } from '../format';
-import { IconEdit } from '../components/icons';
+import { IconEdit, IconTrash } from '../components/icons';
 import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
@@ -51,15 +51,30 @@ export default function Assets() {
     setStatus(params.get('status') || '');
   }, [params]);
 
-  useEffect(() => {
+  async function loadAssets() {
     const query = new URLSearchParams();
     if (status) query.set('status', status);
     if (assetTypeId) query.set('asset_type_id', assetTypeId);
     if (vendorId) query.set('vendor_id', vendorId);
-    api<AssetListItem[]>(`/api/assets?${query}`)
-      .then(setItems)
-      .catch((e) => setError(e.message));
+    const next = await api<AssetListItem[]>(`/api/assets?${query}`);
+    setItems(next);
+  }
+
+  useEffect(() => {
+    void loadAssets().catch((e) => setError(e.message));
   }, [status, assetTypeId, vendorId]);
+
+  async function onDelete(asset: AssetListItem) {
+    const ok = window.confirm(`Delete asset ${asset.asset_code} (${formatBrandModel(asset.brand, asset.model)})? This cannot be undone.`);
+    if (!ok) return;
+    setError('');
+    try {
+      await api(`/api/assets/${asset.id}`, { method: 'DELETE' });
+      await loadAssets();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete asset');
+    }
+  }
 
   const visible = useMemo(
     () =>
@@ -73,6 +88,7 @@ export default function Assets() {
           `${a.brand} ${a.model}`,
           a.serial_number,
           a.status,
+          a.condition,
           a.current_employee_name,
           a.current_employee_code,
           a.location,
@@ -135,7 +151,7 @@ export default function Assets() {
       <SearchBar
         value={q}
         onChange={setQ}
-        placeholder="Search asset ID, type, brand, model, status, employee, location"
+        placeholder="Search asset ID, type, brand, model, status, condition, employee, location"
       >
         <FilterMenu
           label="Status"
@@ -182,6 +198,7 @@ export default function Assets() {
                 <th>Asset</th>
                 <th>Type</th>
                 <th>Status</th>
+                <th>Condition</th>
                 <th>Warranty</th>
                 <th>Assigned to</th>
                 <th>Location</th>
@@ -191,7 +208,7 @@ export default function Assets() {
             <tbody>
               {visible.length === 0 ? (
                 <tr>
-                  <td colSpan={canEdit ? 7 : 6} className="muted">
+                  <td colSpan={canEdit ? 8 : 7} className="muted">
                     No assets found.
                   </td>
                 </tr>
@@ -209,6 +226,9 @@ export default function Assets() {
                       <StatusBadge status={a.status} />
                     </td>
                     <td>
+                      {a.condition ? <StatusBadge status={a.condition} /> : <span className="muted">—</span>}
+                    </td>
+                    <td>
                       {a.warranty_status && a.warranty_status !== 'NONE' ? (
                         <StatusBadge status={a.warranty_status} />
                       ) : (
@@ -219,18 +239,27 @@ export default function Assets() {
                     <td>{a.location || '—'}</td>
                     {canEdit ? (
                       <td className="col-actions">
-                        {a.status === 'DUMPED' ? (
-                          <span className="muted">—</span>
-                        ) : (
-                          <Link
-                            className="icon-btn edit"
-                            to={`/assets/${a.id}/edit`}
-                            title="Edit details"
-                            aria-label={`Edit ${a.asset_code}`}
+                        <div className="table-actions">
+                          {a.status !== 'DUMPED' ? (
+                            <Link
+                              className="icon-btn edit"
+                              to={`/assets/${a.id}/edit`}
+                              title="Edit details"
+                              aria-label={`Edit ${a.asset_code}`}
+                            >
+                              <IconEdit />
+                            </Link>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="icon-btn delete"
+                            title="Delete"
+                            aria-label={`Delete ${a.asset_code}`}
+                            onClick={() => void onDelete(a)}
                           >
-                            <IconEdit />
-                          </Link>
-                        )}
+                            <IconTrash />
+                          </button>
+                        </div>
                       </td>
                     ) : null}
                   </TableRowLink>
