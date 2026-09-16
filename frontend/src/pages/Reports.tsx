@@ -85,12 +85,14 @@ export default function Reports() {
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [q, setQ] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
   const [expandedMembers, setExpandedMembers] = useState<Set<string>>(new Set());
 
   async function load(key: ReportKey, nextPeriod: Period = period) {
     setActive(key);
     setPeriod(nextPeriod);
     if (key !== active || nextPeriod !== period) setQ('');
+    setStatusFilter('');
     setLoading(true);
     setError('');
     setExpandedMembers(new Set());
@@ -141,9 +143,22 @@ export default function Reports() {
   const current = REPORTS.find((r) => r.key === active);
   const periodLabel = PERIODS.find((p) => p.value === period)?.label ?? 'All';
   const columns = useMemo(() => (rows[0] ? Object.keys(rows[0]) : []), [rows]);
+  const statusColumn = useMemo(() => columns.find(isStatusColumn), [columns]);
+  const statusOptions = useMemo(() => {
+    if (!statusColumn) return [];
+    const values = new Set<string>();
+    for (const row of rows) {
+      if (row[statusColumn]) values.add(row[statusColumn]);
+    }
+    return [...values].sort();
+  }, [rows, statusColumn]);
   const visible = useMemo(
-    () => rows.filter((row) => matchesSearch(q, columns.map((c) => row[c]))),
-    [rows, q, columns],
+    () =>
+      rows.filter((row) => {
+        if (statusColumn && statusFilter && row[statusColumn] !== statusFilter) return false;
+        return matchesSearch(q, columns.map((c) => row[c]));
+      }),
+    [rows, q, columns, statusColumn, statusFilter],
   );
   return (
     <div>
@@ -175,6 +190,18 @@ export default function Reports() {
           </div>
 
           <SearchBar value={q} onChange={setQ} placeholder="Search this report">
+            {statusColumn ? (
+              <FilterMenu
+                label="Status"
+                value={statusFilter}
+                options={[
+                  { value: '', label: 'All' },
+                  ...statusOptions.map((s) => ({ value: s, label: s.replaceAll('_', ' ') })),
+                ]}
+                onChange={setStatusFilter}
+                disabled={loading}
+              />
+            ) : null}
             <FilterMenu
               label="Period"
               value={period}
@@ -204,6 +231,7 @@ export default function Reports() {
               <p className="muted page-stats-count report-count">
                 Showing {visible.length} of {rows.length} {rows.length === 1 ? 'row' : 'rows'}
                 {q.trim() ? ` matching “${q.trim()}”` : ''}
+                {statusFilter ? ` · ${statusFilter.replaceAll('_', ' ')}` : ''}
                 {` · ${periodLabel}`}
               </p>
               <div className="table-scroll report-table">
