@@ -7,6 +7,7 @@
     "start": "node start.js",
     "dev": "node start.js",
     "start:vm": "node start-vm.js",
-    "build": "npm run build --prefix frontend"
+    "build": "npm run build --prefix frontend",
+    "test": "node test.js"
   }
 }
