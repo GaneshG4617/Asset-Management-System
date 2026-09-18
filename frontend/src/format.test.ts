@@ -1,0 +1,203 @@
+import { describe, expect, it } from 'vitest';
+import {
+  addMonths,
+  assetSelectLabel,
+  assignedAssetTypeName,
+  fileFormatLabel,
+  formatAssetTypeName,
+  formatBrandModel,
+  formatFileSize,
+  isOtherAssetType,
+  isPdfAttachment,
+  typeNameFromAssetCode,
+  warrantyPeriodLabel,
+} from './format';
+
+describe('formatAssetTypeName', () => {
+  it('returns an empty string for missing input', () => {
+    expect(formatAssetTypeName(undefined)).toBe('');
+    expect(formatAssetTypeName(null)).toBe('');
+    expect(formatAssetTypeName('')).toBe('');
+  });
+
+  it('title-cases plain words', () => {
+    expect(formatAssetTypeName('desktop')).toBe('Desktop');
+    expect(formatAssetTypeName('HARD DISK')).toBe('Hard Disk');
+  });
+
+  it('keeps known acronyms fully uppercase', () => {
+    expect(formatAssetTypeName('cpu')).toBe('CPU');
+    expect(formatAssetTypeName('hdmi cable')).toBe('HDMI Cable');
+    expect(formatAssetTypeName('ddr4 ram')).toBe('DDR4 RAM');
+  });
+
+  it('leaves plain numbers untouched', () => {
+    expect(formatAssetTypeName('cartridges 2 pack')).toBe('Cartridges 2 Pack');
+  });
+
+  it('uppercases a trailing v after a number (voltage-style tokens)', () => {
+    expect(formatAssetTypeName('12v adapter')).toBe('12V Adapter');
+  });
+
+  it('preserves separators like slashes and hyphens, formatting each side', () => {
+    expect(formatAssetTypeName('d-link cable')).toBe('D-Link Cable');
+    expect(formatAssetTypeName('lg/rtx 4090')).toBe('LG/RTX 4090');
+  });
+});
+
+describe('typeNameFromAssetCode', () => {
+  it('extracts and formats the type segment from a standard asset code', () => {
+    expect(typeNameFromAssetCode('AST-CPU-00001')).toBe('CPU');
+    expect(typeNameFromAssetCode('AST-DESKTOP-00002')).toBe('Desktop');
+  });
+
+  it('returns an empty string when the code does not match the pattern', () => {
+    expect(typeNameFromAssetCode('not-a-code')).toBe('');
+    expect(typeNameFromAssetCode(undefined)).toBe('');
+    expect(typeNameFromAssetCode(null)).toBe('');
+  });
+});
+
+describe('assignedAssetTypeName', () => {
+  it('prefers the explicit asset_type_name when present', () => {
+    expect(
+      assignedAssetTypeName({ asset_type_name: 'laptop', asset_code: 'AST-DESKTOP-00001' }),
+    ).toBe('Laptop');
+  });
+
+  it('falls back to deriving the type from the asset code', () => {
+    expect(assignedAssetTypeName({ asset_type_name: null, asset_code: 'AST-CPU-00001' })).toBe(
+      'CPU',
+    );
+  });
+
+  it('falls back to an em dash when nothing is available', () => {
+    expect(assignedAssetTypeName({ asset_type_name: null, asset_code: null })).toBe('—');
+  });
+});
+
+describe('formatBrandModel', () => {
+  it('joins brand and model with formatting applied to each', () => {
+    expect(formatBrandModel('dell', 'latitude 5410')).toBe('Dell Latitude 5410');
+  });
+
+  it('omits missing parts instead of leaving stray whitespace', () => {
+    expect(formatBrandModel('dell', undefined)).toBe('Dell');
+    expect(formatBrandModel(undefined, 'latitude')).toBe('Latitude');
+    expect(formatBrandModel(undefined, undefined)).toBe('');
+  });
+
+  it('collapses repeated whitespace', () => {
+    expect(formatBrandModel('dell  ', '  latitude')).toBe('Dell Latitude');
+  });
+});
+
+describe('warrantyPeriodLabel', () => {
+  it('returns "No warranty" for falsy input', () => {
+    expect(warrantyPeriodLabel(undefined)).toBe('No warranty');
+    expect(warrantyPeriodLabel(null)).toBe('No warranty');
+    expect(warrantyPeriodLabel(0)).toBe('No warranty');
+  });
+
+  it('maps known month counts to their friendly label', () => {
+    expect(warrantyPeriodLabel(12)).toBe('1 year');
+    expect(warrantyPeriodLabel(24)).toBe('2 years');
+  });
+
+  it('falls back to a generic "N months" label for unknown durations', () => {
+    expect(warrantyPeriodLabel(18)).toBe('18 months');
+  });
+});
+
+describe('addMonths', () => {
+  it('adds whole months within the same year', () => {
+    expect(addMonths('2026-01-15', 2)).toBe('2026-03-15');
+  });
+
+  it('rolls over into the next year', () => {
+    expect(addMonths('2026-11-01', 3)).toBe('2027-02-01');
+  });
+
+  it('clamps to the last valid day of a shorter target month', () => {
+    // Jan 31 + 1 month -> February only has 28 days in 2026 (not a leap year)
+    expect(addMonths('2026-01-31', 1)).toBe('2026-02-28');
+  });
+
+  it('returns an empty string for an unparsable date', () => {
+    expect(addMonths('not-a-date', 3)).toBe('');
+  });
+});
+
+describe('formatFileSize', () => {
+  it('formats bytes under 1KB as bytes', () => {
+    expect(formatFileSize(512)).toBe('512 B');
+  });
+
+  it('formats kilobytes with one decimal place', () => {
+    expect(formatFileSize(1536)).toBe('1.5 KB');
+  });
+
+  it('formats megabytes with one decimal place', () => {
+    expect(formatFileSize(2 * 1024 * 1024)).toBe('2.0 MB');
+  });
+});
+
+describe('fileFormatLabel / isPdfAttachment', () => {
+  it('identifies PDFs by content type first', () => {
+    expect(fileFormatLabel('bill', 'application/pdf')).toBe('PDF');
+    expect(isPdfAttachment('bill', 'application/pdf')).toBe(true);
+  });
+
+  it('falls back to the file extension when content type is missing', () => {
+    expect(fileFormatLabel('bill.pdf')).toBe('PDF');
+    expect(fileFormatLabel('photo.PNG')).toBe('PNG');
+    expect(fileFormatLabel('scan.jpeg')).toBe('JPG');
+  });
+
+  it('falls back to the raw extension for an unrecognized format', () => {
+    expect(fileFormatLabel('archive.zip')).toBe('ZIP');
+  });
+
+  it('falls back to FILE when there is no extension at all', () => {
+    expect(fileFormatLabel('archive')).toBe('FILE');
+  });
+});
+
+describe('isOtherAssetType', () => {
+  it('matches by code regardless of case', () => {
+    expect(isOtherAssetType({ code: 'other' })).toBe(true);
+    expect(isOtherAssetType({ code: 'OTHER' })).toBe(true);
+  });
+
+  it('matches by name when code does not match', () => {
+    expect(isOtherAssetType({ code: 'MISC', name: ' Other ' })).toBe(true);
+  });
+
+  it('returns false for a regular type', () => {
+    expect(isOtherAssetType({ code: 'CPU', name: 'CPU' })).toBe(false);
+  });
+});
+
+describe('assetSelectLabel', () => {
+  it('builds a label with the formatted type prefix', () => {
+    expect(
+      assetSelectLabel({
+        asset_code: 'AST-LAPTOP-00001',
+        asset_type_name: 'laptop',
+        brand: 'dell',
+        model: 'latitude 5410',
+      }),
+    ).toBe('Laptop · AST-LAPTOP-00001 — dell latitude 5410');
+  });
+
+  it('omits the type prefix when there is no type name', () => {
+    expect(
+      assetSelectLabel({
+        asset_code: 'AST-0001',
+        asset_type_name: null,
+        brand: 'Dell',
+        model: 'X1',
+      }),
+    ).toBe('AST-0001 — Dell X1');
+  });
+});
