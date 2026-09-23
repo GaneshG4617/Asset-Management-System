@@ -655,9 +655,25 @@ button.dash-stat.is-selected {
   box-shadow: 0 14px 28px rgba(31, 63, 84, 0.12);
 }
 
+button.dash-stat.is-selected:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 20px 38px rgba(31, 63, 84, 0.22);
+}
+
 article.dash-stat.is-selected {
   border-color: var(--brand-strong);
   box-shadow: 0 14px 28px rgba(31, 63, 84, 0.12);
+}
+
+article.dash-stat:hover {
+  border-color: var(--brand-strong);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px rgba(31, 63, 84, 0.12);
+}
+
+article.dash-stat.is-selected:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 20px 38px rgba(31, 63, 84, 0.22);
 }
 
 .dash-stat.is-hero {
