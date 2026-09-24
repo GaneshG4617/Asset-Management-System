@@ -161,12 +161,18 @@ function ensureFrontend() {
   const lock = path.join(FRONTEND, 'package-lock.json');
   const viteJs = path.join(FRONTEND, 'node_modules', 'vite', 'bin', 'vite.js');
   const stamp = path.join(FRONTEND, 'node_modules', '.install-hash');
-  const hash = fileHash(pkg) + (fs.existsSync(lock) ? `:${fileHash(lock)}` : '');
+  const hasLock = fs.existsSync(lock);
+  const hash = fileHash(pkg) + (hasLock ? `:${fileHash(lock)}` : '');
   const needInstall = !fs.existsSync(viteJs) || readStamp(stamp) !== hash;
 
   if (needInstall) {
-    console.log('[setup] Installing frontend packages (npm install) …');
-    run(isWin ? 'npm.cmd' : 'npm', ['install'], FRONTEND, { shell: isWin });
+    // Always pass --include=dev: npm derives its default omit=dev from NODE_ENV=production
+    // (set by the VM's systemd unit), which silently skips devDependencies like vite and
+    // breaks the build. `npm ci` is preferred when a lockfile is present since this is a
+    // deployment install and must match package-lock.json exactly.
+    const installArgs = hasLock ? ['ci', '--include=dev'] : ['install', '--include=dev'];
+    console.log(`[setup] Installing frontend packages (npm ${installArgs.join(' ')}) …`);
+    run(isWin ? 'npm.cmd' : 'npm', installArgs, FRONTEND, { shell: isWin });
     if (!fs.existsSync(viteJs)) {
       fail('Frontend install finished but Vite is still missing. Check frontend/package.json.');
     }
