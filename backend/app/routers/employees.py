@@ -14,7 +14,7 @@ from app.schemas.employee import (
     EmployeeOut,
     EmployeeUpdate,
 )
-from app.services.employees import detach_employee_from_history
+from app.services.employees import detach_employee_from_history, employee_has_open_assignments
 from app.services.labels import format_asset_type_name
 router = APIRouter(prefix="/api/employees", tags=["employees"])
 
@@ -192,6 +192,14 @@ def update_employee(
         )
         if exists:
             raise HTTPException(status_code=400, detail="Email already exists")
+    new_status = data.get("status", emp.status)
+    becoming_inactive = (new_status or "").strip().lower() == "inactive"
+    currently_inactive = (emp.status or "").strip().lower() == "inactive"
+    if becoming_inactive and not currently_inactive and employee_has_open_assignments(db, employee_id):
+        raise HTTPException(
+            status_code=400,
+            detail="Return all assigned assets before setting this employee to Inactive.",
+        )
     for key, value in data.items():
         setattr(emp, key, value)
     db.commit()
@@ -209,28 +217,16 @@ def delete_employee(
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
 
-    active = (
-        db.query(AssetAssignment)
-        .filter(
-            AssetAssignment.employee_id == employee_id,
-            AssetAssignment.returned_date.is_(None),
-        )
-        .first()
-    )
-    if not active:
-        active = (
-            db.query(AssignmentMember)
-            .join(AssetAssignment, AssetAssignment.id == AssignmentMember.assignment_id)
-            .filter(
-                AssignmentMember.employee_id == employee_id,
-                AssetAssignment.returned_date.is_(None),
-            )
-            .first()
-        )
-    if active:
+    if employee_has_open_assignments(db, employee_id):
         raise HTTPException(
             status_code=400,
             detail="Return all assigned assets before deleting this employee.",
+        )
+
+    if (emp.status or "").strip().lower() != "inactive":
+        raise HTTPException(
+            status_code=400,
+            detail="Set this employee to Inactive before deleting them.",
         )
 
     detach_employee_from_history(db, employee_id)

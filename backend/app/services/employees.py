@@ -1,7 +1,33 @@
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.models.asset import AssetAssignment, AssignmentMember
+
 HISTORY_UPDATE_TRIGGER = "trg_asset_history_no_update"
+
+
+def employee_has_open_assignments(db: Session, employee_id: int) -> bool:
+    personal = (
+        db.query(AssetAssignment.id)
+        .filter(
+            AssetAssignment.employee_id == employee_id,
+            AssetAssignment.returned_date.is_(None),
+        )
+        .first()
+    )
+    if personal:
+        return True
+    team = (
+        db.query(AssignmentMember.id)
+        .join(AssetAssignment, AssetAssignment.id == AssignmentMember.assignment_id)
+        .filter(
+            AssignmentMember.employee_id == employee_id,
+            AssetAssignment.returned_date.is_(None),
+            AssetAssignment.assignment_kind == "team",
+        )
+        .first()
+    )
+    return team is not None
 
 
 def _history_update_trigger_exists(db: Session) -> bool:

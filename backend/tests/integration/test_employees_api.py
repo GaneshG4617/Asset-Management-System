@@ -96,17 +96,80 @@ def test_get_nonexistent_employee(client: TestClient, auth_headers: dict):
 
 
 @pytest.mark.integration
-def test_delete_employee(client: TestClient, auth_headers: dict, employee_b: Employee):
-    response = client.delete(f"/api/employees/{employee_b.id}", headers=auth_headers)
+def test_cannot_set_inactive_when_assigned(
+    client: TestClient, auth_headers: dict, employee_a: Employee, assigned_asset
+):
+    response = client.put(
+        f"/api/employees/{employee_a.id}",
+        headers=auth_headers,
+        json={"status": "Inactive"},
+    )
+    assert response.status_code == 400
+    assert "assigned assets" in response.json()["detail"]
+    listed = client.get("/api/employees", headers=auth_headers)
+    match = next(e for e in listed.json() if e["id"] == employee_a.id)
+    assert match["status"] == "Active"
+
+
+@pytest.mark.integration
+def test_can_update_other_fields_when_assigned(
+    client: TestClient, auth_headers: dict, employee_a: Employee, assigned_asset
+):
+    response = client.put(
+        f"/api/employees/{employee_a.id}",
+        headers=auth_headers,
+        json={"department": "Platform", "status": "Active"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["department"] == "Platform"
+    assert response.json()["status"] == "Active"
+
+
+@pytest.mark.integration
+def test_can_set_inactive_when_unassigned(
+    client: TestClient, auth_headers: dict, employee_b: Employee
+):
+    response = client.put(
+        f"/api/employees/{employee_b.id}",
+        headers=auth_headers,
+        json={"status": "Inactive"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "Inactive"
+
+
+@pytest.mark.integration
+def test_delete_employee(client: TestClient, auth_headers: dict, inactive_employee: Employee):
+    response = client.delete(f"/api/employees/{inactive_employee.id}", headers=auth_headers)
     assert response.status_code == 204
     listed = client.get("/api/employees", headers=auth_headers)
-    assert all(e["id"] != employee_b.id for e in listed.json())
+    assert all(e["id"] != inactive_employee.id for e in listed.json())
+
+
+@pytest.mark.integration
+def test_delete_employee_blocked_when_active(
+    client: TestClient, auth_headers: dict, employee_b: Employee
+):
+    response = client.delete(f"/api/employees/{employee_b.id}", headers=auth_headers)
+    assert response.status_code == 400
+    assert "Inactive" in response.json()["detail"]
 
 
 @pytest.mark.integration
 def test_delete_employee_blocked_when_assigned(
     client: TestClient, auth_headers: dict, employee_a: Employee, assigned_asset
 ):
+    response = client.delete(f"/api/employees/{employee_a.id}", headers=auth_headers)
+    assert response.status_code == 400
+    assert "Return all assigned assets" in response.json()["detail"]
+
+
+@pytest.mark.integration
+def test_delete_employee_blocked_when_assigned_even_if_inactive(
+    client: TestClient, auth_headers: dict, db: Session, employee_a: Employee, assigned_asset
+):
+    employee_a.status = "Inactive"
+    db.commit()
     response = client.delete(f"/api/employees/{employee_a.id}", headers=auth_headers)
     assert response.status_code == 400
     assert "Return all assigned assets" in response.json()["detail"]
@@ -150,6 +213,7 @@ def test_delete_employee_with_immutable_history(
         performed_by="Admin User",
         to_employee_id=employee_b.id,
     )
+    employee_b.status = "Inactive"
     db.commit()
     try:
         response = client.delete(f"/api/employees/{employee_b.id}", headers=auth_headers)

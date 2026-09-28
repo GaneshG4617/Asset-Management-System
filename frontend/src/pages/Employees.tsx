@@ -79,6 +79,19 @@ function toForm(emp: Employee) {
   };
 }
 
+function holdsAssets(emp: Employee | undefined) {
+  return Boolean(emp?.has_assigned_assets);
+}
+
+function canDeleteEmployee(emp: Employee) {
+  return !holdsAssets(emp) && emp.status !== 'Active';
+}
+
+type BlockDialog =
+  | { type: 'status-assigned'; employee: Employee }
+  | { type: 'delete-assigned'; employee: Employee }
+  | { type: 'delete-active'; employee: Employee };
+
 export default function Employees() {
   const { canWrite } = useAuth();
   const canEdit = canWrite('employees');
@@ -92,6 +105,9 @@ export default function Employees() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<Employee | null>(null);
+  const [blockDialog, setBlockDialog] = useState<BlockDialog | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   async function load() {
     setItems(await api<Employee[]>('/api/employees'));
@@ -148,6 +164,9 @@ export default function Employees() {
     [stats.locations],
   );
 
+  const editingEmployee = editingId ? items.find((emp) => emp.id === editingId) : undefined;
+  const editingHoldsAssets = holdsAssets(editingEmployee);
+
   const visible = useMemo(
     () =>
       items.filter((emp) => {
@@ -201,9 +220,21 @@ export default function Employees() {
     setShowForm(true);
   }
 
+  function onStatusChange(value: string) {
+    if (value === 'Inactive' && editingEmployee && editingHoldsAssets) {
+      setBlockDialog({ type: 'status-assigned', employee: editingEmployee });
+      return;
+    }
+    setForm({ ...form, status: value });
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
+    if (editingEmployee && editingHoldsAssets && form.status === 'Inactive') {
+      setBlockDialog({ type: 'status-assigned', employee: editingEmployee });
+      return;
+    }
     const payload = {
       ...form,
       joining_date: form.joining_date || null,
@@ -227,18 +258,33 @@ export default function Employees() {
     }
   }
 
-  async function onDelete(emp: Employee) {
-    const ok = window.confirm(
-      `Remove ${emp.name} (${emp.employee_code}) from the employee list? Use this when they leave the company.`,
-    );
-    if (!ok) return;
+  function requestDelete(emp: Employee) {
+    setError('');
+    if (holdsAssets(emp)) {
+      setBlockDialog({ type: 'delete-assigned', employee: emp });
+      return;
+    }
+    if (emp.status === 'Active') {
+      setBlockDialog({ type: 'delete-active', employee: emp });
+      return;
+    }
+    setPendingDelete(emp);
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete || !canDeleteEmployee(pendingDelete)) return;
+    setDeleting(true);
     setError('');
     try {
-      await api(`/api/employees/${emp.id}`, { method: 'DELETE' });
-      if (editingId === emp.id) closeForm();
+      await api(`/api/employees/${pendingDelete.id}`, { method: 'DELETE' });
+      if (editingId === pendingDelete.id) closeForm();
+      setPendingDelete(null);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -397,10 +443,13 @@ export default function Employees() {
               </label>
               <label>
                 Status
-                <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                <select value={form.status} onChange={(e) => onStatusChange(e.target.value)}>
                   <option>Active</option>
                   <option>Inactive</option>
                 </select>
+                {editingHoldsAssets ? (
+                  <small className="muted">Return assigned assets before setting this employee Inactive.</small>
+                ) : null}
               </label>
               <div className="form-actions full">
                 <button className="btn primary" type="submit">
@@ -493,7 +542,7 @@ export default function Employees() {
                           className="icon-btn delete"
                           title="Delete"
                           aria-label={`Delete ${emp.name}`}
-                          onClick={() => void onDelete(emp)}
+                          onClick={() => requestDelete(emp)}
                         >
                           <IconTrash />
                         </button>
@@ -507,6 +556,80 @@ export default function Employees() {
         </table>
         </div>
       </section>
+
+      {blockDialog ? (
+        <div className="modal-backdrop" onClick={() => setBlockDialog(null)}>
+          <div
+            className="modal confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="employee-block-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="confirm-kicker">Asset Management</p>
+            {blockDialog.type === 'status-assigned' ? (
+              <>
+                <h3 id="employee-block-title">Cannot set this employee Inactive</h3>
+                <p>
+                  {blockDialog.employee.name} ({blockDialog.employee.employee_code}) still has assigned
+                  assets. Return those assets first, then you can change their status to Inactive.
+                </p>
+              </>
+            ) : blockDialog.type === 'delete-assigned' ? (
+              <>
+                <h3 id="employee-block-title">Cannot delete this employee</h3>
+                <p>
+                  {blockDialog.employee.name} ({blockDialog.employee.employee_code}) still has assigned
+                  assets. Return those assets first, then set their status to Inactive. Only then can
+                  they be removed.
+                </p>
+              </>
+            ) : (
+              <>
+                <h3 id="employee-block-title">Cannot delete this employee</h3>
+                <p>
+                  {blockDialog.employee.name} ({blockDialog.employee.employee_code}) is still{' '}
+                  <strong>Active</strong>. Change their status to Inactive first, then you can remove
+                  them from the list.
+                </p>
+              </>
+            )}
+            <div className="form-actions">
+              <button type="button" className="btn primary" onClick={() => setBlockDialog(null)}>
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {pendingDelete ? (
+        <div className="modal-backdrop" onClick={() => !deleting && setPendingDelete(null)}>
+          <div
+            className="modal confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="employee-delete-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="confirm-kicker">Asset Management</p>
+            <h3 id="employee-delete-title">Remove employee</h3>
+            <p>
+              Remove <strong>{pendingDelete.name}</strong> ({pendingDelete.employee_code}) from Asset
+              Management? Use this when they have left the company. Asset history will still show past
+              assignments.
+            </p>
+            <div className="form-actions">
+              <button type="button" className="btn" disabled={deleting} onClick={() => setPendingDelete(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn danger" disabled={deleting} onClick={() => void confirmDelete()}>
+                {deleting ? 'Removing…' : 'Remove'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
