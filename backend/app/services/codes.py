@@ -38,8 +38,19 @@ def next_asset_code(db: Session, asset_type: AssetType) -> str:
 
 
 def next_assignment_code(db: Session) -> str:
-    count = db.query(func.count(AssetAssignment.id)).scalar() or 0
-    return f"ASN-{count + 1:05d}"
+    """Next ASN-##### from the highest existing code, not the row count.
+
+    Count-based codes collide after assignment rows are deleted.
+    """
+    max_n = 0
+    for (code,) in db.query(AssetAssignment.assignment_code).all():
+        if not code:
+            continue
+        try:
+            max_n = max(max_n, int(str(code).rsplit("-", 1)[-1]))
+        except ValueError:
+            continue
+    return f"ASN-{max_n + 1:05d}"
 
 
 def code_from_type_name(name: str) -> str:

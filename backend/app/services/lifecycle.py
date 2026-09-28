@@ -1,6 +1,7 @@
 from datetime import date
 
 from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.asset import Asset, AssetAssignment, AssetRepair, AssetReturn
@@ -134,7 +135,14 @@ def assign_asset(db: Session, body: AssignRequest, performed_by: str) -> AssetAs
         event_date=body.assigned_date,
         metadata=metadata,
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail="Could not create this assignment. Please try again.",
+        ) from exc
     db.refresh(asn)
     return asn
 
@@ -237,7 +245,14 @@ def reassign_asset(db: Session, body: ReassignRequest, performed_by: str) -> Ass
         event_date=body.reassignment_date,
         metadata=metadata,
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail="Could not create this assignment. Please try again.",
+        ) from exc
     db.refresh(new_asn)
     return new_asn
 

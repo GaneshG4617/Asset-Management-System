@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.asset import AssetType
+from app.models.asset import Asset, AssetAssignment, AssetType
+from app.models.employee import Employee
 from app.services.codes import (
     code_from_type_name,
     next_asset_code,
@@ -37,6 +40,32 @@ def test_next_asset_code_uses_type_prefix(db: Session, asset_type_laptop: AssetT
 @pytest.mark.unit
 def test_next_assignment_code(db: Session):
     assert next_assignment_code(db) == "ASN-00001"
+
+
+@pytest.mark.unit
+def test_next_assignment_code_does_not_reuse_existing(
+    db: Session, available_asset: Asset, laptop_asset: Asset, employee_a: Employee
+):
+    db.add(
+        AssetAssignment(
+            assignment_code="ASN-00002",
+            asset_id=available_asset.id,
+            assignment_kind="employee",
+            employee_id=employee_a.id,
+            assigned_date=date(2025, 1, 1),
+        )
+    )
+    db.add(
+        AssetAssignment(
+            assignment_code="ASN-00003",
+            asset_id=laptop_asset.id,
+            assignment_kind="employee",
+            employee_id=employee_a.id,
+            assigned_date=date(2025, 1, 2),
+        )
+    )
+    db.commit()
+    assert next_assignment_code(db) == "ASN-00004"
 
 
 @pytest.mark.unit

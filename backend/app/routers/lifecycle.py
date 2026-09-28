@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
@@ -101,6 +101,8 @@ def assign(
 ):
     asn = lifecycle_service.assign_asset(db, body, current_user.full_name)
     asn = _assignment_query(db).filter(AssetAssignment.id == asn.id).first()
+    if not asn:
+        raise HTTPException(status_code=500, detail="Assignment was created but could not be loaded.")
     return _assignment_out(asn)
 
 
