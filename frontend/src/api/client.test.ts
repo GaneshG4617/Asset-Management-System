@@ -82,7 +82,11 @@ describe('api()', () => {
     const csvResponse = new Response('a,b,c', { status: 200, headers: { 'content-type': 'text/csv' } });
     vi.mocked(fetch).mockResolvedValueOnce(csvResponse);
     const result = await api('/api/reports/assets?format=csv');
-    expect(result).toBeInstanceOf(Blob);
+    expect(result).toMatchObject({
+      size: 5,
+      type: 'text/csv',
+    });
+    expect(typeof (result as Blob).arrayBuffer).toBe('function');
   });
 });
 
