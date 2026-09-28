@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.models.vendor import Vendor
+from app.services.history import append_history
 
 
 @pytest.mark.integration
@@ -66,11 +68,73 @@ def test_get_nonexistent_vendor(client: TestClient, auth_headers: dict):
 
 
 @pytest.mark.integration
-def test_delete_vendor(client: TestClient, auth_headers: dict, vendor_a: Vendor):
-    response = client.delete(f"/api/vendors/{vendor_a.id}", headers=auth_headers)
+def test_delete_vendor(client: TestClient, auth_headers: dict, inactive_vendor: Vendor):
+    response = client.delete(f"/api/vendors/{inactive_vendor.id}", headers=auth_headers)
     assert response.status_code == 204
     listed = client.get("/api/vendors", headers=auth_headers)
-    assert all(v["id"] != vendor_a.id for v in listed.json())
+    assert all(v["id"] != inactive_vendor.id for v in listed.json())
+
+
+@pytest.mark.integration
+def test_delete_vendor_blocked_when_active(
+    client: TestClient, auth_headers: dict, vendor_a: Vendor
+):
+    response = client.delete(f"/api/vendors/{vendor_a.id}", headers=auth_headers)
+    assert response.status_code == 400
+    assert "Inactive" in response.json()["detail"]
+
+
+@pytest.mark.integration
+def test_delete_vendor_blocked_when_supplied_assets(
+    client: TestClient, auth_headers: dict, db: Session, vendor_a: Vendor, available_asset
+):
+    vendor_a.status = "Inactive"
+    db.commit()
+    response = client.delete(f"/api/vendors/{vendor_a.id}", headers=auth_headers)
+    assert response.status_code == 400
+    assert "purchase history" in response.json()["detail"]
+
+
+@pytest.mark.integration
+def test_vendor_detail_includes_purchased_assets_and_history(
+    client: TestClient,
+    auth_headers: dict,
+    db: Session,
+    vendor_a: Vendor,
+    laptop_asset,
+    monitor_asset,
+):
+    append_history(
+        db,
+        asset_id=laptop_asset.id,
+        action="PURCHASED",
+        description=f"Purchased from {vendor_a.name}",
+        performed_by="Admin User",
+    )
+    append_history(
+        db,
+        asset_id=laptop_asset.id,
+        action="RECEIVED",
+        description="Received into inventory",
+        performed_by="Admin User",
+    )
+    db.commit()
+
+    listed = client.get("/api/vendors", headers=auth_headers)
+    match = next(v for v in listed.json() if v["id"] == vendor_a.id)
+    assert match["has_supplied_assets"] is True
+
+    detail = client.get(f"/api/vendors/{vendor_a.id}", headers=auth_headers)
+    assert detail.status_code == 200, detail.text
+    data = detail.json()
+    codes = {a["asset_code"] for a in data["assets"]}
+    assert laptop_asset.asset_code in codes
+    assert monitor_asset.asset_code in codes
+    assert all(a["asset_type_name"] for a in data["assets"])
+    actions = {h["action"] for h in data["history"]}
+    assert "PURCHASED" in actions
+    assert "RECEIVED" in actions
+    assert all(h["asset_code"] for h in data["history"])
 
 
 @pytest.mark.integration

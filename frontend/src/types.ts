@@ -55,17 +55,35 @@ export interface Vendor {
   address: string | null;
   gst_number: string | null;
   status: string;
+  has_supplied_assets?: boolean;
+}
+
+export interface VendorPurchasedAsset {
+  asset_id: number;
+  asset_code: string;
+  asset_type_name: string;
+  brand: string;
+  model: string;
+  purchase_date: string | null;
+  status: string;
+}
+
+export interface VendorHistoryEvent {
+  id: number;
+  asset_id: number;
+  asset_code: string;
+  asset_type_name: string;
+  brand: string;
+  model: string;
+  action: string;
+  description: string;
+  performed_by: string | null;
+  timestamp: string;
 }
 
 export interface VendorDetail extends Vendor {
-  assets: {
-    asset_id: number;
-    asset_code: string;
-    brand: string;
-    model: string;
-    purchase_date: string | null;
-    status: string;
-  }[];
+  assets: VendorPurchasedAsset[];
+  history: VendorHistoryEvent[];
 }
 
 export interface AssetType {

@@ -87,6 +87,25 @@ def test_required_fields_are_validated(client: TestClient, auth_headers: dict):
 
 
 @pytest.mark.integration
+def test_inactive_vendor_is_rejected_on_create(
+    client: TestClient, auth_headers: dict, asset_type_laptop: AssetType, inactive_vendor: Vendor
+):
+    response = client.post(
+        "/api/assets",
+        headers=auth_headers,
+        json={
+            "asset_type_id": asset_type_laptop.id,
+            "vendor_id": inactive_vendor.id,
+            "brand": "Dell",
+            "model": "X",
+            "serial_number": "SN-INACTIVE-VENDOR",
+        },
+    )
+    assert response.status_code == 400
+    assert "Active vendor" in response.json()["detail"]
+
+
+@pytest.mark.integration
 def test_invalid_vendor_is_rejected(
     client: TestClient, auth_headers: dict, asset_type_laptop: AssetType
 ):

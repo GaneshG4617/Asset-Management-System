@@ -36,14 +36,33 @@ class VendorOut(VendorBase):
     model_config = {"from_attributes": True}
 
 
+class VendorListOut(VendorOut):
+    has_supplied_assets: bool = False
+
+
 class VendorAssetSummary(BaseModel):
     asset_id: int
     asset_code: str
+    asset_type_name: str
     brand: str
     model: str
     purchase_date: str | None = None
     status: str
 
 
+class VendorHistoryEvent(BaseModel):
+    id: int
+    asset_id: int
+    asset_code: str
+    asset_type_name: str
+    brand: str
+    model: str
+    action: str
+    description: str
+    performed_by: str | None = None
+    timestamp: datetime
+
+
 class VendorDetail(VendorOut):
     assets: list[VendorAssetSummary] = []
+    history: list[VendorHistoryEvent] = []

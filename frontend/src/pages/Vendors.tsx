@@ -41,6 +41,11 @@ export default function Vendors() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<Vendor | null>(null);
+  const [blockDialog, setBlockDialog] = useState<
+    { type: 'delete-active' | 'delete-supplied'; vendor: Vendor } | null
+  >(null);
+  const [deleting, setDeleting] = useState(false);
 
   async function load() {
     setItems(await api<Vendor[]>('/api/vendors'));
@@ -114,18 +119,35 @@ export default function Vendors() {
     }
   }
 
-  async function onDelete(vendor: Vendor) {
-    const ok = window.confirm(
-      `Remove ${vendor.name} (${vendor.vendor_code}) from the vendor list?`,
-    );
-    if (!ok) return;
+  function requestDelete(vendor: Vendor) {
+    setError('');
+    if (vendor.status === 'Active') {
+      setBlockDialog({ type: 'delete-active', vendor });
+      return;
+    }
+    if (vendor.has_supplied_assets) {
+      setBlockDialog({ type: 'delete-supplied', vendor });
+      return;
+    }
+    setPendingDelete(vendor);
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete || pendingDelete.status === 'Active' || pendingDelete.has_supplied_assets) {
+      return;
+    }
+    setDeleting(true);
     setError('');
     try {
-      await api(`/api/vendors/${vendor.id}`, { method: 'DELETE' });
-      if (editingId === vendor.id) closeForm();
+      await api(`/api/vendors/${pendingDelete.id}`, { method: 'DELETE' });
+      if (editingId === pendingDelete.id) closeForm();
+      setPendingDelete(null);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -250,7 +272,7 @@ export default function Vendors() {
                           className="icon-btn delete"
                           title="Delete"
                           aria-label={`Delete ${vendor.name}`}
-                          onClick={() => void onDelete(vendor)}
+                          onClick={() => requestDelete(vendor)}
                         >
                           <IconTrash />
                         </button>
@@ -264,6 +286,71 @@ export default function Vendors() {
         </table>
         </div>
       </section>
+
+      {blockDialog ? (
+        <div className="modal-backdrop" onClick={() => setBlockDialog(null)}>
+          <div
+            className="modal confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="vendor-block-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="confirm-kicker">Asset Management</p>
+            {blockDialog.type === 'delete-active' ? (
+              <>
+                <h3 id="vendor-block-title">Cannot delete this vendor</h3>
+                <p>
+                  {blockDialog.vendor.name} ({blockDialog.vendor.vendor_code}) is still{' '}
+                  <strong>Active</strong>. Change their status to Inactive first. Vendors that
+                  supplied assets stay on record so purchase history is kept.
+                </p>
+              </>
+            ) : (
+              <>
+                <h3 id="vendor-block-title">Cannot delete this vendor</h3>
+                <p>
+                  {blockDialog.vendor.name} ({blockDialog.vendor.vendor_code}) supplied assets that
+                  are still in the system. Keep this vendor so you can see what was bought from them.
+                  Set them Inactive if you no longer purchase from them.
+                </p>
+              </>
+            )}
+            <div className="form-actions">
+              <button type="button" className="btn primary" onClick={() => setBlockDialog(null)}>
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {pendingDelete ? (
+        <div className="modal-backdrop" onClick={() => !deleting && setPendingDelete(null)}>
+          <div
+            className="modal confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="vendor-delete-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="confirm-kicker">Asset Management</p>
+            <h3 id="vendor-delete-title">Remove vendor</h3>
+            <p>
+              Remove <strong>{pendingDelete.name}</strong> ({pendingDelete.vendor_code}) from Asset
+              Management? Use this only when they never supplied assets and are no longer needed.
+            </p>
+            <div className="form-actions">
+              <button type="button" className="btn" disabled={deleting} onClick={() => setPendingDelete(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn danger" disabled={deleting} onClick={() => void confirmDelete()}>
+                {deleting ? 'Removing…' : 'Remove'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

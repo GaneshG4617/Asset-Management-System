@@ -1028,17 +1028,24 @@ article.dash-stat.is-selected:hover {
   align-items: stretch;
 }
 
-.employee-detail {
+.employee-detail,
+.vendor-detail {
   display: grid;
   gap: 1rem;
 }
 
-.employee-profile .detail-list {
+.employee-profile .detail-list,
+.vendor-profile .detail-list {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.85rem 1.25rem;
 }
 
-.employee-profile .detail-list dd {
+.vendor-profile .detail-list {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.employee-profile .detail-list dd,
+.vendor-profile .detail-list dd {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
@@ -1059,6 +1066,39 @@ article.dash-stat.is-selected:hover {
 .employee-assets-table td:last-child {
   width: 8.5rem;
   white-space: nowrap;
+}
+
+.vendor-asset-group + .vendor-asset-group {
+  margin-top: 1.1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.vendor-asset-group h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0 0 0.65rem;
+  font-size: 0.95rem;
+}
+
+.vendor-assets-table th,
+.vendor-assets-table td {
+  text-align: left;
+  padding: 0.75rem 0.65rem;
+}
+
+.vendor-assets-table th:nth-child(2),
+.vendor-assets-table td:nth-child(2) {
+  width: 9.5rem;
+  white-space: nowrap;
+}
+
+.vendor-assets-table th:last-child,
+.vendor-assets-table td:last-child {
+  width: 8.5rem;
+  white-space: nowrap;
+  text-align: center;
 }
 
 .assignment-kind {
@@ -2977,6 +3017,7 @@ label.checkbox {
   }
 
   .employee-profile .detail-list,
+  .vendor-profile .detail-list,
   .info-tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -3039,6 +3080,7 @@ label.checkbox {
   .form-grid,
   .modal.form-modal form.form-grid,
   .employee-profile .detail-list,
+  .vendor-profile .detail-list,
   .info-tiles,
   .warranty-banner {
     grid-template-columns: 1fr;
@@ -3067,6 +3109,7 @@ label.checkbox {
   .assets-table,
   .assignments-table,
   .employee-assets-table,
+  .vendor-assets-table,
   .employees-table,
   .vendors-table,
   .repairs-table,
@@ -3081,6 +3124,8 @@ label.checkbox {
   .assignments-table td,
   .employee-assets-table th,
   .employee-assets-table td,
+  .vendor-assets-table th,
+  .vendor-assets-table td,
   .employees-table th,
   .employees-table td,
   .vendors-table th,

@@ -36,6 +36,7 @@ from app.services.attachments import delete_attachment, load_attachment, save_at
 from app.services.codes import next_asset_code, resolve_or_create_asset_type
 from app.services.history import append_history
 from app.services.labels import format_asset_type_name, is_other_asset_type
+from app.services.vendors import require_purchasable_vendor
 from app.services.warranty import apply_warranty, warranty_status
 
 router = APIRouter(prefix="/api/assets", tags=["assets"])
@@ -259,8 +260,7 @@ def create_asset(
 
     if db.query(Asset).filter(Asset.serial_number == body.serial_number).first():
         raise HTTPException(status_code=400, detail="Serial number already exists")
-    if body.vendor_id and not db.query(Vendor).filter(Vendor.id == body.vendor_id).first():
-        raise HTTPException(status_code=400, detail="Invalid vendor")
+    vendor = require_purchasable_vendor(db, body.vendor_id)
 
     code = next_asset_code(db, asset_type)
     asset = Asset(
@@ -287,10 +287,7 @@ def create_asset(
         spec = AssetSpecification(asset_id=asset.id, **body.specifications.model_dump())
         db.add(spec)
 
-    vendor_name = ""
-    if body.vendor_id:
-        v = db.query(Vendor).filter(Vendor.id == body.vendor_id).first()
-        vendor_name = v.name if v else ""
+    vendor_name = vendor.name if vendor else ""
 
     performed_by = current_user.full_name
     append_history(

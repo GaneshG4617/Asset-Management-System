@@ -837,7 +837,9 @@ export default function AssetForm() {
               <SearchableSelect
                 value={form.vendor_id}
                 placeholder="Select vendor"
-                options={vendors.map((v) => ({ value: String(v.id), label: v.name }))}
+                options={vendors
+                  .filter((v) => v.status === 'Active' || String(v.id) === form.vendor_id)
+                  .map((v) => ({ value: String(v.id), label: v.name }))}
                 onChange={(vendor_id) => setForm({ ...form, vendor_id })}
               />
             </label>

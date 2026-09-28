@@ -1,20 +1,42 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
-import type { VendorDetail as VendorDetailType } from '../types';
+import TableRowLink from '../components/TableRowLink';
+import { assignedAssetTypeName, formatBrandModel } from '../format';
+import type { VendorDetail as VendorDetailType, VendorPurchasedAsset } from '../types';
+
+function groupPurchasedAssets(assets: VendorPurchasedAsset[]) {
+  const groups = new Map<string, VendorPurchasedAsset[]>();
+  for (const asset of assets) {
+    const type = assignedAssetTypeName(asset);
+    const list = groups.get(type) ?? [];
+    list.push(asset);
+    groups.set(type, list);
+  }
+  return [...groups.entries()].sort(([left], [right]) => left.localeCompare(right));
+}
 
 export default function VendorDetail() {
   const { id } = useParams();
   const [vendor, setVendor] = useState<VendorDetailType | null>(null);
   const [error, setError] = useState('');
+  const [showAllHistory, setShowAllHistory] = useState(false);
 
   useEffect(() => {
     api<VendorDetailType>(`/api/vendors/${id}`)
       .then(setVendor)
       .catch((e) => setError(e.message));
   }, [id]);
+
+  const groupedAssets = useMemo(
+    () => (vendor ? groupPurchasedAssets(vendor.assets) : []),
+    [vendor],
+  );
+  const history = vendor?.history ?? [];
+  const visibleHistory = showAllHistory ? history : history.slice(0, 3);
+  const extraHistory = Math.max(0, history.length - 3);
 
   if (error) return <div className="alert error">{error}</div>;
   if (!vendor) return <p className="muted">Loading…</p>;
@@ -23,16 +45,16 @@ export default function VendorDetail() {
     <div>
       <PageHeader
         title={vendor.name}
-        subtitle={vendor.vendor_code}
+        subtitle={`${vendor.vendor_code}${vendor.contact_person ? ` · ${vendor.contact_person}` : ''}`}
         actions={
           <Link className="btn" to="/vendors">
             Back
           </Link>
         }
       />
-      <div className="two-col">
-        <section className="panel">
-          <h2>Contact</h2>
+      <div className="vendor-detail">
+        <section className="panel vendor-profile">
+          <h2>Vendor details</h2>
           <dl className="detail-list">
             <div>
               <dt>Contact person</dt>
@@ -62,37 +84,107 @@ export default function VendorDetail() {
             </div>
           </dl>
         </section>
+
         <section className="panel">
-          <h2>Supplied assets</h2>
+          <div className="panel-toolbar">
+            <h2>Purchased assets</h2>
+            {vendor.assets.length > 0 ? (
+              <span className="muted">
+                {vendor.assets.length} asset{vendor.assets.length === 1 ? '' : 's'} bought from this vendor
+              </span>
+            ) : null}
+          </div>
           {vendor.assets.length === 0 ? (
-            <p className="muted">No assets from this vendor.</p>
+            <p className="muted">No assets have been bought from this vendor.</p>
           ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Asset</th>
-                  <th>Model</th>
-                  <th>Purchase</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {vendor.assets.map((a) => (
-                  <tr key={a.asset_id}>
-                    <td>
-                      <Link to={`/assets/${a.asset_id}`}>{a.asset_code}</Link>
-                    </td>
-                    <td>
-                      {a.brand} {a.model}
-                    </td>
-                    <td>{a.purchase_date || '—'}</td>
-                    <td>
-                      <StatusBadge status={a.status} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            groupedAssets.map(([type, assets]) => (
+              <div key={type} className="vendor-asset-group">
+                <h3>
+                  {type}
+                  <span className="muted">
+                    {assets.length} {assets.length === 1 ? 'item' : 'items'}
+                  </span>
+                </h3>
+                <div className="table-scroll">
+                  <table className="vendor-assets-table">
+                    <thead>
+                      <tr>
+                        <th>Asset</th>
+                        <th>Purchase date</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {assets.map((asset) => (
+                        <TableRowLink key={asset.asset_id} to={`/assets/${asset.asset_id}`}>
+                          <td>
+                            <Link to={`/assets/${asset.asset_id}`}>{asset.asset_code}</Link>
+                            <div className="muted">{formatBrandModel(asset.brand, asset.model) || '—'}</div>
+                          </td>
+                          <td>{asset.purchase_date || '—'}</td>
+                          <td>
+                            <StatusBadge status={asset.status} />
+                          </td>
+                        </TableRowLink>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))
+          )}
+        </section>
+
+        <section className="panel">
+          <div className="panel-toolbar">
+            <h2>Purchase history</h2>
+            {history.length > 0 ? (
+              <span className="muted">
+                {history.length} event{history.length === 1 ? '' : 's'}
+              </span>
+            ) : null}
+          </div>
+          {history.length === 0 ? (
+            <p className="muted">No purchase or receive events recorded for this vendor.</p>
+          ) : (
+            <>
+              <div className={`timeline-scroll${showAllHistory && extraHistory > 0 ? ' is-expanded' : ''}`}>
+                <ol className="timeline">
+                  {visibleHistory.map((event) => (
+                    <li key={event.id}>
+                      <div className="timeline-body">
+                        <div className="timeline-meta">
+                          <strong>{event.action.replaceAll('_', ' ')}</strong>
+                          <span className="timeline-date">
+                            {event.timestamp ? new Date(event.timestamp).toLocaleString() : '—'}
+                          </span>
+                        </div>
+                        <p>
+                          <Link to={`/assets/${event.asset_id}`}>{event.asset_code}</Link>
+                          {` · ${assignedAssetTypeName(event)}`}
+                          {formatBrandModel(event.brand, event.model)
+                            ? ` · ${formatBrandModel(event.brand, event.model)}`
+                            : ''}
+                        </p>
+                        <p>{event.description}</p>
+                        {event.performed_by ? (
+                          <small className="muted">by {event.performed_by}</small>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+              {extraHistory > 0 ? (
+                <button
+                  type="button"
+                  className="btn compact timeline-more"
+                  onClick={() => setShowAllHistory((open) => !open)}
+                >
+                  {showAllHistory ? 'Show less' : `Show more (${extraHistory} more)`}
+                </button>
+              ) : null}
+            </>
           )}
         </section>
       </div>

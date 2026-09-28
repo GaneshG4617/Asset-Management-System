@@ -3,16 +3,26 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import require_read, require_write
-from app.models.asset import Asset
+from app.models.asset import Asset, AssetHistory, AssetType
 from app.models.user import User
 from app.models.vendor import Vendor
-from app.schemas.vendor import VendorAssetSummary, VendorCreate, VendorDetail, VendorOut, VendorUpdate
+from app.schemas.vendor import (
+    VendorAssetSummary,
+    VendorCreate,
+    VendorDetail,
+    VendorHistoryEvent,
+    VendorListOut,
+    VendorOut,
+    VendorUpdate,
+)
 from app.services.codes import next_vendor_code
+from app.services.labels import format_asset_type_name
+from app.services.vendors import vendor_has_supplied_assets, vendor_supplied_counts
 
 router = APIRouter(prefix="/api/vendors", tags=["vendors"])
 
 
-@router.get("", response_model=list[VendorOut])
+@router.get("", response_model=list[VendorListOut])
 def list_vendors(
     q: str | None = Query(None),
     status: str | None = None,
@@ -32,7 +42,14 @@ def list_vendors(
         )
     if status:
         query = query.filter(Vendor.status == status)
-    return query.order_by(Vendor.name).all()
+    vendors = query.order_by(Vendor.name).all()
+    counts = vendor_supplied_counts(db)
+    result = []
+    for vendor in vendors:
+        row = VendorListOut.model_validate(vendor)
+        row.has_supplied_assets = counts.get(vendor.id, 0) > 0
+        result.append(row)
+    return result
 
 
 @router.post("", response_model=VendorOut, status_code=201)
@@ -69,7 +86,24 @@ def get_vendor(
     vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
     if not vendor:
         raise HTTPException(status_code=404, detail="Vendor not found")
-    assets = db.query(Asset).filter(Asset.vendor_id == vendor_id).order_by(Asset.asset_code).all()
+    asset_rows = (
+        db.query(Asset, AssetType)
+        .join(AssetType, AssetType.id == Asset.asset_type_id)
+        .filter(Asset.vendor_id == vendor_id)
+        .order_by(AssetType.name, Asset.asset_code)
+        .all()
+    )
+    history_rows = (
+        db.query(AssetHistory, Asset, AssetType)
+        .join(Asset, Asset.id == AssetHistory.asset_id)
+        .join(AssetType, AssetType.id == Asset.asset_type_id)
+        .filter(
+            Asset.vendor_id == vendor_id,
+            AssetHistory.action.in_(("PURCHASED", "RECEIVED")),
+        )
+        .order_by(AssetHistory.created_at.desc())
+        .all()
+    )
     return VendorDetail(
         id=vendor.id,
         vendor_code=vendor.vendor_code,
@@ -83,14 +117,30 @@ def get_vendor(
         created_at=vendor.created_at,
         assets=[
             VendorAssetSummary(
-                asset_id=a.id,
-                asset_code=a.asset_code,
-                brand=a.brand,
-                model=a.model,
-                purchase_date=a.purchase_date.isoformat() if a.purchase_date else None,
-                status=a.status,
+                asset_id=asset.id,
+                asset_code=asset.asset_code,
+                asset_type_name=format_asset_type_name(atype.name),
+                brand=asset.brand,
+                model=asset.model,
+                purchase_date=asset.purchase_date.isoformat() if asset.purchase_date else None,
+                status=asset.status,
             )
-            for a in assets
+            for asset, atype in asset_rows
+        ],
+        history=[
+            VendorHistoryEvent(
+                id=event.id,
+                asset_id=asset.id,
+                asset_code=asset.asset_code,
+                asset_type_name=format_asset_type_name(atype.name),
+                brand=asset.brand,
+                model=asset.model,
+                action=event.action,
+                description=event.description,
+                performed_by=event.performed_by,
+                timestamp=event.created_at,
+            )
+            for event, asset, atype in history_rows
         ],
     )
 
@@ -134,6 +184,18 @@ def delete_vendor(
     vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
     if not vendor:
         raise HTTPException(status_code=404, detail="Vendor not found")
-    db.query(Asset).filter(Asset.vendor_id == vendor_id).update({Asset.vendor_id: None})
+
+    if (vendor.status or "").strip().lower() != "inactive":
+        raise HTTPException(
+            status_code=400,
+            detail="Set this vendor to Inactive before deleting them.",
+        )
+
+    if vendor_has_supplied_assets(db, vendor_id):
+        raise HTTPException(
+            status_code=400,
+            detail="This vendor supplied assets. Keep the record for purchase history.",
+        )
+
     db.delete(vendor)
     db.commit()

@@ -5,9 +5,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.models.asset import Asset, AssetSpecification
-from app.models.vendor import Vendor
 from app.schemas.asset import AssetUpdate
 from app.services.history import append_history
+from app.services.vendors import require_purchasable_vendor
 from app.services.warranty import apply_warranty
 
 ASSET_FIELDS = (
@@ -69,8 +69,8 @@ def persist_asset_edit(db: Session, asset_id: int, body: AssetUpdate, performed_
         )
         if exists:
             raise HTTPException(status_code=400, detail="Serial number already exists")
-    if data.get("vendor_id") and not db.query(Vendor).filter(Vendor.id == data["vendor_id"]).first():
-        raise HTTPException(status_code=400, detail="Invalid vendor")
+    if "vendor_id" in data:
+        require_purchasable_vendor(db, data["vendor_id"], current_vendor_id=asset.vendor_id)
     for key in ("brand", "model"):
         if key in data:
             value = (data[key] or "").strip()
