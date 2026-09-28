@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
+from app.models.asset import Asset, AssetHistory
 from app.models.employee import Employee
+from app.services.history import append_history
 
 
 @pytest.mark.integration
@@ -106,6 +110,59 @@ def test_delete_employee_blocked_when_assigned(
     response = client.delete(f"/api/employees/{employee_a.id}", headers=auth_headers)
     assert response.status_code == 400
     assert "Return all assigned assets" in response.json()["detail"]
+
+
+@pytest.mark.integration
+def test_delete_employee_with_immutable_history(
+    client: TestClient,
+    auth_headers: dict,
+    db: Session,
+    employee_b: Employee,
+    available_asset: Asset,
+):
+    db.execute(
+        text(
+            """
+            CREATE OR REPLACE FUNCTION prevent_history_mutation()
+            RETURNS TRIGGER AS $$
+            BEGIN
+                RAISE EXCEPTION 'asset_history is immutable — append new events only';
+            END;
+            $$ LANGUAGE plpgsql
+            """
+        )
+    )
+    db.execute(text("DROP TRIGGER IF EXISTS trg_asset_history_no_update ON asset_history"))
+    db.execute(
+        text(
+            """
+            CREATE TRIGGER trg_asset_history_no_update
+            BEFORE UPDATE ON asset_history
+            FOR EACH ROW EXECUTE PROCEDURE prevent_history_mutation()
+            """
+        )
+    )
+    append_history(
+        db,
+        asset_id=available_asset.id,
+        action="ASSIGNED",
+        description=f"Assigned to {employee_b.name} ({employee_b.employee_code})",
+        performed_by="Admin User",
+        to_employee_id=employee_b.id,
+    )
+    db.commit()
+    try:
+        response = client.delete(f"/api/employees/{employee_b.id}", headers=auth_headers)
+        assert response.status_code == 204, response.text
+        listed = client.get("/api/employees", headers=auth_headers)
+        assert all(e["id"] != employee_b.id for e in listed.json())
+
+        leftover = db.query(AssetHistory).filter(AssetHistory.asset_id == available_asset.id).all()
+        assert leftover
+        assert all(row.to_employee_id != employee_b.id for row in leftover)
+    finally:
+        db.execute(text("DROP TRIGGER IF EXISTS trg_asset_history_no_update ON asset_history"))
+        db.commit()
 
 
 @pytest.mark.integration

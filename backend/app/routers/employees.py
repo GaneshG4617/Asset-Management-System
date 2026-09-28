@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import require_read, require_write
-from app.models.asset import Asset, AssetAssignment, AssetHistory, AssetReturn, AssetType, AssignmentMember
+from app.models.asset import Asset, AssetAssignment, AssetReturn, AssetType, AssignmentMember
 from app.models.employee import Employee
 from app.models.user import User
 from app.schemas.employee import (
@@ -14,6 +14,7 @@ from app.schemas.employee import (
     EmployeeOut,
     EmployeeUpdate,
 )
+from app.services.employees import detach_employee_from_history
 from app.services.labels import format_asset_type_name
 router = APIRouter(prefix="/api/employees", tags=["employees"])
 
@@ -232,12 +233,7 @@ def delete_employee(
             detail="Return all assigned assets before deleting this employee.",
         )
 
-    db.query(AssetHistory).filter(AssetHistory.from_employee_id == employee_id).update(
-        {AssetHistory.from_employee_id: None}
-    )
-    db.query(AssetHistory).filter(AssetHistory.to_employee_id == employee_id).update(
-        {AssetHistory.to_employee_id: None}
-    )
+    detach_employee_from_history(db, employee_id)
     db.query(AssetReturn).filter(AssetReturn.employee_id == employee_id).delete()
     db.query(AssignmentMember).filter(AssignmentMember.employee_id == employee_id).delete()
     db.query(AssetAssignment).filter(AssetAssignment.employee_id == employee_id).delete()
