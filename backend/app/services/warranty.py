@@ -27,5 +27,20 @@ def warranty_status(expiry: date | None, today: date | None = None) -> str:
     return "ACTIVE"
 
 
+def warranty_days_remaining(expiry: date | None, today: date | None = None) -> int | None:
+    """Calendar days from the server date until warranty expiry.
+
+    None when no expiry is recorded. Zero means the warranty ends today.
+    A negative value means it has already expired.
+    """
+    if not isinstance(expiry, date):
+        return None
+    on = today if isinstance(today, date) else date.today()
+    try:
+        return (expiry - on).days
+    except (TypeError, OverflowError):
+        return None
+
+
 def apply_warranty(asset) -> None:
     asset.warranty_expiry_date = compute_warranty_expiry(asset.purchase_date, asset.warranty_months)

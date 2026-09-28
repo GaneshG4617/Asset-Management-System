@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, downloadFile, fetchAuthorizedBlob, triggerBlobDownload } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { formatAssetTypeName, warrantyPeriodLabel } from '../format';
+import AssetSnapshot from '../components/AssetSnapshot';
 import AssignmentTarget, { sameDepartment, type AssignmentKind } from '../components/AssignmentTarget';
 import AttachmentDropzone, {
   AttachmentPreview,
@@ -422,6 +423,8 @@ export default function AssetDetail() {
         }
       />
       {error ? <div className="alert error">{error}</div> : null}
+
+      <AssetSnapshot asset={asset} />
 
       <div className="asset-hero panel">
         <div>

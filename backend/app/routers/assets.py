@@ -29,6 +29,7 @@ from app.schemas.asset import (
     AttachmentOut,
     CurrentAssignmentOut,
     HistoryOut,
+    RepairSummaryOut,
 )
 from app.services.asset_edit import persist_asset_edit
 from app.services.assignment_support import holder_code, holder_name, member_outs
@@ -36,8 +37,9 @@ from app.services.attachments import delete_attachment, load_attachment, save_at
 from app.services.codes import next_asset_code, resolve_or_create_asset_type
 from app.services.history import append_history
 from app.services.labels import format_asset_type_name, is_other_asset_type
+from app.services.repairs import summarize_repairs
 from app.services.vendors import require_purchasable_vendor
-from app.services.warranty import apply_warranty, warranty_status
+from app.services.warranty import apply_warranty, warranty_days_remaining, warranty_status
 
 router = APIRouter(prefix="/api/assets", tags=["assets"])
 
@@ -380,6 +382,8 @@ def get_asset(
             )
         )
 
+    repair_count, repair_total = summarize_repairs(db, asset.id)
+
     return AssetDetail(
         id=asset.id,
         asset_code=asset.asset_code,
@@ -403,6 +407,8 @@ def get_asset(
         warranty_months=asset.warranty_months,
         warranty_expiry_date=asset.warranty_expiry_date,
         warranty_status=warranty_status(asset.warranty_expiry_date),
+        warranty_days_remaining=warranty_days_remaining(asset.warranty_expiry_date),
+        repair_summary=RepairSummaryOut(count=repair_count, total_cost=repair_total),
         specifications=AssetSpecOut.model_validate(asset.specification) if asset.specification else None,
         current_assignment=current,
         attachments=[AttachmentOut.model_validate(row) for row in asset.attachments],

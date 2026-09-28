@@ -88,6 +88,54 @@ export function warrantyPeriodLabel(months?: number | null) {
   return WARRANTY_PERIODS.find((period) => period.months === months)?.label ?? `${months} months`;
 }
 
+const SNAPSHOT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function formatSnapshotDate(value?: string | null) {
+  if (!value?.trim()) return 'Not available';
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  if (!match) return 'Not available';
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
+  ) {
+    return 'Not available';
+  }
+  return `${String(day).padStart(2, '0')}-${SNAPSHOT_MONTHS[month - 1]}-${year}`;
+}
+
+export function formatInr(value?: string | number | null) {
+  if (value == null || value === '') return 'Not available';
+  const amount = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(amount)) return 'Not available';
+  const hasPaise = Math.round(Math.abs(amount) * 100) % 100 !== 0;
+  const formatted = new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: hasPaise ? 2 : 0,
+    maximumFractionDigits: hasPaise ? 2 : 0,
+  }).format(amount);
+  return `₹${formatted}`;
+}
+
+export function friendlyStatus(status?: string | null) {
+  const raw = status?.trim();
+  if (!raw) return 'Not specified';
+  return raw
+    .split('_')
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ');
+}
+
+export function warrantyRemainingLabel(days?: number | null) {
+  if (days == null || days < 0) return null;
+  if (days === 0) return 'Expires today';
+  return days === 1 ? '1 day remaining' : `${days} days remaining`;
+}
+
 export function addMonths(isoDate: string, months: number) {
   const [year, month, day] = isoDate.split('-').map(Number);
   if (!year || !month || !day) return '';

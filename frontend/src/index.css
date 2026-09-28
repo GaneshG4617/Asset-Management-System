@@ -2330,6 +2330,64 @@ a.member-chip:hover {
   height: 19px;
 }
 
+.asset-snapshot .snapshot-identity h2 {
+  font-size: 1.28rem;
+}
+
+.snapshot-code {
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.82rem;
+  letter-spacing: 0.02em;
+}
+
+.snapshot-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin: 0;
+}
+
+.snapshot-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  min-width: 0;
+  padding: 0.78rem 0.85rem;
+  background: linear-gradient(180deg, #f8fbfd, #eef6fa);
+  border: 1px solid #d5e6ef;
+  border-radius: 12px;
+}
+
+.snapshot-grid dt {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.snapshot-grid dd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.96rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.snapshot-sub {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
 .warranty-banner {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3018,7 +3076,8 @@ label.checkbox {
 
   .employee-profile .detail-list,
   .vendor-profile .detail-list,
-  .info-tiles {
+  .info-tiles,
+  .snapshot-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -3082,7 +3141,8 @@ label.checkbox {
   .employee-profile .detail-list,
   .vendor-profile .detail-list,
   .info-tiles,
-  .warranty-banner {
+  .warranty-banner,
+  .snapshot-grid {
     grid-template-columns: 1fr;
   }
 

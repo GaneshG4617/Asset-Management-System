@@ -10,7 +10,11 @@ import {
   isOtherAssetType,
   isPdfAttachment,
   typeNameFromAssetCode,
+  formatInr,
+  formatSnapshotDate,
+  friendlyStatus,
   warrantyPeriodLabel,
+  warrantyRemainingLabel,
 } from './format';
 
 describe('formatAssetTypeName', () => {
@@ -106,6 +110,65 @@ describe('warrantyPeriodLabel', () => {
 
   it('falls back to a generic "N months" label for unknown durations', () => {
     expect(warrantyPeriodLabel(18)).toBe('18 months');
+  });
+});
+
+describe('formatSnapshotDate', () => {
+  it('formats an ISO date as day-Mon-year', () => {
+    expect(formatSnapshotDate('2025-04-10')).toBe('10-Apr-2025');
+  });
+
+  it('returns Not available for missing or invalid dates', () => {
+    expect(formatSnapshotDate(null)).toBe('Not available');
+    expect(formatSnapshotDate('')).toBe('Not available');
+    expect(formatSnapshotDate('not-a-date')).toBe('Not available');
+    expect(formatSnapshotDate('2025-02-31')).toBe('Not available');
+  });
+});
+
+describe('formatInr', () => {
+  it('formats whole rupee amounts with Indian grouping', () => {
+    expect(formatInr(80000)).toBe('₹80,000');
+    expect(formatInr('18500.00')).toBe('₹18,500');
+    expect(formatInr(0)).toBe('₹0');
+  });
+
+  it('keeps paise when the amount is not a whole rupee', () => {
+    expect(formatInr('72000.50')).toBe('₹72,000.50');
+  });
+
+  it('returns Not available when the amount is unknown', () => {
+    expect(formatInr(null)).toBe('Not available');
+    expect(formatInr(undefined)).toBe('Not available');
+    expect(formatInr('')).toBe('Not available');
+    expect(formatInr('abc')).toBe('Not available');
+  });
+});
+
+describe('friendlyStatus', () => {
+  it('turns asset status enums into readable labels', () => {
+    expect(friendlyStatus('UNDER_REPAIR')).toBe('Under Repair');
+    expect(friendlyStatus('ASSIGNED')).toBe('Assigned');
+    expect(friendlyStatus('DUMPED')).toBe('Dumped');
+  });
+
+  it('returns Not specified when status is missing', () => {
+    expect(friendlyStatus(null)).toBe('Not specified');
+    expect(friendlyStatus('  ')).toBe('Not specified');
+  });
+});
+
+describe('warrantyRemainingLabel', () => {
+  it('describes remaining days', () => {
+    expect(warrantyRemainingLabel(560)).toBe('560 days remaining');
+    expect(warrantyRemainingLabel(1)).toBe('1 day remaining');
+    expect(warrantyRemainingLabel(0)).toBe('Expires today');
+  });
+
+  it('hides a remaining line when warranty is missing or already expired', () => {
+    expect(warrantyRemainingLabel(null)).toBeNull();
+    expect(warrantyRemainingLabel(undefined)).toBeNull();
+    expect(warrantyRemainingLabel(-3)).toBeNull();
   });
 });
 

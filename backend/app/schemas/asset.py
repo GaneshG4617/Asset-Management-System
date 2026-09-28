@@ -162,6 +162,13 @@ class HistoryOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class RepairSummaryOut(BaseModel):
+    """Totals derived from asset_repairs. Not stored on the asset row."""
+
+    count: int = 0
+    total_cost: Decimal | None = None
+
+
 class AssetDetail(BaseModel):
     id: int
     asset_code: str
@@ -181,6 +188,8 @@ class AssetDetail(BaseModel):
     warranty_months: int | None = None
     warranty_expiry_date: date | None = None
     warranty_status: str = "NONE"
+    warranty_days_remaining: int | None = None
+    repair_summary: RepairSummaryOut = Field(default_factory=RepairSummaryOut)
     specifications: AssetSpecOut | None = None
     current_assignment: CurrentAssignmentOut | None = None
     attachments: list[AttachmentOut] = []

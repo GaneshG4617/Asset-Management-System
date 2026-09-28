@@ -30,10 +30,10 @@ const LABELS: Record<string, string> = {
   NONE: 'No warranty',
 };
 
-export default function StatusBadge({ status }: { status: string }) {
+export default function StatusBadge({ status, label }: { status: string; label?: string }) {
   return (
     <span className={`badge ${COLORS[status] || 'badge-slate'}`}>
-      {LABELS[status] ?? status.replaceAll('_', ' ')}
+      {label || LABELS[status] || status.replaceAll('_', ' ')}
     </span>
   );
 }

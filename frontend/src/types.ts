@@ -175,6 +175,11 @@ export interface AssetDetail {
   warranty_months: number | null;
   warranty_expiry_date: string | null;
   warranty_status: WarrantyStatus;
+  warranty_days_remaining?: number | null;
+  repair_summary?: {
+    count: number;
+    total_cost: string | number | null;
+  } | null;
   attachments: AssetAttachment[];
   specifications: AssetSpec | null;
   current_assignment: {
