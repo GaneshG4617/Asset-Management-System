@@ -10,6 +10,7 @@ import AttachmentDropzone, {
 } from '../components/AttachmentDropzone';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
+import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetAttachment, AssetDetail as AssetDetailType, AssetSpec, Employee } from '../types';
 
 type Modal = 'return' | 'reassign' | 'repair' | 'dump' | null;
@@ -205,6 +206,21 @@ export default function AssetDetail() {
     Promise.all(requests).catch((e) => setError(e.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  useSilentRefresh(() => {
+    if (!id) return;
+    const requests: Promise<unknown>[] = [load()];
+    if (canRead('employees')) {
+      requests.push(
+        api<Employee[]>('/api/employees').then((emps) =>
+          setEmployees(emps.filter((e) => e.status === 'Active')),
+        ),
+      );
+    }
+    return Promise.all(requests)
+      .then(() => setError(''))
+      .catch(() => undefined);
+  });
 
   async function submitReturn(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();

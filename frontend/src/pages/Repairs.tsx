@@ -9,6 +9,7 @@ import SearchBar from '../components/SearchBar';
 import SearchableSelect from '../components/SearchableSelect';
 import StatusBadge from '../components/StatusBadge';
 import { matchesSearch } from '../search';
+import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, Repair, Vendor } from '../types';
 
 export default function Repairs() {
@@ -39,11 +40,14 @@ export default function Repairs() {
     setItems(repairs);
     setAssets(allAssets.filter((a) => !['DUMPED', 'UNDER_REPAIR'].includes(a.status)));
     setVendors(allVendors);
+    setError('');
   }
 
   useEffect(() => {
     void load().catch((e) => setError(e.message));
   }, []);
+
+  useSilentRefresh(() => load().catch(() => undefined));
 
   const visible = useMemo(
     () =>

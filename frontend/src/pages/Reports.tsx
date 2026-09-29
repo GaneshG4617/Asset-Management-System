@@ -5,6 +5,7 @@ import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
 import { matchesSearch } from '../search';
+import { useSilentRefresh } from '../refresh/useSilentRefresh';
 
 function isStatusColumn(name: string) {
   return name.toLowerCase().includes('status');
@@ -17,7 +18,12 @@ function isMembersColumn(name: string) {
 const MEMBERS_PREVIEW_COUNT = 2;
 
 function columnLabel(name: string) {
-  return name.replaceAll('_', ' ');
+  const labels: Record<string, string> = {
+    ram: 'RAM',
+    ssd: 'SSD',
+    generation: 'Generation',
+  };
+  return labels[name] ?? name.replaceAll('_', ' ');
 }
 
 const REPORTS = [
@@ -88,22 +94,26 @@ export default function Reports() {
   const [statusFilter, setStatusFilter] = useState('');
   const [expandedMembers, setExpandedMembers] = useState<Set<string>>(new Set());
 
-  async function load(key: ReportKey, nextPeriod: Period = period) {
-    setActive(key);
-    setPeriod(nextPeriod);
-    if (key !== active || nextPeriod !== period) setQ('');
-    setStatusFilter('');
-    setLoading(true);
-    setError('');
-    setExpandedMembers(new Set());
+  async function load(key: ReportKey, nextPeriod: Period = period, silent = false) {
+    if (!silent) {
+      setActive(key);
+      setPeriod(nextPeriod);
+      if (key !== active || nextPeriod !== period) setQ('');
+      setStatusFilter('');
+      setLoading(true);
+      setError('');
+      setExpandedMembers(new Set());
+    }
     try {
       const data = await api<Record<string, string>[]>(reportQuery(key, nextPeriod));
       setRows(data);
+      if (silent) setError('');
     } catch (err) {
+      if (silent) return;
       setError(err instanceof Error ? err.message : 'Failed');
       setRows([]);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
@@ -119,6 +129,8 @@ export default function Reports() {
   useEffect(() => {
     void load('complete-assets', 'all');
   }, []);
+
+  useSilentRefresh(() => load(active, period, true));
 
   async function download(format: 'xlsx' | 'pdf') {
     setDownloadOpen(false);

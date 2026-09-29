@@ -5,6 +5,7 @@ import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import TableRowLink from '../components/TableRowLink';
 import { assignedAssetTypeName, formatBrandModel } from '../format';
+import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { VendorDetail as VendorDetailType, VendorPurchasedAsset } from '../types';
 
 function groupPurchasedAssets(assets: VendorPurchasedAsset[]) {
@@ -29,6 +30,16 @@ export default function VendorDetail() {
       .then(setVendor)
       .catch((e) => setError(e.message));
   }, [id]);
+
+  useSilentRefresh(() => {
+    if (!id) return;
+    return api<VendorDetailType>(`/api/vendors/${id}`)
+      .then((next) => {
+        setVendor(next);
+        setError('');
+      })
+      .catch(() => undefined);
+  });
 
   const groupedAssets = useMemo(
     () => (vendor ? groupPurchasedAssets(vendor.assets) : []),

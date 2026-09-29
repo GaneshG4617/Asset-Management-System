@@ -1,11 +1,21 @@
-"""Unit tests for report download heading visibility."""
+"""Unit tests for report download heading visibility and spec columns."""
 
 from io import BytesIO
+from types import SimpleNamespace
 
 import pytest
 from openpyxl import load_workbook
 
-from app.routers.reports import HEADER_TEXT, _pdf_bytes, _xlsx_bytes
+from app.routers.reports import (
+    HEADER_TEXT,
+    _generation_cell,
+    _pdf_bytes,
+    _pdf_col_widths,
+    _ram_cell,
+    _ssd_cell,
+    _xlsx_bytes,
+    _xlsx_col_width,
+)
 
 HEADERS = ["Asset ID", "Asset Type", "Brand"]
 ROWS = [["AST-00001", "Laptop", "Dell"]]
@@ -30,3 +40,80 @@ def test_pdf_export_builds_file():
     pdf = _pdf_bytes("Complete Asset Report", HEADERS, ROWS)
     assert pdf.startswith(b"%PDF")
     assert len(pdf) > 500
+
+
+@pytest.mark.unit
+def test_spec_columns_use_saved_values():
+    spec = SimpleNamespace(
+        ram="16 GB",
+        ram_type="DDR5",
+        storage="512 GB",
+        storage_type="NVMe SSD",
+        storage_capacity=None,
+        generation="13th Gen",
+    )
+    assert _ram_cell(spec) == "16 GB DDR5"
+    assert _ssd_cell(spec) == "512 GB NVMe SSD"
+    assert _generation_cell(spec) == "13th Gen"
+
+
+@pytest.mark.unit
+def test_spec_columns_are_empty_without_specs():
+    assert _ram_cell(None) == ""
+    assert _ssd_cell(None) == ""
+    assert _generation_cell(None) == ""
+
+
+@pytest.mark.unit
+def test_ssd_column_uses_storage_capacity_for_drive_assets():
+    spec = SimpleNamespace(
+        ram=None,
+        ram_type=None,
+        storage=None,
+        storage_type="SSD",
+        storage_capacity="1 TB",
+        generation=None,
+    )
+    assert _ssd_cell(spec) == "1 TB SSD"
+    assert _ram_cell(spec) == ""
+    assert _generation_cell(spec) == ""
+
+
+@pytest.mark.unit
+def test_ram_column_uses_capacity_for_memory_modules():
+    spec = SimpleNamespace(
+        ram=None,
+        ram_type="DDR4",
+        storage=None,
+        storage_type=None,
+        storage_capacity="16 GB",
+        generation=None,
+    )
+    assert _ram_cell(spec) == "16 GB DDR4"
+    assert _ssd_cell(spec) == ""
+
+
+@pytest.mark.unit
+def test_xlsx_keeps_spec_values_on_one_line():
+    headers = ["Asset ID", "RAM", "SSD", "Generation"]
+    rows = [["AST-CPU-00001", "16 GB DDR4", "512 GB SSD", "8th Gen"]]
+    wb = load_workbook(BytesIO(_xlsx_bytes("Complete Asset Report", headers, rows)))
+    ws = wb.active
+    assert ws["B2"].value == "16 GB DDR4"
+    assert ws["B2"].alignment.wrap_text is not True
+    assert ws["B1"].alignment.wrap_text is not True
+    assert ws.column_dimensions["B"].width >= 16
+    assert ws.column_dimensions["C"].width >= 16
+    assert _xlsx_col_width("RAM", len("16 GB DDR4")) >= 16
+
+
+@pytest.mark.unit
+def test_pdf_gives_spec_columns_room_for_one_line():
+    headers = ["Asset ID", "RAM", "SSD", "Generation"]
+    rows = [["AST-CPU-00001", "16 GB DDR4", "512 GB SSD", "8th Gen"]]
+    widths = _pdf_col_widths(headers, rows, 700)
+    ram_width = widths[headers.index("RAM")]
+    ssd_width = widths[headers.index("SSD")]
+    assert ram_width >= 62
+    assert ssd_width >= 62
+    assert abs(sum(widths) - 700) < 1
