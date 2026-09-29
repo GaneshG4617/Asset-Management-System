@@ -7,7 +7,7 @@ from xml.sax.saxutils import escape
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
@@ -28,6 +28,9 @@ from app.services.labels import format_asset_type_name
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+# Dark ink on brand fill so headings stay readable when a viewer drops cell fills.
+HEADER_FILL = "7BAAC9"
+HEADER_TEXT = "1F3F54"
 
 ALLOWED_PERIODS = ("all", "daily", "weekly", "monthly", "yearly")
 PERIOD_LABELS = {
@@ -127,9 +130,7 @@ def _typed_cell(value: str, is_date: bool, is_number: bool) -> Any:
     return value
 
 
-def _xlsx_response(
-    filename: str, title: str, headers: list[str], rows: list[list[Any]]
-) -> StreamingResponse:
+def _xlsx_bytes(title: str, headers: list[str], rows: list[list[Any]]) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = title[:31] or "Report"
@@ -146,13 +147,21 @@ def _xlsx_response(
             ]
         )
 
-    header_font = Font(bold=True, color="FFFFFF")
-    header_fill = PatternFill("solid", fgColor="7BAAC9")
+    header_font = Font(bold=True, color=HEADER_TEXT, name="Calibri", size=11)
+    header_fill = PatternFill(fill_type="solid", fgColor=HEADER_FILL)
     header_align = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    header_border = Border(
+        left=Side(style="thin", color="B7D3E3"),
+        right=Side(style="thin", color="B7D3E3"),
+        top=Side(style="thin", color="B7D3E3"),
+        bottom=Side(style="medium", color=HEADER_TEXT),
+    )
+    ws.row_dimensions[1].height = 22
     for cell in ws[1]:
         cell.font = header_font
         cell.fill = header_fill
         cell.alignment = header_align
+        cell.border = header_border
 
     for i in date_cols:
         for row_cells in ws.iter_rows(min_row=2, min_col=i + 1, max_col=i + 1):
@@ -173,21 +182,28 @@ def _xlsx_response(
             max_len = max(max_len, len(str(row[0].value if row[0].value is not None else "")))
         ws.column_dimensions[get_column_letter(col_idx)].width = min(max(12, max_len + 2), 40)
 
-    ws.auto_filter.ref = ws.dimensions
+    last_col = get_column_letter(max(len(headers), 1))
+    last_row = max(ws.max_row, 1)
+    ws.auto_filter.ref = f"A1:{last_col}{last_row}"
     ws.freeze_panes = "A2"
+    ws.print_title_rows = "1:1"
 
     buf = io.BytesIO()
     wb.save(buf)
+    return buf.getvalue()
+
+
+def _xlsx_response(
+    filename: str, title: str, headers: list[str], rows: list[list[Any]]
+) -> StreamingResponse:
     return StreamingResponse(
-        io.BytesIO(buf.getvalue()),
+        io.BytesIO(_xlsx_bytes(title, headers, rows)),
         media_type=XLSX_MEDIA,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
-def _pdf_response(
-    filename: str, title: str, headers: list[str], rows: list[list[Any]]
-) -> StreamingResponse:
+def _pdf_bytes(title: str, headers: list[str], rows: list[list[Any]]) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf,
@@ -217,7 +233,10 @@ def _pdf_response(
         "ReportHeader",
         parent=cell_style,
         fontName="Helvetica-Bold",
-        textColor=colors.white,
+        textColor=colors.HexColor(f"#{HEADER_TEXT}"),
+        backColor=colors.HexColor(f"#{HEADER_FILL}"),
+        alignment=1,
+        leading=11,
     )
 
     def cell(text: Any, style: ParagraphStyle) -> Paragraph:
@@ -233,24 +252,33 @@ def _pdf_response(
     table.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#7BAAC9")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(f"#{HEADER_FILL}")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor(f"#{HEADER_TEXT}")),
                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
                 ("BACKGROUND", (0, 1), (-1, -1), colors.white),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#EAF5FA")]),
                 ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#B7D3E3")),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("VALIGN", (0, 0), (-1, 0), "MIDDLE"),
+                ("VALIGN", (0, 1), (-1, -1), "TOP"),
                 ("LEFTPADDING", (0, 0), (-1, -1), 4),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("TOPPADDING", (0, 0), (-1, 0), 7),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 7),
+                ("TOPPADDING", (0, 1), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 1), (-1, -1), 4),
             ]
         )
     )
 
     doc.build([Paragraph(escape(title), heading), Spacer(1, 8), table])
+    return buf.getvalue()
+
+
+def _pdf_response(
+    filename: str, title: str, headers: list[str], rows: list[list[Any]]
+) -> StreamingResponse:
     return StreamingResponse(
-        io.BytesIO(buf.getvalue()),
+        io.BytesIO(_pdf_bytes(title, headers, rows)),
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from datetime import date
+from io import BytesIO
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 
 from app.models.asset import Asset, AssetType
 from app.models.vendor import Vendor
@@ -55,6 +57,13 @@ def test_complete_assets_period_filters_and_download(
     assert download.status_code == 200, download.text
     assert "spreadsheet" in download.headers["content-type"]
     assert 'filename="complete_assets_daily.xlsx"' in download.headers["content-disposition"]
+    workbook = load_workbook(BytesIO(download.content))
+    heading_row = [cell.value for cell in workbook.active[1]]
+    assert heading_row[0] == "Asset ID"
+    assert "Status" in heading_row
+    assert "Employee" in heading_row
+    header_rgb = (workbook.active["A1"].font.color.rgb or "").upper()
+    assert header_rgb.endswith("1F3F54")
 
 
 @pytest.mark.integration
