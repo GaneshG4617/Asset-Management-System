@@ -8,6 +8,7 @@ import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
 import TableRowLink from '../components/TableRowLink';
 import { matchesSearch } from '../search';
+import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { Vendor } from '../types';
 
 const emptyForm = {
@@ -49,11 +50,14 @@ export default function Vendors() {
 
   async function load() {
     setItems(await api<Vendor[]>('/api/vendors'));
+    setError('');
   }
 
   useEffect(() => {
     void load().catch((e) => setError(e.message));
   }, []);
+
+  useSilentRefresh(() => load().catch(() => undefined));
 
   const visible = useMemo(
     () =>

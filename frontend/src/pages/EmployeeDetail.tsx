@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import { assignedAssetTypeName, formatBrandModel } from '../format';
+import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { EmployeeDetail as EmployeeDetailType } from '../types';
 
 export default function EmployeeDetail() {
@@ -16,6 +17,16 @@ export default function EmployeeDetail() {
       .then(setEmp)
       .catch((e) => setError(e.message));
   }, [id]);
+
+  useSilentRefresh(() => {
+    if (!id) return;
+    return api<EmployeeDetailType>(`/api/employees/${id}`)
+      .then((next) => {
+        setEmp(next);
+        setError('');
+      })
+      .catch(() => undefined);
+  });
 
   if (error) return <div className="alert error">{error}</div>;
   if (!emp) return <p className="muted">Loading…</p>;

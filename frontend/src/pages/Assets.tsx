@@ -10,6 +10,7 @@ import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
 import TableRowLink from '../components/TableRowLink';
 import { matchesSearch } from '../search';
+import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, AssetType, Vendor } from '../types';
 
 function sortAssetTypes(types: AssetType[]) {
@@ -63,6 +64,16 @@ export default function Assets() {
   useEffect(() => {
     void loadAssets().catch((e) => setError(e.message));
   }, [status, assetTypeId, vendorId]);
+
+  useSilentRefresh(() =>
+    Promise.all([
+      loadAssets(),
+      loadTypes(),
+      canRead('vendors') ? api<Vendor[]>('/api/vendors').then(setVendors) : Promise.resolve(),
+    ])
+      .then(() => setError(''))
+      .catch(() => undefined),
+  );
 
   async function onDelete(asset: AssetListItem) {
     const ok = window.confirm(`Delete asset ${asset.asset_code} (${formatBrandModel(asset.brand, asset.model)})? This cannot be undone.`);

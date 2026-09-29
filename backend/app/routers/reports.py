@@ -7,7 +7,7 @@ from xml.sax.saxutils import escape
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
@@ -28,6 +28,9 @@ from app.services.labels import format_asset_type_name
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+# Dark ink on brand fill so headings stay readable when a viewer drops cell fills.
+HEADER_FILL = "7BAAC9"
+HEADER_TEXT = "1F3F54"
 
 ALLOWED_PERIODS = ("all", "daily", "weekly", "monthly", "yearly")
 PERIOD_LABELS = {
@@ -90,6 +93,47 @@ def _cells(values: list[Any]) -> list[str]:
     return ["" if v is None else str(v) for v in values]
 
 
+def _spec_text(*parts: Any) -> str:
+    return " ".join(str(p).strip() for p in parts if p is not None and str(p).strip())
+
+
+def _ram_cell(spec: Any) -> str:
+    if spec is None:
+        return ""
+    if spec.ram:
+        return _spec_text(spec.ram, spec.ram_type)
+    if spec.ram_type:
+        return _spec_text(spec.storage_capacity, spec.ram_type)
+    return ""
+
+
+def _ssd_cell(spec: Any) -> str:
+    if spec is None:
+        return ""
+    size = spec.storage
+    kind = spec.storage_type
+    if not size and kind:
+        size = spec.storage_capacity
+    if size and kind and str(kind).lower() in str(size).lower():
+        return str(size).strip()
+    return _spec_text(size, kind)
+
+
+def _generation_cell(spec: Any) -> str:
+    if spec is None:
+        return ""
+    return (spec.generation or "").strip()
+
+
+def _spec_report_fields(asset: Asset) -> dict[str, str]:
+    spec = asset.specification
+    return {
+        "ram": _ram_cell(spec),
+        "ssd": _ssd_cell(spec),
+        "generation": _generation_cell(spec),
+    }
+
+
 def _csv_response(filename: str, headers: list[str], rows: list[list[Any]]) -> StreamingResponse:
     buf = io.StringIO()
     writer = csv.writer(buf)
@@ -111,6 +155,41 @@ def _is_number_header(header: str) -> bool:
     return any(k in header.lower() for k in ("cost", "count", "price", "amount"))
 
 
+def _col_content_lens(headers: list[str], rows: list[list[Any]]) -> list[int]:
+    widths = [len(h) for h in headers]
+    for row in rows:
+        for i, value in enumerate(row):
+            if i < len(widths):
+                widths[i] = max(widths[i], len(str(value if value is not None else "")))
+    return widths
+
+
+def _xlsx_col_width(header: str, content_len: int) -> float:
+    key = header.strip().upper()
+    floor = 16 if key in {"RAM", "SSD", "GENERATION", "ASSET ID", "SERIAL NUMBER"} else 12
+    return min(max(floor, content_len + 3), 48)
+
+
+def _pdf_col_widths(headers: list[str], rows: list[list[Any]], available: float) -> list[float]:
+    chars = _col_content_lens(headers, rows)
+    raw: list[float] = []
+    for header, length in zip(headers, chars):
+        width = max(36, min(length * 4.8 + 12, 160))
+        if header.strip().upper() in {"RAM", "SSD", "GENERATION"}:
+            width = max(width, 62)
+        raw.append(width)
+    total = sum(raw) or 1
+    scale = available / total
+    if scale >= 1:
+        return [w * scale for w in raw]
+    return [max(30, w * scale) for w in raw]
+
+
+def _pdf_cell_text(text: Any) -> str:
+    raw = escape(_cells([text])[0]) or "&nbsp;"
+    return raw.replace(" ", "&nbsp;")
+
+
 def _typed_cell(value: str, is_date: bool, is_number: bool) -> Any:
     if value == "":
         return None
@@ -127,9 +206,7 @@ def _typed_cell(value: str, is_date: bool, is_number: bool) -> Any:
     return value
 
 
-def _xlsx_response(
-    filename: str, title: str, headers: list[str], rows: list[list[Any]]
-) -> StreamingResponse:
+def _xlsx_bytes(title: str, headers: list[str], rows: list[list[Any]]) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = title[:31] or "Report"
@@ -146,13 +223,26 @@ def _xlsx_response(
             ]
         )
 
-    header_font = Font(bold=True, color="FFFFFF")
-    header_fill = PatternFill("solid", fgColor="7BAAC9")
-    header_align = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    header_font = Font(bold=True, color=HEADER_TEXT, name="Calibri", size=11)
+    header_fill = PatternFill(fill_type="solid", fgColor=HEADER_FILL)
+    one_line = Alignment(horizontal="center", vertical="center", wrap_text=False)
+    header_border = Border(
+        left=Side(style="thin", color="B7D3E3"),
+        right=Side(style="thin", color="B7D3E3"),
+        top=Side(style="thin", color="B7D3E3"),
+        bottom=Side(style="medium", color=HEADER_TEXT),
+    )
+    ws.row_dimensions[1].height = 22
     for cell in ws[1]:
         cell.font = header_font
         cell.fill = header_fill
-        cell.alignment = header_align
+        cell.alignment = one_line
+        cell.border = header_border
+
+    for row_cells in ws.iter_rows(min_row=2):
+        ws.row_dimensions[row_cells[0].row].height = 18
+        for cell in row_cells:
+            cell.alignment = one_line
 
     for i in date_cols:
         for row_cells in ws.iter_rows(min_row=2, min_col=i + 1, max_col=i + 1):
@@ -167,27 +257,34 @@ def _xlsx_response(
             elif isinstance(cell.value, int):
                 cell.number_format = "#,##0"
 
+    content_lens = _col_content_lens(headers, rows)
     for col_idx, header in enumerate(headers, start=1):
-        max_len = len(header)
-        for row in ws.iter_rows(min_row=2, min_col=col_idx, max_col=col_idx):
-            max_len = max(max_len, len(str(row[0].value if row[0].value is not None else "")))
-        ws.column_dimensions[get_column_letter(col_idx)].width = min(max(12, max_len + 2), 40)
+        ws.column_dimensions[get_column_letter(col_idx)].width = _xlsx_col_width(
+            header, content_lens[col_idx - 1]
+        )
 
-    ws.auto_filter.ref = ws.dimensions
+    last_col = get_column_letter(max(len(headers), 1))
+    last_row = max(ws.max_row, 1)
+    ws.auto_filter.ref = f"A1:{last_col}{last_row}"
     ws.freeze_panes = "A2"
+    ws.print_title_rows = "1:1"
 
     buf = io.BytesIO()
     wb.save(buf)
+    return buf.getvalue()
+
+
+def _xlsx_response(
+    filename: str, title: str, headers: list[str], rows: list[list[Any]]
+) -> StreamingResponse:
     return StreamingResponse(
-        io.BytesIO(buf.getvalue()),
+        io.BytesIO(_xlsx_bytes(title, headers, rows)),
         media_type=XLSX_MEDIA,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
-def _pdf_response(
-    filename: str, title: str, headers: list[str], rows: list[list[Any]]
-) -> StreamingResponse:
+def _pdf_bytes(title: str, headers: list[str], rows: list[list[Any]]) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf,
@@ -211,46 +308,58 @@ def _pdf_response(
         fontName="Helvetica",
         fontSize=8,
         leading=10,
+        alignment=1,
         textColor=colors.HexColor("#1F3F54"),
     )
     header_style = ParagraphStyle(
         "ReportHeader",
         parent=cell_style,
         fontName="Helvetica-Bold",
-        textColor=colors.white,
+        textColor=colors.HexColor(f"#{HEADER_TEXT}"),
+        backColor=colors.HexColor(f"#{HEADER_FILL}"),
+        alignment=1,
+        leading=11,
     )
 
     def cell(text: Any, style: ParagraphStyle) -> Paragraph:
-        return Paragraph(escape(_cells([text])[0]) or "&nbsp;", style)
+        return Paragraph(_pdf_cell_text(text), style)
 
     data = [[cell(h, header_style) for h in headers]]
     for row in rows:
         data.append([cell(v, cell_style) for v in row])
 
     available = landscape(A4)[0] - 24 * mm
-    col_widths = [available / max(len(headers), 1)] * len(headers)
+    col_widths = _pdf_col_widths(headers, rows, available)
     table = Table(data, colWidths=col_widths, repeatRows=1)
     table.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#7BAAC9")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(f"#{HEADER_FILL}")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor(f"#{HEADER_TEXT}")),
                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
                 ("BACKGROUND", (0, 1), (-1, -1), colors.white),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#EAF5FA")]),
                 ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#B7D3E3")),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("LEFTPADDING", (0, 0), (-1, -1), 4),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("TOPPADDING", (0, 0), (-1, 0), 7),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 7),
+                ("TOPPADDING", (0, 1), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 1), (-1, -1), 4),
             ]
         )
     )
 
     doc.build([Paragraph(escape(title), heading), Spacer(1, 8), table])
+    return buf.getvalue()
+
+
+def _pdf_response(
+    filename: str, title: str, headers: list[str], rows: list[list[Any]]
+) -> StreamingResponse:
     return StreamingResponse(
-        io.BytesIO(buf.getvalue()),
+        io.BytesIO(_pdf_bytes(title, headers, rows)),
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
@@ -285,7 +394,11 @@ def complete_asset_report(
     period = _normalize_period(period)
     assets = (
         _filter_period(
-            db.query(Asset).options(joinedload(Asset.asset_type), joinedload(Asset.vendor)),
+            db.query(Asset).options(
+                joinedload(Asset.asset_type),
+                joinedload(Asset.vendor),
+                joinedload(Asset.specification),
+            ),
             _asset_event_date(),
             period,
         )
@@ -306,6 +419,7 @@ def complete_asset_report(
                 "asset_type": format_asset_type_name(a.asset_type.name),
                 "brand": a.brand,
                 "model": a.model,
+                **_spec_report_fields(a),
                 "serial_number": a.serial_number,
                 "vendor": a.vendor.name if a.vendor else "",
                 "purchase_date": a.purchase_date.isoformat() if a.purchase_date else "",
@@ -318,6 +432,9 @@ def complete_asset_report(
         "Asset Type",
         "Brand",
         "Model",
+        "RAM",
+        "SSD",
+        "Generation",
         "Serial Number",
         "Vendor",
         "Purchase Date",
@@ -330,6 +447,9 @@ def complete_asset_report(
             r["asset_type"],
             r["brand"],
             r["model"],
+            r["ram"],
+            r["ssd"],
+            r["generation"],
             r["serial_number"],
             r["vendor"],
             r["purchase_date"],
@@ -363,6 +483,7 @@ def employee_asset_report(
             db.query(AssetAssignment)
             .options(
                 joinedload(AssetAssignment.asset).joinedload(Asset.asset_type),
+                joinedload(AssetAssignment.asset).joinedload(Asset.specification),
                 joinedload(AssetAssignment.employee),
                 joinedload(AssetAssignment.members).joinedload(AssignmentMember.employee),
             )
@@ -387,6 +508,7 @@ def employee_asset_report(
                         "department": emp.department,
                         "asset_code": a.asset.asset_code,
                         "asset_type": format_asset_type_name(a.asset.asset_type.name),
+                        **_spec_report_fields(a.asset),
                         "assigned_date": a.assigned_date.isoformat(),
                         "assignment_type": team_label(a.team_department),
                     }
@@ -399,6 +521,7 @@ def employee_asset_report(
                     "department": a.employee.department,
                     "asset_code": a.asset.asset_code,
                     "asset_type": format_asset_type_name(a.asset.asset_type.name),
+                    **_spec_report_fields(a.asset),
                     "assigned_date": a.assigned_date.isoformat(),
                     "assignment_type": "Individual",
                 }
@@ -410,6 +533,9 @@ def employee_asset_report(
         "Department",
         "Asset ID",
         "Asset Type",
+        "RAM",
+        "SSD",
+        "Generation",
         "Assigned Date",
         "Assignment Type",
     ]
@@ -420,6 +546,9 @@ def employee_asset_report(
             r["department"],
             r["asset_code"],
             r["asset_type"],
+            r["ram"],
+            r["ssd"],
+            r["generation"],
             r["assigned_date"],
             r["assignment_type"],
         ]
@@ -450,6 +579,7 @@ def team_asset_report(
             db.query(AssetAssignment)
             .options(
                 joinedload(AssetAssignment.asset).joinedload(Asset.asset_type),
+                joinedload(AssetAssignment.asset).joinedload(Asset.specification),
                 joinedload(AssetAssignment.members).joinedload(AssignmentMember.employee),
             )
             .filter(
@@ -472,18 +602,32 @@ def team_asset_report(
                 "team": a.team_department,
                 "asset_code": a.asset.asset_code,
                 "asset_type": format_asset_type_name(a.asset.asset_type.name),
+                **_spec_report_fields(a.asset),
                 "members": ", ".join(members),
                 "member_count": len(members),
                 "assigned_date": a.assigned_date.isoformat(),
             }
         )
     rows_data.sort(key=lambda r: (r["team"], r["asset_code"]))
-    headers = ["Team", "Asset ID", "Asset Type", "Members", "Member Count", "Assigned Date"]
+    headers = [
+        "Team",
+        "Asset ID",
+        "Asset Type",
+        "RAM",
+        "SSD",
+        "Generation",
+        "Members",
+        "Member Count",
+        "Assigned Date",
+    ]
     table_rows = [
         [
             r["team"],
             r["asset_code"],
             r["asset_type"],
+            r["ram"],
+            r["ssd"],
+            r["generation"],
             r["members"],
             r["member_count"],
             r["assigned_date"],
@@ -619,7 +763,7 @@ def dumped_report(
     assets = (
         _filter_period(
             db.query(Asset)
-            .options(joinedload(Asset.asset_type))
+            .options(joinedload(Asset.asset_type), joinedload(Asset.specification))
             .filter(Asset.status == "DUMPED"),
             Asset.dumped_at,
             period,
@@ -633,17 +777,31 @@ def dumped_report(
             {
                 "asset_code": a.asset_code,
                 "asset_type": format_asset_type_name(a.asset_type.name),
+                **_spec_report_fields(a),
                 "purchase_date": a.purchase_date.isoformat() if a.purchase_date else "",
                 "purchase_cost": str(a.purchase_cost) if a.purchase_cost is not None else "",
                 "dump_date": a.dumped_at.isoformat() if a.dumped_at else "",
                 "dump_reason": a.dump_reason or "",
             }
         )
-    headers = ["Asset", "Type", "Purchase Date", "Purchase Cost", "Dump Date", "Dump Reason"]
+    headers = [
+        "Asset",
+        "Type",
+        "RAM",
+        "SSD",
+        "Generation",
+        "Purchase Date",
+        "Purchase Cost",
+        "Dump Date",
+        "Dump Reason",
+    ]
     table_rows = [
         [
             r["asset_code"],
             r["asset_type"],
+            r["ram"],
+            r["ssd"],
+            r["generation"],
             r["purchase_date"],
             r["purchase_cost"],
             r["dump_date"],

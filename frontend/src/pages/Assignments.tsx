@@ -9,6 +9,7 @@ import SearchBar from '../components/SearchBar';
 import SearchableSelect from '../components/SearchableSelect';
 import TableRowLink from '../components/TableRowLink';
 import { matchesSearch } from '../search';
+import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, Assignment, Employee } from '../types';
 
 export default function Assignments() {
@@ -45,11 +46,14 @@ export default function Assignments() {
     setItems(asns);
     setAssets(available);
     setEmployees(emps);
+    setError('');
   }
 
   useEffect(() => {
     void load().catch((e) => setError(e.message));
   }, []);
+
+  useSilentRefresh(() => load().catch(() => undefined));
 
   const visible = useMemo(
     () =>

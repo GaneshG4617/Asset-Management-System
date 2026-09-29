@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext';
 import { formatAssetTypeName } from '../format';
 import StatusBadge from '../components/StatusBadge';
 import { IconAssign, IconAudit, IconInventory, IconLifecycle, IconRepair } from '../components/login/icons';
+import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { DashboardData, DashboardTypeCount, ModuleKey } from '../types';
 
 function IconCheck() {
@@ -96,6 +97,15 @@ export default function Dashboard() {
       .then(setData)
       .catch((e) => setError(e.message));
   }, []);
+
+  useSilentRefresh(() =>
+    api<DashboardData>('/api/dashboard')
+      .then((next) => {
+        setData(next);
+        setError('');
+      })
+      .catch(() => undefined),
+  );
 
   const counts = useMemo(() => {
     const map = Object.fromEntries((data?.by_status || []).map((s) => [s.status, s.count]));

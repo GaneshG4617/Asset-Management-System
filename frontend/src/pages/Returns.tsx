@@ -7,6 +7,7 @@ import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import SearchableSelect from '../components/SearchableSelect';
 import { matchesSearch } from '../search';
+import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, AssetReturn } from '../types';
 
 export default function Returns() {
@@ -28,11 +29,14 @@ export default function Returns() {
     ]);
     setItems(returns);
     setAssigned(assets);
+    setError('');
   }
 
   useEffect(() => {
     void load().catch((e) => setError(e.message));
   }, []);
+
+  useSilentRefresh(() => load().catch(() => undefined));
 
   const visible = useMemo(
     () =>

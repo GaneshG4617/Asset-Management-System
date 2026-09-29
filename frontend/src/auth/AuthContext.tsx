@@ -16,7 +16,7 @@ interface AuthContextValue {
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
-  refresh: () => Promise<void>;
+  refresh: (opts?: { silent?: boolean }) => Promise<void>;
   isAdmin: boolean;
   canRead: (module: ModuleKey) => boolean;
   canWrite: (module: ModuleKey) => boolean;
@@ -28,21 +28,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (opts?: { silent?: boolean }) => {
+    const silent = opts?.silent === true;
     const token = localStorage.getItem('token');
     if (!token) {
       setUser(null);
-      setLoading(false);
+      if (!silent) setLoading(false);
       return;
     }
     try {
       const me = await api<User>('/api/auth/me');
       setUser(me);
     } catch {
+      if (silent) return;
       setUser(null);
       localStorage.removeItem('token');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 

@@ -6,6 +6,7 @@ import SearchBar from '../SearchBar';
 import { IconEdit, IconEye, IconEyeOff, IconTrash } from '../icons';
 import StatusBadge from '../StatusBadge';
 import { matchesSearch } from '../../search';
+import { useSilentRefresh } from '../../refresh/useSilentRefresh';
 import type { AccessLevel, ModuleKey, User } from '../../types';
 
 type AccessMap = Record<ModuleKey, AccessLevel | 'none'>;
@@ -116,11 +117,14 @@ export default function AccountsPanel() {
   async function load() {
     const rows = await api<User[]>('/api/users');
     setAccounts(rows);
+    setError('');
   }
 
   useEffect(() => {
     void load().catch((err) => setError(err instanceof Error ? err.message : 'Failed to load accounts'));
   }, []);
+
+  useSilentRefresh(() => load().catch(() => undefined));
 
   const visible = useMemo(
     () =>

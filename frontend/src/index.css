@@ -3008,7 +3008,38 @@ label.checkbox {
 
 .table-scroll.report-table {
   max-height: none;
-  overflow: visible;
+  overflow-x: auto;
+  overflow-y: visible;
+}
+
+.report-table table {
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
+}
+
+.report-table th,
+.report-table td {
+  white-space: nowrap;
+  padding: 0.7rem 0.85rem;
+  vertical-align: middle;
+}
+
+.report-table .member-list {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.report-table .member-line {
+  display: inline;
+}
+
+.report-table .member-more-link {
+  display: inline;
+  margin-top: 0;
 }
 
 .member-list {
@@ -3207,5 +3238,10 @@ label.checkbox {
 
   .table-scroll.report-table {
     overflow-x: auto;
+  }
+
+  .report-table th,
+  .report-table td {
+    white-space: nowrap;
   }
 }

@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import type { ModuleKey } from '../types';
 import BrandLogo from './BrandLogo';
+import SilentRefreshHost from '../refresh/SilentRefreshHost';
 
 const links: { to: string; label: string; end?: boolean; module?: ModuleKey }[] = [
   { to: '/', label: 'Dashboard', end: true, module: 'dashboard' },
@@ -46,6 +47,7 @@ export default function Layout() {
 
   return (
     <div className={`app-shell${sidebarOpen ? '' : ' is-collapsed'}`}>
+      <SilentRefreshHost />
       <aside className="sidebar">
         <div className="brand">
           <BrandLogo size={38} />

@@ -9,6 +9,7 @@ import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
 import TableRowLink from '../components/TableRowLink';
 import { matchesSearch } from '../search';
+import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { Employee } from '../types';
 
 function IconPeople() {
@@ -112,11 +113,14 @@ export default function Employees() {
   async function load() {
     setItems(await api<Employee[]>('/api/employees'));
     setLoaded(true);
+    setError('');
   }
 
   useEffect(() => {
     void load().catch((e) => setError(e.message));
   }, []);
+
+  useSilentRefresh(() => load().catch(() => undefined));
 
   const stats = useMemo(() => {
     let active = 0;

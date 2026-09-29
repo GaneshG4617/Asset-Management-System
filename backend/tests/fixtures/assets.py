@@ -84,7 +84,10 @@ def _make_asset(
                 asset_id=asset.id,
                 processor="Intel Core i5",
                 ram="16 GB",
+                ram_type="DDR4",
                 storage="512 GB",
+                storage_type="SSD",
+                generation="13th Gen",
                 operating_system="Windows 11",
             )
         )
