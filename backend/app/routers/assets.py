@@ -22,6 +22,7 @@ from app.models.vendor import Vendor
 from app.schemas.asset import (
     AssetCreate,
     AssetDetail,
+    AssetHealthOut,
     AssetListItem,
     AssetSpecOut,
     AssetTypeOut,
@@ -32,6 +33,7 @@ from app.schemas.asset import (
     RepairSummaryOut,
 )
 from app.services.asset_edit import persist_asset_edit
+from app.services.asset_health import build_asset_health
 from app.services.assignment_support import holder_code, holder_name, member_outs
 from app.services.attachments import delete_attachment, load_attachment, save_attachment
 from app.services.codes import next_asset_code, resolve_or_create_asset_type
@@ -317,6 +319,18 @@ def create_asset(
     )
     db.commit()
     return get_asset(asset.id, db, current_user)
+
+
+@router.get("/{asset_id}/health", response_model=AssetHealthOut)
+def read_asset_health(
+    asset_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_read("assets")),
+):
+    health = build_asset_health(db, asset_id)
+    if health is None:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    return health
 
 
 @router.get("/{asset_id}", response_model=AssetDetail)

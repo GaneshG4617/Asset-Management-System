@@ -169,6 +169,28 @@ class RepairSummaryOut(BaseModel):
     total_cost: Decimal | None = None
 
 
+class AssetHealthIndicatorOut(BaseModel):
+    rule: str
+    level: Literal["ATTENTION", "CRITICAL"]
+    message: str
+
+
+class AssetHealthOut(BaseModel):
+    """Calculated from condition, status, and completed repairs. Not stored."""
+
+    asset_id: int
+    status: Literal["HEALTHY", "ATTENTION", "CRITICAL"]
+    summary: str
+    reasons: list[str]
+    indicators: list[AssetHealthIndicatorOut]
+    repair_count: int
+    repair_cost: Decimal | None = None
+    purchase_cost: Decimal | None = None
+    warranty_status: str
+    warranty_days_remaining: int | None = None
+    warranty_note: str | None = None
+
+
 class AssetDetail(BaseModel):
     id: int
     asset_code: str

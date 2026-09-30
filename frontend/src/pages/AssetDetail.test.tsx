@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
-import type { AssetDetail as AssetDetailType } from '../types';
+import type { AssetDetail as AssetDetailType, AssetHealth } from '../types';
 import AssetDetail from './AssetDetail';
 
 vi.mock('../api/client', () => ({
@@ -83,6 +84,33 @@ function detail(overrides: Partial<AssetDetailType> = {}): AssetDetailType {
   };
 }
 
+function healthyHealth(overrides: Partial<AssetHealth> = {}): AssetHealth {
+  return {
+    asset_id: 7,
+    status: 'HEALTHY',
+    summary: 'This asset has no significant health concerns.',
+    reasons: [],
+    indicators: [],
+    repair_count: 0,
+    repair_cost: '0.00',
+    purchase_cost: '80000.00',
+    warranty_status: 'ACTIVE',
+    ...overrides,
+  };
+}
+
+function mockPage(asset: AssetDetailType, health: AssetHealth | Error = healthyHealth()) {
+  mockedApi.mockImplementation((path: string) => {
+    if (path === '/api/assets/7') return Promise.resolve(asset);
+    if (path === '/api/assets/7/health') {
+      if (health instanceof Error) return Promise.reject(health);
+      return Promise.resolve(health);
+    }
+    if (path === '/api/employees') return Promise.resolve([]);
+    return Promise.reject(new Error(`unexpected ${path}`));
+  });
+}
+
 function renderPage() {
   return render(
     <MemoryRouter initialEntries={['/assets/7']}>
@@ -99,15 +127,14 @@ describe('AssetDetail page', () => {
   });
 
   it('keeps snapshot, assignment, history, specifications, and attachments together', async () => {
-    mockedApi.mockImplementation((path: string) => {
-      if (path === '/api/assets/7') return Promise.resolve(detail());
-      if (path === '/api/employees') return Promise.resolve([]);
-      return Promise.reject(new Error(`unexpected ${path}`));
-    });
+    mockPage(detail());
 
     renderPage();
 
     const snapshot = await screen.findByRole('region', { name: 'Asset snapshot' });
+    const health = await screen.findByRole('region', { name: 'Asset health' });
+    expect(snapshot.compareDocumentPosition(health)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(await within(health).findByText('Healthy')).toBeInTheDocument();
     expect(snapshot).toBeInTheDocument();
     expect(snapshot.compareDocumentPosition(screen.getByRole('heading', { name: 'Asset history' }))).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
@@ -131,37 +158,43 @@ describe('AssetDetail page', () => {
   });
 
   it('still loads when the asset has history but no assignment, repairs, warranty, or attachments', async () => {
-    mockedApi.mockImplementation((path: string) => {
-      if (path === '/api/assets/7') {
-        return Promise.resolve(
-          detail({
-            status: 'AVAILABLE',
-            condition: 'Refurbished',
-            location: null,
-            purchase_date: null,
-            purchase_cost: null,
-            warranty_status: 'NONE',
-            warranty_days_remaining: null,
-            warranty_expiry_date: null,
-            warranty_months: null,
-            current_assignment: null,
-            repair_summary: { count: 0, total_cost: '0.00' },
-            attachments: [],
-            specifications: null,
-          }),
-        );
-      }
-      if (path === '/api/employees') return Promise.resolve([]);
-      return Promise.reject(new Error(`unexpected ${path}`));
-    });
+    mockPage(
+      detail({
+        status: 'AVAILABLE',
+        condition: 'Refurbished',
+        location: null,
+        purchase_date: null,
+        purchase_cost: null,
+        warranty_status: 'NONE',
+        warranty_days_remaining: null,
+        warranty_expiry_date: null,
+        warranty_months: null,
+        current_assignment: null,
+        repair_summary: { count: 0, total_cost: '0.00' },
+        attachments: [],
+        specifications: null,
+      }),
+      healthyHealth({
+        purchase_cost: null,
+        warranty_status: 'NONE',
+        repair_count: 0,
+        repair_cost: '0.00',
+      }),
+    );
 
     renderPage();
 
     expect(await screen.findByText('Not assigned')).toBeInTheDocument();
+    const snapshot = screen.getByRole('region', { name: 'Asset snapshot' });
+    const health = screen.getByRole('region', { name: 'Asset health' });
     expect(screen.getByText('Not specified')).toBeInTheDocument();
     expect(screen.getAllByText('Not available').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('No warranty').length).toBeGreaterThan(0);
-    expect(screen.getByText('Repair cost').closest('div')).toHaveTextContent('₹0');
+    expect(within(snapshot).getByText('No warranty')).toBeInTheDocument();
+    expect(await within(health).findByText('No warranty')).toBeInTheDocument();
+    expect(within(snapshot).queryByText('Repair cost')).not.toBeInTheDocument();
+    expect(within(snapshot).queryByText('Repairs')).not.toBeInTheDocument();
+    expect(within(health).getByText('Total Repair Cost').closest('div')).toHaveTextContent('₹0');
+    expect(within(health).getByText('Total No. Of Repairs').closest('div')).toHaveTextContent('0');
     expect(screen.queryByRole('heading', { name: 'Current assignment' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Asset history' })).toBeInTheDocument();
     expect(screen.getByText('Purchased from Tech Supplies')).toBeInTheDocument();
@@ -171,13 +204,42 @@ describe('AssetDetail page', () => {
   });
 
   it('hides edit and lifecycle actions that do not apply to a dumped asset', async () => {
+    mockPage(
+      detail({
+        status: 'DUMPED',
+        current_assignment: null,
+        repair_summary: { count: 2, total_cost: '4000' },
+      }),
+      healthyHealth(),
+    );
+
+    renderPage();
+
+    expect(await screen.findByText('Dumped')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Edit details' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Repair' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Dump' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Asset history' })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Asset snapshot' })).queryByText('Repair cost')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Asset snapshot' })).queryByText('Repairs')).not.toBeInTheDocument();
+  });
+
+  it('keeps the asset page working when health cannot be loaded', async () => {
+    const user = userEvent.setup();
+    let healthCalls = 0;
     mockedApi.mockImplementation((path: string) => {
-      if (path === '/api/assets/7') {
+      if (path === '/api/assets/7') return Promise.resolve(detail());
+      if (path === '/api/assets/7/health') {
+        healthCalls += 1;
+        if (healthCalls === 1) return Promise.reject(new Error('health down'));
         return Promise.resolve(
-          detail({
-            status: 'DUMPED',
-            current_assignment: null,
-            repair_summary: { count: 2, total_cost: '4000' },
+          healthyHealth({
+            status: 'CRITICAL',
+            summary: 'This asset has a significant health problem.',
+            reasons: ['5 completed repairs recorded'],
+            warranty_status: 'EXPIRED',
+            repair_count: 5,
+            repair_cost: '45000.00',
           }),
         );
       }
@@ -187,13 +249,21 @@ describe('AssetDetail page', () => {
 
     renderPage();
 
-    expect(await screen.findByText('Dumped')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Edit details' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Repair' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Dump' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Unable to load health information.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Asset snapshot' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Asset history' })).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.getByText('Repair cost').closest('div')).toHaveTextContent('₹4,000');
-    });
+    expect(screen.getByText('Purchased from Tech Supplies')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Return' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Repair' })).toBeInTheDocument();
+    expect(screen.queryByText('health down')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+    const health = await screen.findByRole('region', { name: 'Asset health' });
+    expect(within(health).getByText('Critical')).toBeInTheDocument();
+    expect(within(health).getByText('Expired')).toBeInTheDocument();
+    expect(within(health).getByText('5 completed repairs recorded')).toBeInTheDocument();
+    expect(within(health).queryByText('Warranty has expired')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Return' })).toBeInTheDocument();
   });
 });

@@ -119,6 +119,27 @@ export interface AssetSpec {
 }
 
 export type WarrantyStatus = 'NONE' | 'ACTIVE' | 'EXPIRING_SOON' | 'EXPIRED';
+export type AssetHealthStatus = 'HEALTHY' | 'ATTENTION' | 'CRITICAL';
+
+export interface AssetHealthIndicator {
+  rule: string;
+  level: 'ATTENTION' | 'CRITICAL';
+  message: string;
+}
+
+export interface AssetHealth {
+  asset_id: number;
+  status: AssetHealthStatus;
+  summary: string;
+  reasons: string[];
+  indicators: AssetHealthIndicator[];
+  repair_count: number;
+  repair_cost: string | number | null;
+  purchase_cost: string | number | null;
+  warranty_status: WarrantyStatus;
+  warranty_days_remaining?: number | null;
+  warranty_note?: string | null;
+}
 export type AttachmentKind = 'BILL' | 'WARRANTY_CARD';
 
 export interface AssetAttachment {

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, downloadFile, fetchAuthorizedBlob, triggerBlobDownload } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { formatAssetTypeName, warrantyPeriodLabel } from '../format';
+import AssetHealth from '../components/AssetHealth';
 import AssetSnapshot from '../components/AssetSnapshot';
 import AssignmentTarget, { sameDepartment, type AssignmentKind } from '../components/AssignmentTarget';
 import AttachmentDropzone, {
@@ -12,7 +13,7 @@ import AttachmentDropzone, {
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
-import type { AssetAttachment, AssetDetail as AssetDetailType, AssetSpec, Employee } from '../types';
+import type { AssetAttachment, AssetDetail as AssetDetailType, AssetHealth as AssetHealthType, AssetSpec, Employee } from '../types';
 
 type Modal = 'return' | 'reassign' | 'repair' | 'dump' | null;
 
@@ -143,6 +144,11 @@ export default function AssetDetail() {
   const { id } = useParams();
   const { canRead, canWrite } = useAuth();
   const [asset, setAsset] = useState<AssetDetailType | null>(null);
+  const [health, setHealth] = useState<AssetHealthType | null>(null);
+  const [healthLoading, setHealthLoading] = useState(true);
+  const [healthError, setHealthError] = useState(false);
+  const healthRef = useRef<AssetHealthType | null>(null);
+  const healthRequest = useRef(0);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<PreviewState | null>(null);
@@ -194,8 +200,36 @@ export default function AssetDetail() {
     setAsset(data);
   }
 
+  async function loadHealth() {
+    if (!id) return;
+    const requestId = ++healthRequest.current;
+    const showLoading = healthRef.current == null;
+    if (showLoading) {
+      setHealthLoading(true);
+      setHealthError(false);
+    }
+    try {
+      const data = await api<AssetHealthType>(`/api/assets/${id}/health`);
+      if (requestId !== healthRequest.current) return;
+      healthRef.current = data;
+      setHealth(data);
+      setHealthError(false);
+    } catch {
+      if (requestId !== healthRequest.current) return;
+      if (healthRef.current == null) setHealthError(true);
+    } finally {
+      if (requestId === healthRequest.current && showLoading) setHealthLoading(false);
+    }
+  }
+
   useEffect(() => {
     setShowAllHistory(false);
+    healthRef.current = null;
+    healthRequest.current += 1;
+    setHealth(null);
+    setHealthError(false);
+    setHealthLoading(true);
+    void loadHealth();
     const requests: Promise<unknown>[] = [load()];
     if (canRead('employees')) {
       requests.push(
@@ -219,7 +253,10 @@ export default function AssetDetail() {
       );
     }
     return Promise.all(requests)
-      .then(() => setError(''))
+      .then(() => {
+        setError('');
+        return loadHealth();
+      })
       .catch(() => undefined);
   });
 
@@ -246,6 +283,7 @@ export default function AssetDetail() {
       });
       setModal(null);
       await load();
+      void loadHealth();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -293,6 +331,7 @@ export default function AssetDetail() {
       });
       setModal(null);
       await load();
+      void loadHealth();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -317,6 +356,7 @@ export default function AssetDetail() {
       });
       setEditMembers(false);
       await load();
+      void loadHealth();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -344,6 +384,7 @@ export default function AssetDetail() {
       });
       setModal(null);
       await load();
+      void loadHealth();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -370,6 +411,7 @@ export default function AssetDetail() {
       });
       setModal(null);
       await load();
+      void loadHealth();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -441,6 +483,15 @@ export default function AssetDetail() {
       {error ? <div className="alert error">{error}</div> : null}
 
       <AssetSnapshot asset={asset} />
+      <AssetHealth
+        health={health}
+        loading={healthLoading}
+        error={healthError}
+        onRetry={() => {
+          healthRef.current = null;
+          void loadHealth();
+        }}
+      />
 
       <div className="asset-hero panel">
         <div>

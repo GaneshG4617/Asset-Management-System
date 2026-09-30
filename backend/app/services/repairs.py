@@ -8,22 +8,32 @@ from sqlalchemy.orm import Session
 from app.models.asset import AssetRepair
 
 
-def summarize_repairs(db: Session, asset_id: int) -> tuple[int, Decimal | None]:
+COMPLETED_REPAIR_STATUS = "Completed"
+
+
+def summarize_repairs(
+    db: Session,
+    asset_id: int,
+    *,
+    status: str | None = None,
+) -> tuple[int, Decimal | None]:
     """Return (count, total_cost) for an asset.
 
-    Count is the number of repair rows. Cost is the sum of recorded costs.
+    Count is the number of matching repair rows. Cost is the sum of recorded costs.
     No repairs yields (0, 0). Repairs with no recorded costs yield (count, None)
     so callers do not present an unknown total as zero.
+
+    Pass status to limit the total, for example completed repairs only.
+    The default still includes every repair row so existing callers stay unchanged.
     """
-    count, total, known = (
-        db.query(
-            func.count(AssetRepair.id),
-            func.sum(AssetRepair.repair_cost),
-            func.count(AssetRepair.repair_cost),
-        )
-        .filter(AssetRepair.asset_id == asset_id)
-        .one()
-    )
+    query = db.query(
+        func.count(AssetRepair.id),
+        func.sum(AssetRepair.repair_cost),
+        func.count(AssetRepair.repair_cost),
+    ).filter(AssetRepair.asset_id == asset_id)
+    if status is not None:
+        query = query.filter(AssetRepair.status == status)
+    count, total, known = query.one()
     repair_count = int(count or 0)
     known_costs = int(known or 0)
     if repair_count == 0:

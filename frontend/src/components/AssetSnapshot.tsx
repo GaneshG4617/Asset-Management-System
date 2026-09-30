@@ -28,18 +28,9 @@ function assignedTo(asset: AssetDetail) {
   return current.employee_name?.trim() || 'Not assigned';
 }
 
-function repairCostLabel(asset: AssetDetail) {
-  const summary = asset.repair_summary;
-  const count = summary?.count ?? 0;
-  if (count === 0) return formatInr(0);
-  if (summary?.total_cost == null || summary.total_cost === '') return 'Not available';
-  return formatInr(summary.total_cost);
-}
-
 export default function AssetSnapshot({ asset }: { asset: AssetDetail }) {
   const name = formatBrandModel(asset.brand, asset.model) || 'Unnamed asset';
   const remaining = warrantyRemainingLabel(asset.warranty_days_remaining);
-  const repairCount = asset.repair_summary?.count ?? 0;
 
   return (
     <section className="panel asset-card asset-snapshot" aria-label="Asset snapshot">
@@ -70,8 +61,6 @@ export default function AssetSnapshot({ asset }: { asset: AssetDetail }) {
           <StatusBadge status={asset.warranty_status || 'NONE'} />
           {remaining ? <span className="snapshot-sub">{remaining}</span> : null}
         </SnapshotFact>
-        <SnapshotFact label="Repairs">{repairCount}</SnapshotFact>
-        <SnapshotFact label="Repair cost">{repairCostLabel(asset)}</SnapshotFact>
       </dl>
     </section>
   );

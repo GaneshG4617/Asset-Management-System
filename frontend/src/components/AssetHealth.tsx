@@ -1,0 +1,84 @@
+import type { ReactNode } from 'react';
+import { formatInr } from '../format';
+import type { AssetHealth as AssetHealthData } from '../types';
+import StatusBadge from './StatusBadge';
+
+function HealthFact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function repairCostLabel(health: AssetHealthData) {
+  if (health.repair_count === 0) return formatInr(0);
+  if (health.repair_cost == null || health.repair_cost === '') return 'Not available';
+  return formatInr(health.repair_cost);
+}
+
+export default function AssetHealth({
+  health,
+  loading,
+  error,
+  onRetry,
+}: {
+  health: AssetHealthData | null;
+  loading: boolean;
+  error: boolean;
+  onRetry: () => void;
+}) {
+  const tone = health ? health.status.toLowerCase() : '';
+
+  return (
+    <section className={`panel asset-card asset-health${tone ? ` is-${tone}` : ''}`} aria-label="Asset health" aria-busy={loading}>
+      <header className="asset-card-head">
+        <span className="asset-card-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 20s-7-4.4-7-9a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 4.6-7 9-7 9z" />
+          </svg>
+        </span>
+        <div>
+          <p className="asset-card-kicker">Health</p>
+          <h2>Asset health</h2>
+        </div>
+      </header>
+
+      {loading && !health ? <p className="muted">Loading…</p> : null}
+
+      {!loading && error && !health ? (
+        <div className="health-fallback">
+          <p className="muted">Unable to load health information.</p>
+          <button type="button" className="btn compact" onClick={onRetry}>
+            Retry
+          </button>
+        </div>
+      ) : null}
+
+      {health ? (
+        <>
+          <div className="health-status">
+            <StatusBadge status={health.status} />
+            <p className="health-summary">{health.summary}</p>
+          </div>
+          {health.reasons.length > 0 ? (
+            <ul className="health-reasons">
+              {health.reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          ) : null}
+          <dl className="snapshot-grid">
+            <HealthFact label="Total Repair Cost">{repairCostLabel(health)}</HealthFact>
+            <HealthFact label="Total No. Of Repairs">{health.repair_count}</HealthFact>
+            <HealthFact label="Warranty">
+              <StatusBadge status={health.warranty_status || 'NONE'} />
+              {health.warranty_note ? <span className="snapshot-sub">{health.warranty_note}</span> : null}
+            </HealthFact>
+          </dl>
+        </>
+      ) : null}
+    </section>
+  );
+}

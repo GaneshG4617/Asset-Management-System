@@ -68,8 +68,8 @@ describe('AssetSnapshot', () => {
     expect(screen.getByText('10-Apr-2025')).toBeInTheDocument();
     expect(screen.getByText('Active')).toBeInTheDocument();
     expect(screen.getByText('560 days remaining')).toBeInTheDocument();
-    expect(screen.getByText('Repairs').closest('div')).toHaveTextContent('4');
-    expect(screen.getByText('Repair cost').closest('div')).toHaveTextContent('₹18,500');
+    expect(screen.queryByText('Repairs')).not.toBeInTheDocument();
+    expect(screen.queryByText('Repair cost')).not.toBeInTheDocument();
     expect(screen.queryByText('Purchased from vendor')).not.toBeInTheDocument();
   });
 
@@ -122,8 +122,8 @@ describe('AssetSnapshot', () => {
     expect(screen.getAllByText('Not available')).toHaveLength(2);
     expect(screen.getByText('No warranty')).toBeInTheDocument();
     expect(screen.queryByText(/days remaining/)).not.toBeInTheDocument();
-    expect(screen.getByText('Repairs').closest('div')).toHaveTextContent('0');
-    expect(screen.getByText('Repair cost').closest('div')).toHaveTextContent('₹0');
+    expect(screen.queryByText('Repairs')).not.toBeInTheDocument();
+    expect(screen.queryByText('Repair cost')).not.toBeInTheDocument();
   });
 
   it('shows under repair, dumped, and expired warranty without crashing', () => {
@@ -138,7 +138,7 @@ describe('AssetSnapshot', () => {
     );
     expect(screen.getByText('Under Repair')).toBeInTheDocument();
     expect(screen.getByText('Not assigned')).toBeInTheDocument();
-    expect(screen.getByText('Repair cost').closest('div')).toHaveTextContent('Not available');
+    expect(screen.queryByText('Repair cost')).not.toBeInTheDocument();
 
     rerender(
       <AssetSnapshot
@@ -154,7 +154,7 @@ describe('AssetSnapshot', () => {
     expect(screen.getByText('Dumped')).toBeInTheDocument();
     expect(screen.getByText('Expired')).toBeInTheDocument();
     expect(screen.queryByText(/days remaining/)).not.toBeInTheDocument();
-    expect(screen.getByText('Repair cost').closest('div')).toHaveTextContent('₹0');
+    expect(screen.queryByText('Repairs')).not.toBeInTheDocument();
   });
 
   it('says the warranty expires today when no days remain', () => {
