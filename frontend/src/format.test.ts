@@ -7,10 +7,19 @@ import {
   formatAssetTypeName,
   formatBrandModel,
   formatFileSize,
+  isLaptopOrDesktopType,
   isOtherAssetType,
   isPdfAttachment,
   typeNameFromAssetCode,
+  displayDateToIso,
+  formatDisplayDate,
+  formatDisplayDateTime,
+  formatInr,
+  formatSnapshotDate,
+  maskDateInput,
+  friendlyStatus,
   warrantyPeriodLabel,
+  warrantyRemainingLabel,
 } from './format';
 
 describe('formatAssetTypeName', () => {
@@ -109,6 +118,86 @@ describe('warrantyPeriodLabel', () => {
   });
 });
 
+describe('formatDisplayDate', () => {
+  it('uses day/month/year', () => {
+    expect(formatDisplayDate('2025-04-10')).toBe('10/04/2025');
+    expect(formatDisplayDate('2025-04-10T15:04:05')).toBe('10/04/2025');
+    expect(formatDisplayDate(null)).toBe('—');
+    expect(formatDisplayDate('2025-02-31')).toBe('—');
+  });
+
+  it('formats a timestamp as date plus hours, minutes, and seconds', () => {
+    expect(formatDisplayDateTime('2025-04-10T15:04:05')).toBe('10/04/2025 15:04:05');
+    expect(formatDisplayDateTime('2025-04-10')).toBe('10/04/2025');
+  });
+
+  it('converts typed day-first dates back to the stored form', () => {
+    expect(maskDateInput('10042025')).toBe('10/04/2025');
+    expect(displayDateToIso('10/04/2025')).toBe('2025-04-10');
+    expect(displayDateToIso('31/02/2025')).toBe('');
+    expect(displayDateToIso('10/04')).toBe('');
+  });
+});
+
+describe('formatSnapshotDate', () => {
+  it('formats an ISO date as dd/mm/yyyy', () => {
+    expect(formatSnapshotDate('2025-04-10')).toBe('10/04/2025');
+  });
+
+  it('returns Not available for missing or invalid dates', () => {
+    expect(formatSnapshotDate(null)).toBe('Not available');
+    expect(formatSnapshotDate('')).toBe('Not available');
+    expect(formatSnapshotDate('not-a-date')).toBe('Not available');
+    expect(formatSnapshotDate('2025-02-31')).toBe('Not available');
+  });
+});
+
+describe('formatInr', () => {
+  it('formats whole rupee amounts with Indian grouping', () => {
+    expect(formatInr(80000)).toBe('₹80,000');
+    expect(formatInr('18500.00')).toBe('₹18,500');
+    expect(formatInr(0)).toBe('₹0');
+  });
+
+  it('keeps paise when the amount is not a whole rupee', () => {
+    expect(formatInr('72000.50')).toBe('₹72,000.50');
+  });
+
+  it('returns Not available when the amount is unknown', () => {
+    expect(formatInr(null)).toBe('Not available');
+    expect(formatInr(undefined)).toBe('Not available');
+    expect(formatInr('')).toBe('Not available');
+    expect(formatInr('abc')).toBe('Not available');
+  });
+});
+
+describe('friendlyStatus', () => {
+  it('turns asset status enums into readable labels', () => {
+    expect(friendlyStatus('UNDER_REPAIR')).toBe('Under Repair');
+    expect(friendlyStatus('ASSIGNED')).toBe('Assigned');
+    expect(friendlyStatus('DUMPED')).toBe('Dumped');
+  });
+
+  it('returns Not specified when status is missing', () => {
+    expect(friendlyStatus(null)).toBe('Not specified');
+    expect(friendlyStatus('  ')).toBe('Not specified');
+  });
+});
+
+describe('warrantyRemainingLabel', () => {
+  it('describes remaining days', () => {
+    expect(warrantyRemainingLabel(560)).toBe('560 days remaining');
+    expect(warrantyRemainingLabel(1)).toBe('1 day remaining');
+    expect(warrantyRemainingLabel(0)).toBe('Expires today');
+  });
+
+  it('hides a remaining line when warranty is missing or already expired', () => {
+    expect(warrantyRemainingLabel(null)).toBeNull();
+    expect(warrantyRemainingLabel(undefined)).toBeNull();
+    expect(warrantyRemainingLabel(-3)).toBeNull();
+  });
+});
+
 describe('addMonths', () => {
   it('adds whole months within the same year', () => {
     expect(addMonths('2026-01-15', 2)).toBe('2026-03-15');
@@ -160,6 +249,15 @@ describe('fileFormatLabel / isPdfAttachment', () => {
 
   it('falls back to FILE when there is no extension at all', () => {
     expect(fileFormatLabel('archive')).toBe('FILE');
+  });
+});
+
+describe('isLaptopOrDesktopType', () => {
+  it('matches laptop and desktop codes only', () => {
+    expect(isLaptopOrDesktopType('laptop')).toBe(true);
+    expect(isLaptopOrDesktopType('DESKTOP')).toBe(true);
+    expect(isLaptopOrDesktopType('CPU')).toBe(false);
+    expect(isLaptopOrDesktopType(null)).toBe(false);
   });
 });
 

@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from app.services.warranty import compute_warranty_expiry, warranty_status
+from app.services.warranty import compute_warranty_expiry, warranty_days_remaining, warranty_status
 
 
 @pytest.mark.unit
@@ -47,3 +47,24 @@ def test_status_expiring_soon():
 @pytest.mark.unit
 def test_status_expired():
     assert warranty_status(date(2025, 12, 31), today=date(2026, 1, 1)) == "EXPIRED"
+
+
+@pytest.mark.unit
+def test_days_remaining_uses_the_given_date():
+    assert warranty_days_remaining(date(2028, 4, 10), today=date(2026, 9, 28)) == 560
+
+
+@pytest.mark.unit
+def test_days_remaining_is_zero_on_expiry_day():
+    assert warranty_days_remaining(date(2026, 9, 28), today=date(2026, 9, 28)) == 0
+
+
+@pytest.mark.unit
+def test_days_remaining_is_negative_after_expiry():
+    assert warranty_days_remaining(date(2026, 9, 25), today=date(2026, 9, 28)) == -3
+
+
+@pytest.mark.unit
+def test_days_remaining_missing_or_invalid_expiry():
+    assert warranty_days_remaining(None) is None
+    assert warranty_days_remaining("2028-04-10") is None  # type: ignore[arg-type]

@@ -4,7 +4,7 @@ import { api } from '../api/client';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import TableRowLink from '../components/TableRowLink';
-import { assignedAssetTypeName, formatBrandModel } from '../format';
+import { assignedAssetTypeName, formatBrandModel, formatDisplayDate, formatDisplayDateTime } from '../format';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { VendorDetail as VendorDetailType, VendorPurchasedAsset } from '../types';
 
@@ -132,7 +132,7 @@ export default function VendorDetail() {
                             <Link to={`/assets/${asset.asset_id}`}>{asset.asset_code}</Link>
                             <div className="muted">{formatBrandModel(asset.brand, asset.model) || '—'}</div>
                           </td>
-                          <td>{asset.purchase_date || '—'}</td>
+                          <td>{formatDisplayDate(asset.purchase_date)}</td>
                           <td>
                             <StatusBadge status={asset.status} />
                           </td>
@@ -167,7 +167,7 @@ export default function VendorDetail() {
                         <div className="timeline-meta">
                           <strong>{event.action.replaceAll('_', ' ')}</strong>
                           <span className="timeline-date">
-                            {event.timestamp ? new Date(event.timestamp).toLocaleString() : '—'}
+                            {event.timestamp ? formatDisplayDateTime(event.timestamp) : '—'}
                           </span>
                         </div>
                         <p>

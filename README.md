@@ -38,7 +38,7 @@ Schema file: [`backend/schema.sql`](backend/schema.sql)
 
 This creates tables, constraints, indexes, triggers (immutable history, `updated_at`), lookup data for asset types, and reporting views.
 
-**Important:** Run `schema.sql` on an empty database before starting the API. On startup the app only seeds admin/demo data (it no longer auto-creates tables). If the database already exists, apply later patches such as [`backend/sql/add_team_assignments.sql`](backend/sql/add_team_assignments.sql) instead of re-running the full schema.
+**Important:** Run `schema.sql` on an empty database before starting the API. Startup does not create the original tables. When the tables already exist, startup applies the idempotent patches in [`backend/sql`](backend/sql) before it seeds data, so an older database picks up new columns such as useful life and lifecycle dates without a manual SQL step.
 
 ## Quick start
 
@@ -81,7 +81,7 @@ Same app as local Windows: GitHub for the code, PostgreSQL on the VM, `node star
 
 1. Install Node.js, Python 3.11+, and PostgreSQL.
 2. Clone this repo.
-3. Create database `asset_tracking`, then run `schema.sql` once on that empty database (see PostgreSQL setup above). If the database already has data, run [`backend/sql/add_team_assignments.sql`](backend/sql/add_team_assignments.sql) instead of re-running the full schema.
+3. Create database `asset_tracking`, then run `schema.sql` once on that empty database (see PostgreSQL setup above). If the database already has data, start the app as usual. Startup applies the patches in `backend/sql` and does not require re-running `schema.sql`.
 4. Copy `backend/.env.example` to `backend/.env` if needed (or let the start script copy it). Set `DB_*`, a long random `SECRET_KEY`, the admin password, and `SEED_DEMO_DATA=false`. If Postgres already runs on another reachable host, set `DB_HOST` to that host instead of installing Postgres on the VM.
 5. From the repo root on the VM:
 

@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, downloadFile, fetchAuthorizedBlob, triggerBlobDownload } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { formatAssetTypeName, warrantyPeriodLabel } from '../format';
+import { formatAssetTypeName, formatDisplayDate, formatDisplayDateTime, isLaptopOrDesktopType, todayIsoDate, warrantyPeriodLabel } from '../format';
+import DateField from '../components/DateField';
+import AssetHealth from '../components/AssetHealth';
+import AssetSnapshot from '../components/AssetSnapshot';
 import AssignmentTarget, { sameDepartment, type AssignmentKind } from '../components/AssignmentTarget';
 import AttachmentDropzone, {
   AttachmentPreview,
@@ -11,7 +14,7 @@ import AttachmentDropzone, {
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
-import type { AssetAttachment, AssetDetail as AssetDetailType, AssetSpec, Employee } from '../types';
+import type { AssetAttachment, AssetDetail as AssetDetailType, AssetHealth as AssetHealthType, AssetSpec, Employee } from '../types';
 
 type Modal = 'return' | 'reassign' | 'repair' | 'dump' | null;
 
@@ -142,6 +145,11 @@ export default function AssetDetail() {
   const { id } = useParams();
   const { canRead, canWrite } = useAuth();
   const [asset, setAsset] = useState<AssetDetailType | null>(null);
+  const [health, setHealth] = useState<AssetHealthType | null>(null);
+  const [healthLoading, setHealthLoading] = useState(true);
+  const [healthError, setHealthError] = useState(false);
+  const healthRef = useRef<AssetHealthType | null>(null);
+  const healthRequest = useRef(0);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<PreviewState | null>(null);
@@ -193,8 +201,36 @@ export default function AssetDetail() {
     setAsset(data);
   }
 
+  async function loadHealth() {
+    if (!id) return;
+    const requestId = ++healthRequest.current;
+    const showLoading = healthRef.current == null;
+    if (showLoading) {
+      setHealthLoading(true);
+      setHealthError(false);
+    }
+    try {
+      const data = await api<AssetHealthType>(`/api/assets/${id}/health`);
+      if (requestId !== healthRequest.current) return;
+      healthRef.current = data;
+      setHealth(data);
+      setHealthError(false);
+    } catch {
+      if (requestId !== healthRequest.current) return;
+      if (healthRef.current == null) setHealthError(true);
+    } finally {
+      if (requestId === healthRequest.current && showLoading) setHealthLoading(false);
+    }
+  }
+
   useEffect(() => {
     setShowAllHistory(false);
+    healthRef.current = null;
+    healthRequest.current += 1;
+    setHealth(null);
+    setHealthError(false);
+    setHealthLoading(true);
+    void loadHealth();
     const requests: Promise<unknown>[] = [load()];
     if (canRead('employees')) {
       requests.push(
@@ -218,7 +254,10 @@ export default function AssetDetail() {
       );
     }
     return Promise.all(requests)
-      .then(() => setError(''))
+      .then(() => {
+        setError('');
+        return loadHealth();
+      })
       .catch(() => undefined);
   });
 
@@ -245,6 +284,7 @@ export default function AssetDetail() {
       });
       setModal(null);
       await load();
+      void loadHealth();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -292,6 +332,7 @@ export default function AssetDetail() {
       });
       setModal(null);
       await load();
+      void loadHealth();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -316,6 +357,7 @@ export default function AssetDetail() {
       });
       setEditMembers(false);
       await load();
+      void loadHealth();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -343,6 +385,7 @@ export default function AssetDetail() {
       });
       setModal(null);
       await load();
+      void loadHealth();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -369,6 +412,7 @@ export default function AssetDetail() {
       });
       setModal(null);
       await load();
+      void loadHealth();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -385,7 +429,7 @@ export default function AssetDetail() {
   const canDump = asset.status !== 'DUMPED';
   const canAssign = asset.status === 'AVAILABLE';
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIsoDate();
   const specGroups = groupedSpecifications(asset.specifications);
 
   const bills = (asset.attachments || []).filter((row) => row.kind === 'BILL');
@@ -438,6 +482,17 @@ export default function AssetDetail() {
         }
       />
       {error ? <div className="alert error">{error}</div> : null}
+
+      <AssetSnapshot asset={asset} />
+      <AssetHealth
+        health={health}
+        loading={healthLoading}
+        error={healthError}
+        onRetry={() => {
+          healthRef.current = null;
+          void loadHealth();
+        }}
+      />
 
       <div className="asset-hero panel">
         <div>
@@ -502,7 +557,7 @@ export default function AssetDetail() {
               <StatusBadge status={asset.warranty_status || 'NONE'} />
             </Fact>
             <Fact label="Coverage">{warrantyPeriodLabel(asset.warranty_months)}</Fact>
-            <Fact label="Expires">{asset.warranty_expiry_date || '—'}</Fact>
+            <Fact label="Expires">{formatDisplayDate(asset.warranty_expiry_date)}</Fact>
           </dl>
 
           <dl className="info-tiles">
@@ -512,9 +567,18 @@ export default function AssetDetail() {
             </Fact>
             <Fact label="Vendor">{asset.vendor_name || '—'}</Fact>
             <Fact label="Location">{asset.location || '—'}</Fact>
-            <Fact label="Purchase">{asset.purchase_date || '—'}</Fact>
+            <Fact label="Purchase">{formatDisplayDate(asset.purchase_date)}</Fact>
             <Fact label="Cost">{asset.purchase_cost != null ? `₹${asset.purchase_cost}` : '—'}</Fact>
-            <Fact label="Received">{asset.received_date || '—'}</Fact>
+            <Fact label="Received">{formatDisplayDate(asset.received_date)}</Fact>
+            {isLaptopOrDesktopType(asset.asset_type.code) && asset.first_active_date ? (
+              <Fact label="First active">{formatDisplayDate(asset.first_active_date)}</Fact>
+            ) : null}
+            {!isLaptopOrDesktopType(asset.asset_type.code) && asset.in_service_date ? (
+              <Fact label="In-service">{formatDisplayDate(asset.in_service_date)}</Fact>
+            ) : null}
+            {asset.manufacturing_date ? (
+              <Fact label="Manufactured">{formatDisplayDate(asset.manufacturing_date)}</Fact>
+            ) : null}
             <Fact label="Condition">{asset.condition}</Fact>
             {asset.notes ? (
               <Fact label="Notes" className="full">
@@ -583,7 +647,7 @@ export default function AssetDetail() {
                 </div>
                 <div>
                   <dt>Date</dt>
-                  <dd>{asset.current_assignment.assigned_date}</dd>
+                  <dd>{formatDisplayDate(asset.current_assignment.assigned_date)}</dd>
                 </div>
                 <div>
                   <dt>Assignment</dt>
@@ -628,7 +692,7 @@ export default function AssetDetail() {
               </div>
               <div>
                 <dt>Date</dt>
-                <dd>{asset.current_assignment.assigned_date}</dd>
+                <dd>{formatDisplayDate(asset.current_assignment.assigned_date)}</dd>
               </div>
               <div>
                 <dt>Assignment</dt>
@@ -712,7 +776,7 @@ export default function AssetDetail() {
                       <div className="timeline-meta">
                         <strong>{h.action.replaceAll('_', ' ')}</strong>
                         <span className="timeline-date">
-                          {h.timestamp ? new Date(h.timestamp).toLocaleString() : '—'}
+                          {h.timestamp ? formatDisplayDateTime(h.timestamp) : '—'}
                         </span>
                       </div>
                       <p>{h.description}</p>
@@ -764,7 +828,7 @@ export default function AssetDetail() {
                 <h3>Return asset</h3>
                 <label>
                   Return date
-                  <input name="return_date" type="date" defaultValue={today} required />
+                  <DateField name="return_date" defaultValue={today} required />
                 </label>
                 <label>
                   Condition
@@ -825,7 +889,7 @@ export default function AssetDetail() {
                 />
                 <label>
                   Reassignment date
-                  <input name="reassignment_date" type="date" defaultValue={today} required />
+                  <DateField name="reassignment_date" defaultValue={today} required />
                 </label>
                 <label>
                   Reason
@@ -851,7 +915,7 @@ export default function AssetDetail() {
                 <h3>Send for repair</h3>
                 <label>
                   Repair date
-                  <input name="repair_date" type="date" defaultValue={today} required />
+                  <DateField name="repair_date" defaultValue={today} required />
                 </label>
                 <label>
                   Problem
@@ -886,7 +950,7 @@ export default function AssetDetail() {
                 <p className="alert warning">Asset will remain in the database permanently.</p>
                 <label>
                   Dump date
-                  <input name="dump_date" type="date" defaultValue={today} required />
+                  <DateField name="dump_date" defaultValue={today} required />
                 </label>
                 <label>
                   Reason

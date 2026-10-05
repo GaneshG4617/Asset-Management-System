@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import DateField from '../components/DateField';
 import { IconEdit, IconTrash } from '../components/icons';
 import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
@@ -439,10 +440,9 @@ export default function Employees() {
               ))}
               <label>
                 Joining date
-                <input
-                  type="date"
+                <DateField
                   value={form.joining_date}
-                  onChange={(e) => setForm({ ...form, joining_date: e.target.value })}
+                  onChange={(joining_date) => setForm({ ...form, joining_date })}
                 />
               </label>
               <label>

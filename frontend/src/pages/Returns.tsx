@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { assetSelectLabel } from '../format';
+import { assetSelectLabel, formatDisplayDate, todayIsoDate } from '../format';
+import DateField from '../components/DateField';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import SearchableSelect from '../components/SearchableSelect';
@@ -73,7 +74,7 @@ export default function Returns() {
     }
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIsoDate();
 
   return (
     <div>
@@ -108,7 +109,7 @@ export default function Returns() {
           </label>
           <label>
             Return date
-            <input name="return_date" type="date" defaultValue={today} required />
+            <DateField name="return_date" defaultValue={today} required />
           </label>
           <label>
             Condition
@@ -173,7 +174,7 @@ export default function Returns() {
                     <Link to={`/assets/${r.asset_id}`}>{r.asset_code}</Link>
                   </td>
                   <td>{r.employee_name}</td>
-                  <td>{r.return_date}</td>
+                  <td>{formatDisplayDate(r.return_date)}</td>
                   <td>{r.condition || '—'}</td>
                   <td>{r.remarks || '—'}</td>
                 </tr>

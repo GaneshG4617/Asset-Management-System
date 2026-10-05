@@ -88,6 +88,98 @@ export function warrantyPeriodLabel(months?: number | null) {
   return WARRANTY_PERIODS.find((period) => period.months === months)?.label ?? `${months} months`;
 }
 
+function calendarParts(year: number, month: number, day: number) {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) {
+    return null;
+  }
+  return { year, month, day };
+}
+
+function pad(value: number) {
+  return String(value).padStart(2, '0');
+}
+
+/** Display a stored yyyy-mm-dd value as dd/mm/yyyy. */
+export function formatDisplayDate(value?: string | null, empty = '—') {
+  if (!value?.trim()) return empty;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  if (!match) return empty;
+  const parts = calendarParts(Number(match[1]), Number(match[2]), Number(match[3]));
+  if (!parts) return empty;
+  return `${pad(parts.day)}/${pad(parts.month)}/${parts.year}`;
+}
+
+/** Display a timestamp as dd/mm/yyyy HH:mm:ss in the viewer's local time. */
+export function formatDisplayDateTime(value?: string | null, empty = '—') {
+  if (!value?.trim()) return empty;
+  const trimmed = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return formatDisplayDate(trimmed, empty);
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return formatDisplayDate(trimmed, empty);
+  const datePart = formatDisplayDate(
+    `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`,
+    '',
+  );
+  if (!datePart) return empty;
+  return `${datePart} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}:${pad(parsed.getSeconds())}`;
+}
+
+export function todayIsoDate() {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+export function maskDateInput(raw: string) {
+  const digits = raw.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
+/** Convert a complete dd/mm/yyyy value to yyyy-mm-dd. Incomplete or invalid input returns ''. */
+export function displayDateToIso(value: string) {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
+  if (!match) return '';
+  const parts = calendarParts(Number(match[3]), Number(match[2]), Number(match[1]));
+  if (!parts) return '';
+  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`;
+}
+
+export function formatSnapshotDate(value?: string | null) {
+  return formatDisplayDate(value, '') || 'Not available';
+}
+
+export function formatInr(value?: string | number | null) {
+  if (value == null || value === '') return 'Not available';
+  const amount = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(amount)) return 'Not available';
+  const hasPaise = Math.round(Math.abs(amount) * 100) % 100 !== 0;
+  const formatted = new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: hasPaise ? 2 : 0,
+    maximumFractionDigits: hasPaise ? 2 : 0,
+  }).format(amount);
+  return `₹${formatted}`;
+}
+
+export function friendlyStatus(status?: string | null) {
+  const raw = status?.trim();
+  if (!raw) return 'Not specified';
+  return raw
+    .split('_')
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ');
+}
+
+export function warrantyRemainingLabel(days?: number | null) {
+  if (days == null || days < 0) return null;
+  if (days === 0) return 'Expires today';
+  return days === 1 ? '1 day remaining' : `${days} days remaining`;
+}
+
 export function addMonths(isoDate: string, months: number) {
   const [year, month, day] = isoDate.split('-').map(Number);
   if (!year || !month || !day) return '';
@@ -118,6 +210,11 @@ export function isPdfAttachment(name: string, contentType?: string | null) {
 
 export function isOtherAssetType(type: { code?: string | null; name?: string | null }) {
   return type.code?.toUpperCase() === 'OTHER' || type.name?.trim().toLowerCase() === 'other';
+}
+
+export function isLaptopOrDesktopType(code?: string | null) {
+  const normalized = code?.trim().toUpperCase();
+  return normalized === 'LAPTOP' || normalized === 'DESKTOP';
 }
 
 export function assetSelectLabel(a: {

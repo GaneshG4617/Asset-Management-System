@@ -22,22 +22,27 @@ from app.models.vendor import Vendor
 from app.schemas.asset import (
     AssetCreate,
     AssetDetail,
+    AssetHealthOut,
     AssetListItem,
     AssetSpecOut,
     AssetTypeOut,
+    AssetTypeUpdate,
     AssetUpdate,
     AttachmentOut,
     CurrentAssignmentOut,
     HistoryOut,
+    RepairSummaryOut,
 )
 from app.services.asset_edit import persist_asset_edit
+from app.services.asset_health import build_asset_health
 from app.services.assignment_support import holder_code, holder_name, member_outs
 from app.services.attachments import delete_attachment, load_attachment, save_attachment
 from app.services.codes import next_asset_code, resolve_or_create_asset_type
 from app.services.history import append_history
 from app.services.labels import format_asset_type_name, is_other_asset_type
+from app.services.repairs import summarize_repairs
 from app.services.vendors import require_purchasable_vendor
-from app.services.warranty import apply_warranty, warranty_status
+from app.services.warranty import apply_warranty, warranty_days_remaining, warranty_status
 
 router = APIRouter(prefix="/api/assets", tags=["assets"])
 
@@ -84,6 +89,7 @@ def list_asset_types(db: Session = Depends(get_db), _: User = Depends(require_re
             id=row.id,
             code=row.code,
             name=format_asset_type_name(row.name),
+            useful_life_years=row.useful_life_years,
             asset_count=count,
         )
         for row, count in type_rows
@@ -117,6 +123,33 @@ def remove_asset_type(
         )
     asset_type.is_active = False
     db.commit()
+
+
+@router.patch("/types/{type_id}", response_model=AssetTypeOut)
+def update_asset_type(
+    type_id: int,
+    body: AssetTypeUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_write("assets")),
+):
+    asset_type = (
+        db.query(AssetType)
+        .filter(AssetType.id == type_id, AssetType.is_active.is_(True))
+        .first()
+    )
+    if not asset_type:
+        raise HTTPException(status_code=404, detail="Asset type not found")
+    asset_type.useful_life_years = body.useful_life_years
+    db.commit()
+    db.refresh(asset_type)
+    in_use = db.query(func.count(Asset.id)).filter(Asset.asset_type_id == type_id).scalar() or 0
+    return AssetTypeOut(
+        id=asset_type.id,
+        code=asset_type.code,
+        name=format_asset_type_name(asset_type.name),
+        useful_life_years=asset_type.useful_life_years,
+        asset_count=in_use,
+    )
 
 
 @router.get("", response_model=list[AssetListItem])
@@ -273,6 +306,9 @@ def create_asset(
         purchase_date=body.purchase_date,
         purchase_cost=body.purchase_cost,
         received_date=body.received_date,
+        first_active_date=body.first_active_date,
+        in_service_date=body.in_service_date,
+        manufacturing_date=body.manufacturing_date,
         location=body.location,
         status="AVAILABLE",
         condition=body.condition,
@@ -315,6 +351,18 @@ def create_asset(
     )
     db.commit()
     return get_asset(asset.id, db, current_user)
+
+
+@router.get("/{asset_id}/health", response_model=AssetHealthOut)
+def read_asset_health(
+    asset_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_read("assets")),
+):
+    health = build_asset_health(db, asset_id)
+    if health is None:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    return health
 
 
 @router.get("/{asset_id}", response_model=AssetDetail)
@@ -380,6 +428,8 @@ def get_asset(
             )
         )
 
+    repair_count, repair_total = summarize_repairs(db, asset.id)
+
     return AssetDetail(
         id=asset.id,
         asset_code=asset.asset_code,
@@ -387,6 +437,7 @@ def get_asset(
             id=asset.asset_type.id,
             code=asset.asset_type.code,
             name=format_asset_type_name(asset.asset_type.name),
+            useful_life_years=asset.asset_type.useful_life_years,
         ),
         vendor_id=asset.vendor_id,
         vendor_name=asset.vendor.name if asset.vendor else None,
@@ -396,6 +447,9 @@ def get_asset(
         purchase_date=asset.purchase_date,
         purchase_cost=asset.purchase_cost,
         received_date=asset.received_date,
+        first_active_date=asset.first_active_date,
+        in_service_date=asset.in_service_date,
+        manufacturing_date=asset.manufacturing_date,
         location=asset.location,
         status=asset.status,
         condition=asset.condition,
@@ -403,6 +457,8 @@ def get_asset(
         warranty_months=asset.warranty_months,
         warranty_expiry_date=asset.warranty_expiry_date,
         warranty_status=warranty_status(asset.warranty_expiry_date),
+        warranty_days_remaining=warranty_days_remaining(asset.warranty_expiry_date),
+        repair_summary=RepairSummaryOut(count=repair_count, total_cost=repair_total),
         specifications=AssetSpecOut.model_validate(asset.specification) if asset.specification else None,
         current_assignment=current,
         attachments=[AttachmentOut.model_validate(row) for row in asset.attachments],
