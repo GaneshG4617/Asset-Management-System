@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { assetSelectLabel } from '../format';
+import { assetSelectLabel, formatDisplayDate, todayIsoDate } from '../format';
+import DateField from '../components/DateField';
 import { IconEdit } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
@@ -142,7 +143,7 @@ export default function Repairs() {
     }
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIsoDate();
 
   return (
     <div>
@@ -174,7 +175,7 @@ export default function Repairs() {
           </label>
           <label>
             Repair date
-            <input name="repair_date" type="date" defaultValue={today} required />
+            <DateField name="repair_date" defaultValue={today} required />
           </label>
           <label className="full">
             Problem
@@ -236,7 +237,7 @@ export default function Repairs() {
                     <Link to={`/assets/${r.asset_id}`}>{r.asset_code}</Link>
                   </td>
                   <td>{r.problem}</td>
-                  <td>{r.repair_date}</td>
+                  <td>{formatDisplayDate(r.repair_date)}</td>
                   <td>{r.repair_vendor || '—'}</td>
                   <td>{r.repair_cost != null ? `₹${r.repair_cost}` : '—'}</td>
                   <td>
@@ -260,7 +261,7 @@ export default function Repairs() {
                           Complete
                         </button>
                       ) : (
-                        r.returned_date || '—'
+                        formatDisplayDate(r.returned_date)
                       )}
                     </div>
                   </td>
@@ -279,7 +280,7 @@ export default function Repairs() {
               <h3>Edit repair — {editRepair.asset_code}</h3>
               <label>
                 Repair date
-                <input name="repair_date" type="date" defaultValue={editRepair.repair_date} required />
+                <DateField name="repair_date" defaultValue={editRepair.repair_date} required />
               </label>
               <label>
                 Problem
@@ -326,7 +327,7 @@ export default function Repairs() {
               <h3>Complete repair</h3>
               <label>
                 Returned date
-                <input name="returned_date" type="date" defaultValue={today} required />
+                <DateField name="returned_date" defaultValue={today} required />
               </label>
               <label>
                 Final cost

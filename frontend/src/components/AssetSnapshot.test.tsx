@@ -65,7 +65,7 @@ describe('AssetSnapshot', () => {
     expect(screen.getByText('Rahul Sharma')).toBeInTheDocument();
     expect(screen.getByText('Mumbai Office')).toBeInTheDocument();
     expect(screen.getByText('₹80,000')).toBeInTheDocument();
-    expect(screen.getByText('10-Apr-2025')).toBeInTheDocument();
+    expect(screen.getByText('10/04/2025')).toBeInTheDocument();
     expect(screen.getByText('Active')).toBeInTheDocument();
     expect(screen.getByText('560 days remaining')).toBeInTheDocument();
     expect(screen.queryByText('Repairs')).not.toBeInTheDocument();

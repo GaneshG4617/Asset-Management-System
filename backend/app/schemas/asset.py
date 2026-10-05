@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -11,9 +11,45 @@ class AssetTypeOut(BaseModel):
     id: int
     code: str
     name: str
+    useful_life_years: Decimal | None = None
     asset_count: int = 0
 
     model_config = {"from_attributes": True}
+
+
+class AssetTypeUpdate(BaseModel):
+    useful_life_years: Decimal | None = None
+
+    @field_validator("useful_life_years", mode="before")
+    @classmethod
+    def blank_useful_life(cls, value: object) -> object:
+        if value == "":
+            return None
+        return value
+
+    @field_validator("useful_life_years")
+    @classmethod
+    def positive_useful_life(cls, value: Decimal | None) -> Decimal | None:
+        if value is None:
+            return None
+        quantized = value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if quantized <= 0:
+            raise ValueError("Useful life must be greater than 0")
+        if quantized > Decimal("999.99"):
+            raise ValueError("Useful life must be 999.99 years or less")
+        return quantized
+
+
+def _blank_date(value: object) -> object:
+    if value == "":
+        return None
+    return value
+
+
+def _reject_future_date(value: date | None, label: str) -> date | None:
+    if value is not None and value > date.today():
+        raise ValueError(f"{label} cannot be in the future")
+    return value
 
 
 class AssetSpecBase(BaseModel):
@@ -77,6 +113,9 @@ class AssetCreate(BaseModel):
     purchase_date: date | None = None
     purchase_cost: Decimal | None = None
     received_date: date | None = None
+    first_active_date: date | None = None
+    in_service_date: date | None = None
+    manufacturing_date: date | None = None
     location: str | None = None
     condition: str = "Refurbished"
     notes: str | None = None
@@ -88,6 +127,26 @@ class AssetCreate(BaseModel):
     def validate_create_warranty(cls, value: object) -> int | None:
         return _validate_warranty_months(value)
 
+    @field_validator("first_active_date", "in_service_date", "manufacturing_date", mode="before")
+    @classmethod
+    def blank_create_lifecycle_dates(cls, value: object) -> object:
+        return _blank_date(value)
+
+    @field_validator("first_active_date")
+    @classmethod
+    def create_first_active_not_future(cls, value: date | None) -> date | None:
+        return _reject_future_date(value, "First active date")
+
+    @field_validator("in_service_date")
+    @classmethod
+    def create_in_service_not_future(cls, value: date | None) -> date | None:
+        return _reject_future_date(value, "In-service date")
+
+    @field_validator("manufacturing_date")
+    @classmethod
+    def create_manufacturing_not_future(cls, value: date | None) -> date | None:
+        return _reject_future_date(value, "Manufacturing date")
+
 
 class AssetUpdate(BaseModel):
     vendor_id: int | None = None
@@ -97,6 +156,9 @@ class AssetUpdate(BaseModel):
     purchase_date: date | None = None
     purchase_cost: Decimal | None = None
     received_date: date | None = None
+    first_active_date: date | None = None
+    in_service_date: date | None = None
+    manufacturing_date: date | None = None
     location: str | None = None
     condition: str | None = None
     notes: str | None = None
@@ -107,6 +169,26 @@ class AssetUpdate(BaseModel):
     @classmethod
     def validate_update_warranty(cls, value: object) -> int | None:
         return _validate_warranty_months(value)
+
+    @field_validator("first_active_date", "in_service_date", "manufacturing_date", mode="before")
+    @classmethod
+    def blank_update_lifecycle_dates(cls, value: object) -> object:
+        return _blank_date(value)
+
+    @field_validator("first_active_date")
+    @classmethod
+    def update_first_active_not_future(cls, value: date | None) -> date | None:
+        return _reject_future_date(value, "First active date")
+
+    @field_validator("in_service_date")
+    @classmethod
+    def update_in_service_not_future(cls, value: date | None) -> date | None:
+        return _reject_future_date(value, "In-service date")
+
+    @field_validator("manufacturing_date")
+    @classmethod
+    def update_manufacturing_not_future(cls, value: date | None) -> date | None:
+        return _reject_future_date(value, "Manufacturing date")
 
 
 class AssetListItem(BaseModel):
@@ -176,7 +258,7 @@ class AssetHealthIndicatorOut(BaseModel):
 
 
 class AssetHealthOut(BaseModel):
-    """Calculated from condition, status, and completed repairs. Not stored."""
+    """Calculated from condition, status, completed repairs, and optional age. Not stored."""
 
     asset_id: int
     status: Literal["HEALTHY", "ATTENTION", "CRITICAL"]
@@ -189,6 +271,10 @@ class AssetHealthOut(BaseModel):
     warranty_status: str
     warranty_days_remaining: int | None = None
     warranty_note: str | None = None
+    asset_age_years: Decimal | None = None
+    age_source: Literal["FIRST_ACTIVE_DATE", "IN_SERVICE_DATE", "PURCHASE_DATE"] | None = None
+    age_date: date | None = None
+    useful_life_years: Decimal | None = None
 
 
 class AssetDetail(BaseModel):
@@ -203,6 +289,9 @@ class AssetDetail(BaseModel):
     purchase_date: date | None = None
     purchase_cost: Decimal | None = None
     received_date: date | None = None
+    first_active_date: date | None = None
+    in_service_date: date | None = None
+    manufacturing_date: date | None = None
     location: str | None = None
     status: str
     condition: str

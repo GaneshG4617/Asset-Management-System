@@ -65,6 +65,8 @@ describe('AssetHealth', () => {
     expect(within(region).getByText('Total Repair Cost').closest('div')).toHaveTextContent('₹2,000');
     expect(within(region).getByText('Total No. Of Repairs').closest('div')).toHaveTextContent('1');
     expect(within(region).getByText('Active')).toHaveClass('badge-green');
+    expect(within(region).queryByText('Asset age')).not.toBeInTheDocument();
+    expect(within(region).queryByText('Age source')).not.toBeInTheDocument();
   });
 
   it('renders attention reasons', () => {
@@ -162,5 +164,78 @@ describe('AssetHealth', () => {
 
     expect(screen.getByText('Critical')).toBeInTheDocument();
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+  });
+
+  it('shows laptop age from the first active date without hiding repair totals', () => {
+    renderHealth(
+      health({
+        asset_age_years: '4.2000',
+        age_source: 'FIRST_ACTIVE_DATE',
+        age_date: '2022-03-20',
+        useful_life_years: '5.00',
+      }),
+    );
+
+    const region = screen.getByRole('region', { name: 'Asset health' });
+    expect(within(region).getByText('Asset age').closest('div')).toHaveTextContent('4.2 years');
+    expect(within(region).getByText('Age source').closest('div')).toHaveTextContent('First Active Date');
+    expect(within(region).getByText('Expected life').closest('div')).toHaveTextContent('5 years');
+    expect(within(region).getByText('Total Repair Cost')).toBeInTheDocument();
+    expect(within(region).getByText('Total No. Of Repairs')).toBeInTheDocument();
+    expect(within(region).queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it('shows purchase date when that date is the age source', () => {
+    renderHealth(
+      health({
+        asset_age_years: '2.0000',
+        age_source: 'PURCHASE_DATE',
+        useful_life_years: null,
+      }),
+    );
+
+    const region = screen.getByRole('region', { name: 'Asset health' });
+    expect(within(region).getByText('Age source').closest('div')).toHaveTextContent('Purchase Date');
+    expect(within(region).getByText('Asset age').closest('div')).toHaveTextContent('2 years');
+    expect(within(region).queryByText('Expected life')).not.toBeInTheDocument();
+  });
+
+  it('shows an in-service source and the approaching-life reason', () => {
+    renderHealth(
+      health({
+        status: 'ATTENTION',
+        summary: 'This asset has conditions that should be reviewed.',
+        reasons: ['Asset is approaching the end of its expected useful life.'],
+        asset_age_years: '4.8000',
+        age_source: 'IN_SERVICE_DATE',
+        useful_life_years: '5',
+      }),
+    );
+
+    const region = screen.getByRole('region', { name: 'Asset health' });
+    expect(within(region).getByText('Attention')).toHaveClass('badge-amber');
+    expect(within(region).getByText('In-Service Date')).toBeInTheDocument();
+    expect(within(region).getByText('Asset is approaching the end of its expected useful life.')).toBeInTheDocument();
+    expect(within(region).getByText('Total Repair Cost')).toBeInTheDocument();
+  });
+
+  it('shows the exceeded-life reason beside the existing critical styling', () => {
+    renderHealth(
+      health({
+        status: 'CRITICAL',
+        summary: 'This asset has a significant health problem.',
+        reasons: ['Asset condition is Damaged', 'Asset has exceeded its expected useful life.'],
+        asset_age_years: '6',
+        age_source: 'FIRST_ACTIVE_DATE',
+        useful_life_years: '5',
+      }),
+    );
+
+    const region = screen.getByRole('region', { name: 'Asset health' });
+    expect(region).toHaveClass('is-critical');
+    expect(within(region).getByText('Critical')).toHaveClass('badge-red');
+    expect(within(region).getByText('Asset condition is Damaged')).toBeInTheDocument();
+    expect(within(region).getByText('Asset has exceeded its expected useful life.')).toBeInTheDocument();
+    expect(within(region).getByText('First Active Date')).toBeInTheDocument();
   });
 });

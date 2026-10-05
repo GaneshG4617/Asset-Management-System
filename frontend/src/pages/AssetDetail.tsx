@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { Link, useParams } from 'react-router-dom';
 import { api, downloadFile, fetchAuthorizedBlob, triggerBlobDownload } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { formatAssetTypeName, warrantyPeriodLabel } from '../format';
+import { formatAssetTypeName, formatDisplayDate, formatDisplayDateTime, isLaptopOrDesktopType, todayIsoDate, warrantyPeriodLabel } from '../format';
+import DateField from '../components/DateField';
 import AssetHealth from '../components/AssetHealth';
 import AssetSnapshot from '../components/AssetSnapshot';
 import AssignmentTarget, { sameDepartment, type AssignmentKind } from '../components/AssignmentTarget';
@@ -428,7 +429,7 @@ export default function AssetDetail() {
   const canDump = asset.status !== 'DUMPED';
   const canAssign = asset.status === 'AVAILABLE';
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIsoDate();
   const specGroups = groupedSpecifications(asset.specifications);
 
   const bills = (asset.attachments || []).filter((row) => row.kind === 'BILL');
@@ -556,7 +557,7 @@ export default function AssetDetail() {
               <StatusBadge status={asset.warranty_status || 'NONE'} />
             </Fact>
             <Fact label="Coverage">{warrantyPeriodLabel(asset.warranty_months)}</Fact>
-            <Fact label="Expires">{asset.warranty_expiry_date || '—'}</Fact>
+            <Fact label="Expires">{formatDisplayDate(asset.warranty_expiry_date)}</Fact>
           </dl>
 
           <dl className="info-tiles">
@@ -566,9 +567,18 @@ export default function AssetDetail() {
             </Fact>
             <Fact label="Vendor">{asset.vendor_name || '—'}</Fact>
             <Fact label="Location">{asset.location || '—'}</Fact>
-            <Fact label="Purchase">{asset.purchase_date || '—'}</Fact>
+            <Fact label="Purchase">{formatDisplayDate(asset.purchase_date)}</Fact>
             <Fact label="Cost">{asset.purchase_cost != null ? `₹${asset.purchase_cost}` : '—'}</Fact>
-            <Fact label="Received">{asset.received_date || '—'}</Fact>
+            <Fact label="Received">{formatDisplayDate(asset.received_date)}</Fact>
+            {isLaptopOrDesktopType(asset.asset_type.code) && asset.first_active_date ? (
+              <Fact label="First active">{formatDisplayDate(asset.first_active_date)}</Fact>
+            ) : null}
+            {!isLaptopOrDesktopType(asset.asset_type.code) && asset.in_service_date ? (
+              <Fact label="In-service">{formatDisplayDate(asset.in_service_date)}</Fact>
+            ) : null}
+            {asset.manufacturing_date ? (
+              <Fact label="Manufactured">{formatDisplayDate(asset.manufacturing_date)}</Fact>
+            ) : null}
             <Fact label="Condition">{asset.condition}</Fact>
             {asset.notes ? (
               <Fact label="Notes" className="full">
@@ -637,7 +647,7 @@ export default function AssetDetail() {
                 </div>
                 <div>
                   <dt>Date</dt>
-                  <dd>{asset.current_assignment.assigned_date}</dd>
+                  <dd>{formatDisplayDate(asset.current_assignment.assigned_date)}</dd>
                 </div>
                 <div>
                   <dt>Assignment</dt>
@@ -682,7 +692,7 @@ export default function AssetDetail() {
               </div>
               <div>
                 <dt>Date</dt>
-                <dd>{asset.current_assignment.assigned_date}</dd>
+                <dd>{formatDisplayDate(asset.current_assignment.assigned_date)}</dd>
               </div>
               <div>
                 <dt>Assignment</dt>
@@ -766,7 +776,7 @@ export default function AssetDetail() {
                       <div className="timeline-meta">
                         <strong>{h.action.replaceAll('_', ' ')}</strong>
                         <span className="timeline-date">
-                          {h.timestamp ? new Date(h.timestamp).toLocaleString() : '—'}
+                          {h.timestamp ? formatDisplayDateTime(h.timestamp) : '—'}
                         </span>
                       </div>
                       <p>{h.description}</p>
@@ -818,7 +828,7 @@ export default function AssetDetail() {
                 <h3>Return asset</h3>
                 <label>
                   Return date
-                  <input name="return_date" type="date" defaultValue={today} required />
+                  <DateField name="return_date" defaultValue={today} required />
                 </label>
                 <label>
                   Condition
@@ -879,7 +889,7 @@ export default function AssetDetail() {
                 />
                 <label>
                   Reassignment date
-                  <input name="reassignment_date" type="date" defaultValue={today} required />
+                  <DateField name="reassignment_date" defaultValue={today} required />
                 </label>
                 <label>
                   Reason
@@ -905,7 +915,7 @@ export default function AssetDetail() {
                 <h3>Send for repair</h3>
                 <label>
                   Repair date
-                  <input name="repair_date" type="date" defaultValue={today} required />
+                  <DateField name="repair_date" defaultValue={today} required />
                 </label>
                 <label>
                   Problem
@@ -940,7 +950,7 @@ export default function AssetDetail() {
                 <p className="alert warning">Asset will remain in the database permanently.</p>
                 <label>
                   Dump date
-                  <input name="dump_date" type="date" defaultValue={today} required />
+                  <DateField name="dump_date" defaultValue={today} required />
                 </label>
                 <label>
                   Reason

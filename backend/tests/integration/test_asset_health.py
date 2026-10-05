@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.models.asset import Asset, AssetRepair
+from app.models.asset import Asset, AssetRepair, AssetType
 from tests.fixtures.users import _login_headers
 
 
@@ -272,3 +272,119 @@ def test_health_allows_assets_read_permission(
     data = _health(client, headers, available_asset.id)
     assert data["asset_id"] == available_asset.id
     assert data["status"] == "HEALTHY"
+
+
+@pytest.mark.integration
+def test_health_age_uses_first_active_date_for_a_laptop(
+    client: TestClient, auth_headers: dict, available_asset: Asset, db: Session
+):
+    laptop = AssetType(code="LAPTOP", name="Laptop", is_active=True, useful_life_years=Decimal("5.00"))
+    db.add(laptop)
+    db.flush()
+    first_active = date.today() - timedelta(days=400)
+    available_asset.asset_type = laptop
+    available_asset.first_active_date = first_active
+    available_asset.purchase_date = date(2010, 1, 1)
+    available_asset.manufacturing_date = date(2008, 1, 1)
+    available_asset.in_service_date = date(2009, 1, 1)
+    db.commit()
+
+    data = _health(client, auth_headers, available_asset.id)
+
+    assert data["status"] == "HEALTHY"
+    assert data["reasons"] == []
+    assert data["age_source"] == "FIRST_ACTIVE_DATE"
+    assert data["age_date"] == first_active.isoformat()
+    assert _money(data["useful_life_years"]) == Decimal("5.00")
+    assert data["asset_age_years"] is not None
+
+
+@pytest.mark.integration
+def test_health_age_uses_in_service_then_purchase_for_other_assets(
+    client: TestClient, auth_headers: dict, available_asset: Asset, db: Session
+):
+    printer = AssetType(code="PRINTER", name="Printer", is_active=True, useful_life_years=Decimal("5.00"))
+    db.add(printer)
+    db.flush()
+    in_service = date.today() - timedelta(days=400)
+    purchased_on = date(2015, 1, 1)
+    available_asset.asset_type = printer
+    available_asset.in_service_date = in_service
+    available_asset.purchase_date = purchased_on
+    available_asset.manufacturing_date = date(2014, 1, 1)
+    db.commit()
+
+    commissioned = _health(client, auth_headers, available_asset.id)
+    assert commissioned["age_source"] == "IN_SERVICE_DATE"
+    assert commissioned["age_date"] == in_service.isoformat()
+    assert commissioned["status"] == "HEALTHY"
+
+    available_asset.in_service_date = None
+    db.commit()
+    purchased = _health(client, auth_headers, available_asset.id)
+    assert purchased["age_source"] == "PURCHASE_DATE"
+    assert purchased["age_date"] == purchased_on.isoformat()
+
+
+@pytest.mark.integration
+def test_health_ignores_manufacturing_date_when_no_operational_date_exists(
+    client: TestClient, auth_headers: dict, available_asset: Asset, db: Session
+):
+    available_asset.asset_type.useful_life_years = Decimal("5.00")
+    available_asset.purchase_date = None
+    available_asset.first_active_date = None
+    available_asset.in_service_date = None
+    available_asset.manufacturing_date = date(2010, 1, 1)
+    db.commit()
+
+    data = _health(client, auth_headers, available_asset.id)
+
+    assert data["status"] == "HEALTHY"
+    assert data["reasons"] == []
+    assert data["asset_age_years"] is None
+    assert data["age_source"] is None
+    assert data["age_date"] is None
+
+
+@pytest.mark.integration
+def test_future_operational_date_is_rejected_and_zero_useful_life_is_rejected(
+    client: TestClient,
+    auth_headers: dict,
+    asset_type_laptop: AssetType,
+    vendor_a,
+    db: Session,
+):
+    from datetime import timedelta
+
+    future = (date.today() + timedelta(days=1)).isoformat()
+    created = client.post(
+        "/api/assets",
+        headers=auth_headers,
+        json={
+            "asset_type_id": asset_type_laptop.id,
+            "vendor_id": vendor_a.id,
+            "brand": "Dell",
+            "model": "Future",
+            "serial_number": "SN-FUTURE-AGE",
+            "first_active_date": future,
+        },
+    )
+    assert created.status_code == 422
+    assert "future" in created.text.lower()
+
+    zero = client.patch(
+        f"/api/assets/types/{asset_type_laptop.id}",
+        headers=auth_headers,
+        json={"useful_life_years": 0},
+    )
+    assert zero.status_code == 422
+
+    saved = client.patch(
+        f"/api/assets/types/{asset_type_laptop.id}",
+        headers=auth_headers,
+        json={"useful_life_years": "4.50"},
+    )
+    assert saved.status_code == 200, saved.text
+    assert _money(saved.json()["useful_life_years"]) == Decimal("4.50")
+    db.refresh(asset_type_laptop)
+    assert asset_type_laptop.useful_life_years == Decimal("4.50")

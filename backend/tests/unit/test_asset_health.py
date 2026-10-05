@@ -482,3 +482,254 @@ def test_damaged_with_five_repairs_and_high_cost_is_critical():
     ]
     assert result.warranty_status == "EXPIRED"
     assert all(item.rule != "warranty" for item in result.indicators)
+
+
+LIFE = Decimal("5.00")
+APPROACHING = "Asset is approaching the end of its expected useful life."
+EXCEEDED = "Asset has exceeded its expected useful life."
+
+
+def _aged(**overrides):
+    values = {
+        "asset_type_code": "LAPTOP",
+        "first_active_date": date(2024, 6, 1),
+        "useful_life_years": LIFE,
+        "purchase_date": date(2010, 1, 1),
+        "condition": "Fair",
+        "status": "AVAILABLE",
+    }
+    values.update(overrides)
+    return _assess(**values)
+
+
+@pytest.mark.unit
+def test_laptop_age_below_80_percent_has_no_age_impact():
+    result = _aged(first_active_date=date(2022, 6, 2))
+
+    assert result.status == "HEALTHY"
+    assert result.reasons == []
+    assert result.age_source == "FIRST_ACTIVE_DATE"
+    assert result.age_date == date(2022, 6, 2)
+    assert result.asset_age_years < Decimal("4")
+    assert result.useful_life_years == LIFE
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("type_code", ["LAPTOP", "DESKTOP"])
+def test_computer_age_at_80_percent_is_attention(type_code: str):
+    result = _aged(asset_type_code=type_code, first_active_date=date(2022, 6, 1))
+
+    assert result.status == "ATTENTION"
+    assert result.reasons == [APPROACHING]
+    assert result.indicators[0].rule == "lifecycle"
+    assert result.age_source == "FIRST_ACTIVE_DATE"
+    assert result.asset_age_years == Decimal("4.0000")
+
+
+@pytest.mark.unit
+def test_laptop_age_of_4_point_8_years_is_attention():
+    result = _aged(first_active_date=date(2021, 6, 1), today=date(2026, 3, 20))
+
+    assert result.status == "ATTENTION"
+    assert result.reasons == [APPROACHING]
+    assert result.asset_age_years == Decimal("4.8000")
+
+
+@pytest.mark.unit
+def test_laptop_age_at_useful_life_is_critical():
+    result = _aged(first_active_date=date(2021, 6, 1))
+
+    assert result.status == "CRITICAL"
+    assert result.reasons == [EXCEEDED]
+    assert result.asset_age_years == Decimal("5.0000")
+
+
+@pytest.mark.unit
+def test_laptop_age_beyond_useful_life_is_critical():
+    result = _aged(first_active_date=date(2020, 6, 1))
+
+    assert result.status == "CRITICAL"
+    assert result.reasons == [EXCEEDED]
+    assert result.asset_age_years == Decimal("6.0000")
+
+
+@pytest.mark.unit
+def test_other_asset_uses_in_service_date_not_first_active_date():
+    result = _aged(
+        asset_type_code="MONITOR",
+        first_active_date=date(2010, 1, 1),
+        in_service_date=date(2024, 6, 1),
+        purchase_date=date(2015, 1, 1),
+    )
+
+    assert result.status == "HEALTHY"
+    assert result.reasons == []
+    assert result.age_source == "IN_SERVICE_DATE"
+    assert result.age_date == date(2024, 6, 1)
+    assert result.asset_age_years == Decimal("2.0000")
+
+
+@pytest.mark.unit
+def test_other_asset_falls_back_to_purchase_date():
+    result = _aged(
+        asset_type_code="PRINTER",
+        first_active_date=date(2010, 1, 1),
+        in_service_date=None,
+        purchase_date=date(2024, 6, 1),
+    )
+
+    assert result.status == "HEALTHY"
+    assert result.age_source == "PURCHASE_DATE"
+    assert result.age_date == date(2024, 6, 1)
+    assert result.asset_age_years == Decimal("2.0000")
+
+
+@pytest.mark.unit
+def test_missing_operational_and_purchase_dates_have_no_age_impact():
+    result = _aged(
+        first_active_date=None,
+        in_service_date=None,
+        purchase_date=None,
+        useful_life_years=LIFE,
+    )
+
+    assert result.status == "HEALTHY"
+    assert result.reasons == []
+    assert result.asset_age_years is None
+    assert result.age_source is None
+    assert result.age_date is None
+
+
+@pytest.mark.unit
+def test_missing_useful_life_keeps_age_informational():
+    result = _aged(first_active_date=date(2018, 6, 1), useful_life_years=None)
+
+    assert result.status == "HEALTHY"
+    assert result.reasons == []
+    assert result.age_source == "FIRST_ACTIVE_DATE"
+    assert result.asset_age_years == Decimal("8.0000")
+    assert result.useful_life_years is None
+
+
+@pytest.mark.unit
+def test_manufacturing_date_is_not_an_operational_age_source():
+    manufacturing_date = date(2010, 1, 1)
+    result = _assess(
+        asset_type_code="LAPTOP",
+        condition="New",
+        useful_life_years=LIFE,
+        purchase_date=None,
+        first_active_date=None,
+        in_service_date=None,
+    )
+
+    assert manufacturing_date.year == 2010
+    assert result.status == "HEALTHY"
+    assert result.reasons == []
+    assert result.asset_age_years is None
+    assert result.age_source is None
+
+
+@pytest.mark.unit
+def test_damaged_condition_stays_attention_when_age_is_healthy():
+    result = _aged(condition="Damaged", first_active_date=date(2024, 6, 1))
+
+    assert result.status == "ATTENTION"
+    assert result.reasons == ["Asset condition is Damaged"]
+
+
+@pytest.mark.unit
+def test_fair_asset_beyond_useful_life_is_critical():
+    result = _aged(condition="Fair", first_active_date=date(2020, 6, 1))
+
+    assert result.status == "CRITICAL"
+    assert result.reasons == [EXCEEDED]
+
+
+@pytest.mark.unit
+def test_under_repair_and_approaching_life_keep_both_reasons():
+    result = _aged(status="UNDER_REPAIR", first_active_date=date(2022, 6, 1))
+
+    assert result.status == "ATTENTION"
+    assert result.reasons == [
+        "Asset is currently under repair",
+        APPROACHING,
+    ]
+
+
+@pytest.mark.unit
+def test_repair_cost_rule_still_applies_with_a_young_asset():
+    result = _aged(repair_count=1, repair_cost=Decimal("44000.00"))
+
+    assert result.status == "CRITICAL"
+    assert result.reasons == ["Repair cost is 55% of purchase cost"]
+
+
+@pytest.mark.unit
+def test_completed_repair_count_rule_still_applies_with_a_young_asset():
+    result = _aged(repair_count=5, repair_cost=Decimal("1000.00"))
+
+    assert result.status == "CRITICAL"
+    assert result.reasons == ["5 completed repairs recorded"]
+
+
+@pytest.mark.unit
+def test_expired_warranty_still_does_not_change_health_when_age_is_known():
+    result = _aged(warranty_expiry=date(2026, 5, 1))
+
+    assert result.status == "HEALTHY"
+    assert result.reasons == []
+    assert result.warranty_status == "EXPIRED"
+    assert result.age_source == "FIRST_ACTIVE_DATE"
+
+
+@pytest.mark.unit
+def test_strongest_severity_wins_and_keeps_lifecycle_reason():
+    result = _aged(
+        condition="Damaged",
+        status="UNDER_REPAIR",
+        first_active_date=date(2020, 6, 1),
+        warranty_expiry=date(2026, 5, 1),
+    )
+
+    assert result.status == "CRITICAL"
+    assert result.reasons == [
+        "Asset condition is Damaged",
+        "Asset is currently under repair",
+        EXCEEDED,
+    ]
+    assert result.warranty_status == "EXPIRED"
+
+
+@pytest.mark.unit
+def test_future_preferred_date_falls_back_without_negative_age():
+    result = _aged(
+        first_active_date=date(2026, 7, 1),
+        purchase_date=date(2024, 6, 1),
+    )
+
+    assert result.status == "HEALTHY"
+    assert result.age_source == "PURCHASE_DATE"
+    assert result.age_date == date(2024, 6, 1)
+    assert result.asset_age_years == Decimal("2.0000")
+
+
+@pytest.mark.unit
+def test_leap_day_age_uses_calendar_years():
+    at_life = _aged(
+        first_active_date=date(2020, 2, 29),
+        useful_life_years=Decimal("4.00"),
+        today=date(2024, 2, 29),
+        purchase_date=None,
+    )
+    younger = _aged(
+        first_active_date=date(2020, 2, 29),
+        useful_life_years=Decimal("4.00"),
+        today=date(2022, 2, 28),
+        purchase_date=None,
+    )
+
+    assert at_life.status == "CRITICAL"
+    assert at_life.asset_age_years == Decimal("4.0000")
+    assert younger.status == "HEALTHY"
+    assert younger.reasons == []

@@ -90,6 +90,7 @@ export interface AssetType {
   id: number;
   code: string;
   name: string;
+  useful_life_years?: string | number | null;
   asset_count?: number;
 }
 
@@ -139,6 +140,10 @@ export interface AssetHealth {
   warranty_status: WarrantyStatus;
   warranty_days_remaining?: number | null;
   warranty_note?: string | null;
+  asset_age_years?: string | number | null;
+  age_source?: 'FIRST_ACTIVE_DATE' | 'IN_SERVICE_DATE' | 'PURCHASE_DATE' | null;
+  age_date?: string | null;
+  useful_life_years?: string | number | null;
 }
 export type AttachmentKind = 'BILL' | 'WARRANTY_CARD';
 
@@ -189,6 +194,9 @@ export interface AssetDetail {
   purchase_date: string | null;
   purchase_cost: string | number | null;
   received_date: string | null;
+  first_active_date?: string | null;
+  in_service_date?: string | null;
+  manufacturing_date?: string | null;
   location: string | null;
   status: string;
   condition: string;

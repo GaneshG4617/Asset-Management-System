@@ -7,11 +7,16 @@ import {
   formatAssetTypeName,
   formatBrandModel,
   formatFileSize,
+  isLaptopOrDesktopType,
   isOtherAssetType,
   isPdfAttachment,
   typeNameFromAssetCode,
+  displayDateToIso,
+  formatDisplayDate,
+  formatDisplayDateTime,
   formatInr,
   formatSnapshotDate,
+  maskDateInput,
   friendlyStatus,
   warrantyPeriodLabel,
   warrantyRemainingLabel,
@@ -113,9 +118,30 @@ describe('warrantyPeriodLabel', () => {
   });
 });
 
+describe('formatDisplayDate', () => {
+  it('uses day/month/year', () => {
+    expect(formatDisplayDate('2025-04-10')).toBe('10/04/2025');
+    expect(formatDisplayDate('2025-04-10T15:04:05')).toBe('10/04/2025');
+    expect(formatDisplayDate(null)).toBe('—');
+    expect(formatDisplayDate('2025-02-31')).toBe('—');
+  });
+
+  it('formats a timestamp as date plus hours, minutes, and seconds', () => {
+    expect(formatDisplayDateTime('2025-04-10T15:04:05')).toBe('10/04/2025 15:04:05');
+    expect(formatDisplayDateTime('2025-04-10')).toBe('10/04/2025');
+  });
+
+  it('converts typed day-first dates back to the stored form', () => {
+    expect(maskDateInput('10042025')).toBe('10/04/2025');
+    expect(displayDateToIso('10/04/2025')).toBe('2025-04-10');
+    expect(displayDateToIso('31/02/2025')).toBe('');
+    expect(displayDateToIso('10/04')).toBe('');
+  });
+});
+
 describe('formatSnapshotDate', () => {
-  it('formats an ISO date as day-Mon-year', () => {
-    expect(formatSnapshotDate('2025-04-10')).toBe('10-Apr-2025');
+  it('formats an ISO date as dd/mm/yyyy', () => {
+    expect(formatSnapshotDate('2025-04-10')).toBe('10/04/2025');
   });
 
   it('returns Not available for missing or invalid dates', () => {
@@ -223,6 +249,15 @@ describe('fileFormatLabel / isPdfAttachment', () => {
 
   it('falls back to FILE when there is no extension at all', () => {
     expect(fileFormatLabel('archive')).toBe('FILE');
+  });
+});
+
+describe('isLaptopOrDesktopType', () => {
+  it('matches laptop and desktop codes only', () => {
+    expect(isLaptopOrDesktopType('laptop')).toBe(true);
+    expect(isLaptopOrDesktopType('DESKTOP')).toBe(true);
+    expect(isLaptopOrDesktopType('CPU')).toBe(false);
+    expect(isLaptopOrDesktopType(null)).toBe(false);
   });
 });
 

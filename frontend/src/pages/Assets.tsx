@@ -35,6 +35,8 @@ export default function Assets() {
   const [manageTypes, setManageTypes] = useState(false);
   const [typeError, setTypeError] = useState('');
   const [removingTypeId, setRemovingTypeId] = useState<number | null>(null);
+  const [savingLifeId, setSavingLifeId] = useState<number | null>(null);
+  const [lifeDrafts, setLifeDrafts] = useState<Record<number, string>>({});
 
   async function loadTypes() {
     const next = await api<AssetType[]>('/api/assets/types');
@@ -115,6 +117,52 @@ export default function Assets() {
         .sort((a, b) => (a.asset_count ?? 0) - (b.asset_count ?? 0) || a.name.localeCompare(b.name)),
     [types],
   );
+
+  function storedLife(type: AssetType) {
+    return type.useful_life_years == null || type.useful_life_years === '' ? '' : String(type.useful_life_years);
+  }
+
+  function draftLife(type: AssetType) {
+    return lifeDrafts[type.id] ?? storedLife(type);
+  }
+
+  function lifeChanged(type: AssetType) {
+    const draft = draftLife(type).trim();
+    const stored = storedLife(type).trim();
+    if (!draft && !stored) return false;
+    const draftNumber = Number(draft);
+    const storedNumber = Number(stored);
+    if (draft !== '' && stored !== '' && Number.isFinite(draftNumber) && Number.isFinite(storedNumber)) {
+      return draftNumber !== storedNumber;
+    }
+    return draft !== stored;
+  }
+
+  async function saveLife(type: AssetType) {
+    const raw = draftLife(type).trim();
+    if (raw !== '' && !(Number(raw) > 0)) {
+      setTypeError('Useful life must be greater than 0');
+      return;
+    }
+    setTypeError('');
+    setSavingLifeId(type.id);
+    try {
+      await api(`/api/assets/types/${type.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ useful_life_years: raw === '' ? null : raw }),
+      });
+      setLifeDrafts((current) => {
+        const next = { ...current };
+        delete next[type.id];
+        return next;
+      });
+      await loadTypes();
+    } catch (err) {
+      setTypeError(err instanceof Error ? err.message : 'Failed to save useful life');
+    } finally {
+      setSavingLifeId(null);
+    }
+  }
 
   async function removeType(type: AssetType) {
     const name = formatAssetTypeName(type.name);
@@ -286,7 +334,8 @@ export default function Assets() {
           <div className="modal type-manage-modal" onClick={(e) => e.stopPropagation()}>
             <h3>Asset types</h3>
             <p className="muted type-manage-hint">
-              Remove a type only when no assets use it. Types still in use stay in the list.
+              Set an optional useful life in years. Leave it blank when age should stay informational.
+              Remove a type only when no assets use it.
             </p>
             {typeError ? <div className="alert error">{typeError}</div> : null}
             <div className="type-manage-list">
@@ -294,6 +343,7 @@ export default function Assets() {
                 <thead>
                   <tr>
                     <th>Type</th>
+                    <th>Useful life</th>
                     <th>Assets</th>
                     <th></th>
                   </tr>
@@ -301,7 +351,7 @@ export default function Assets() {
                 <tbody>
                   {removableTypes.length === 0 ? (
                     <tr>
-                      <td colSpan={3} className="muted">
+                      <td colSpan={4} className="muted">
                         No types to manage.
                       </td>
                     </tr>
@@ -311,8 +361,32 @@ export default function Assets() {
                       return (
                         <tr key={t.id}>
                           <td>{formatAssetTypeName(t.name)}</td>
+                          <td>
+                            <input
+                              className="type-life-input"
+                              type="number"
+                              min="0.01"
+                              step="0.01"
+                              inputMode="decimal"
+                              aria-label={`Useful life for ${formatAssetTypeName(t.name)}`}
+                              value={draftLife(t)}
+                              onChange={(e) =>
+                                setLifeDrafts((current) => ({ ...current, [t.id]: e.target.value }))
+                              }
+                            />
+                          </td>
                           <td>{t.asset_count ?? 0}</td>
                           <td>
+                            {lifeChanged(t) ? (
+                              <button
+                                type="button"
+                                className="btn compact"
+                                disabled={savingLifeId === t.id}
+                                onClick={() => void saveLife(t)}
+                              >
+                                {savingLifeId === t.id ? 'Saving…' : 'Save'}
+                              </button>
+                            ) : null}{' '}
                             {inUse ? (
                               <span className="muted">In use</span>
                             ) : (

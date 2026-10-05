@@ -26,6 +26,7 @@ from app.schemas.asset import (
     AssetListItem,
     AssetSpecOut,
     AssetTypeOut,
+    AssetTypeUpdate,
     AssetUpdate,
     AttachmentOut,
     CurrentAssignmentOut,
@@ -88,6 +89,7 @@ def list_asset_types(db: Session = Depends(get_db), _: User = Depends(require_re
             id=row.id,
             code=row.code,
             name=format_asset_type_name(row.name),
+            useful_life_years=row.useful_life_years,
             asset_count=count,
         )
         for row, count in type_rows
@@ -121,6 +123,33 @@ def remove_asset_type(
         )
     asset_type.is_active = False
     db.commit()
+
+
+@router.patch("/types/{type_id}", response_model=AssetTypeOut)
+def update_asset_type(
+    type_id: int,
+    body: AssetTypeUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_write("assets")),
+):
+    asset_type = (
+        db.query(AssetType)
+        .filter(AssetType.id == type_id, AssetType.is_active.is_(True))
+        .first()
+    )
+    if not asset_type:
+        raise HTTPException(status_code=404, detail="Asset type not found")
+    asset_type.useful_life_years = body.useful_life_years
+    db.commit()
+    db.refresh(asset_type)
+    in_use = db.query(func.count(Asset.id)).filter(Asset.asset_type_id == type_id).scalar() or 0
+    return AssetTypeOut(
+        id=asset_type.id,
+        code=asset_type.code,
+        name=format_asset_type_name(asset_type.name),
+        useful_life_years=asset_type.useful_life_years,
+        asset_count=in_use,
+    )
 
 
 @router.get("", response_model=list[AssetListItem])
@@ -277,6 +306,9 @@ def create_asset(
         purchase_date=body.purchase_date,
         purchase_cost=body.purchase_cost,
         received_date=body.received_date,
+        first_active_date=body.first_active_date,
+        in_service_date=body.in_service_date,
+        manufacturing_date=body.manufacturing_date,
         location=body.location,
         status="AVAILABLE",
         condition=body.condition,
@@ -405,6 +437,7 @@ def get_asset(
             id=asset.asset_type.id,
             code=asset.asset_type.code,
             name=format_asset_type_name(asset.asset_type.name),
+            useful_life_years=asset.asset_type.useful_life_years,
         ),
         vendor_id=asset.vendor_id,
         vendor_name=asset.vendor.name if asset.vendor else None,
@@ -414,6 +447,9 @@ def get_asset(
         purchase_date=asset.purchase_date,
         purchase_cost=asset.purchase_cost,
         received_date=asset.received_date,
+        first_active_date=asset.first_active_date,
+        in_service_date=asset.in_service_date,
+        manufacturing_date=asset.manufacturing_date,
         location=asset.location,
         status=asset.status,
         condition=asset.condition,

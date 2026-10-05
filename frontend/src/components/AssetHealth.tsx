@@ -18,6 +18,21 @@ function repairCostLabel(health: AssetHealthData) {
   return formatInr(health.repair_cost);
 }
 
+const AGE_SOURCE_LABELS: Record<string, string> = {
+  FIRST_ACTIVE_DATE: 'First Active Date',
+  IN_SERVICE_DATE: 'In-Service Date',
+  PURCHASE_DATE: 'Purchase Date',
+};
+
+function formatYears(value: string | number | null | undefined) {
+  if (value == null || value === '') return null;
+  const years = Number(value);
+  if (!Number.isFinite(years) || years < 0) return null;
+  const shown = Math.round(years * 10) / 10;
+  const text = Number.isInteger(shown) ? String(shown) : shown.toFixed(1);
+  return `${text} ${shown === 1 ? 'year' : 'years'}`;
+}
+
 export default function AssetHealth({
   health,
   loading,
@@ -30,6 +45,10 @@ export default function AssetHealth({
   onRetry: () => void;
 }) {
   const tone = health ? health.status.toLowerCase() : '';
+  const ageLabel = health ? formatYears(health.asset_age_years) : null;
+  const sourceLabel = health?.age_source ? AGE_SOURCE_LABELS[health.age_source] : null;
+  const lifeLabel = health ? formatYears(health.useful_life_years) : null;
+  const showAge = Boolean(ageLabel && sourceLabel);
 
   return (
     <section className={`panel asset-card asset-health${tone ? ` is-${tone}` : ''}`} aria-label="Asset health" aria-busy={loading}>
@@ -76,6 +95,13 @@ export default function AssetHealth({
               <StatusBadge status={health.warranty_status || 'NONE'} />
               {health.warranty_note ? <span className="snapshot-sub">{health.warranty_note}</span> : null}
             </HealthFact>
+            {showAge ? (
+              <>
+                <HealthFact label="Asset age">{ageLabel}</HealthFact>
+                <HealthFact label="Age source">{sourceLabel}</HealthFact>
+                {lifeLabel ? <HealthFact label="Expected life">{lifeLabel}</HealthFact> : null}
+              </>
+            ) : null}
           </dl>
         </>
       ) : null}

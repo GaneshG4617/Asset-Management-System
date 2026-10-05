@@ -1,16 +1,17 @@
-"""Rule-based asset health from condition, open repair, and completed repairs.
+"""Rule-based asset health from condition, open repair, completed repairs, and age.
 
 Warranty coverage is reported beside the result and does not change the level.
-Asset types do not store a useful life, so age is not scored. Health is
-calculated on read and is not written back to the asset.
+Age affects health only when the asset type has a useful life configured.
+Health is calculated on read and is not written back to the asset.
 """
 
 from __future__ import annotations
 
-from datetime import date
-from decimal import Decimal, ROUND_HALF_UP
+from datetime import date, timedelta
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 
-from sqlalchemy.orm import Session
+from dateutil.relativedelta import relativedelta
+from sqlalchemy.orm import Session, joinedload
 
 from app.models.asset import Asset
 from app.schemas.asset import AssetHealthIndicatorOut, AssetHealthOut
@@ -24,7 +25,12 @@ ATTENTION_REPAIR_COUNT = 3
 CRITICAL_REPAIR_COUNT = 5
 ATTENTION_COST_RATIO = Decimal("0.25")
 CRITICAL_COST_RATIO = Decimal("0.50")
+ATTENTION_LIFE_RATIO = Decimal("0.80")
 UNDER_REPAIR_STATUS = "UNDER_REPAIR"
+LAPTOP_DESKTOP_CODES = frozenset({"LAPTOP", "DESKTOP"})
+AGE_SOURCE_FIRST_ACTIVE = "FIRST_ACTIVE_DATE"
+AGE_SOURCE_IN_SERVICE = "IN_SERVICE_DATE"
+AGE_SOURCE_PURCHASE = "PURCHASE_DATE"
 
 _SUMMARIES = {
     "HEALTHY": "No significant health issues detected.",
@@ -102,6 +108,85 @@ def _repair_count_indicator(repair_count: int) -> AssetHealthIndicatorOut | None
     )
 
 
+def _add_years(start: date, years: Decimal) -> date:
+    """Move a date forward by decimal years using the length of each calendar year."""
+    whole = int(years.to_integral_value(rounding=ROUND_DOWN))
+    fraction = years - Decimal(whole)
+    boundary = start + relativedelta(years=whole)
+    if fraction <= 0:
+        return boundary
+    next_year = boundary + relativedelta(years=1)
+    span = Decimal((next_year - boundary).days)
+    extra_days = int((fraction * span).to_integral_value(rounding=ROUND_HALF_UP))
+    return boundary + timedelta(days=extra_days)
+
+
+def _elapsed_years(start: date, today: date) -> Decimal:
+    """Actual elapsed years. Display rounding must not be used for the health rule."""
+    if today <= start:
+        return Decimal("0.0000")
+    whole = relativedelta(today, start).years
+    anchor = start + relativedelta(years=whole)
+    if today == anchor:
+        return Decimal(whole).quantize(Decimal("0.0001"))
+    next_year = anchor + relativedelta(years=1)
+    span = Decimal((next_year - anchor).days)
+    extra = Decimal((today - anchor).days) / span
+    return (Decimal(whole) + extra).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+
+
+def _usable_date(value: date | None, today: date) -> date | None:
+    if value is None or value > today:
+        return None
+    return value
+
+
+def _select_age_date(
+    *,
+    asset_type_code: str | None,
+    first_active_date: date | None,
+    in_service_date: date | None,
+    purchase_date: date | None,
+    today: date,
+) -> tuple[date | None, str | None]:
+    """Laptop/Desktop prefer first active date. Other types prefer in-service date.
+
+    Purchase date is the only fallback. Manufacturing date is never an age source.
+    A future date is skipped so age cannot be negative.
+    """
+    code = (asset_type_code or "").strip().upper()
+    if code in LAPTOP_DESKTOP_CODES:
+        preferred = _usable_date(first_active_date, today)
+        if preferred is not None:
+            return preferred, AGE_SOURCE_FIRST_ACTIVE
+    else:
+        preferred = _usable_date(in_service_date, today)
+        if preferred is not None:
+            return preferred, AGE_SOURCE_IN_SERVICE
+    purchase = _usable_date(purchase_date, today)
+    if purchase is not None:
+        return purchase, AGE_SOURCE_PURCHASE
+    return None, None
+
+
+def _lifecycle_indicator(
+    age_date: date,
+    useful_life_years: Decimal,
+    today: date,
+) -> AssetHealthIndicatorOut | None:
+    attention_on = _add_years(age_date, useful_life_years * ATTENTION_LIFE_RATIO)
+    end_of_life = _add_years(age_date, useful_life_years)
+    if today >= end_of_life:
+        level = "CRITICAL"
+        message = "Asset has exceeded its expected useful life."
+    elif today >= attention_on:
+        level = "ATTENTION"
+        message = "Asset is approaching the end of its expected useful life."
+    else:
+        return None
+    return AssetHealthIndicatorOut(rule="lifecycle", level=level, message=message)
+
+
 def _repair_cost_indicator(
     repair_cost: Decimal | None,
     purchase_cost: Decimal | None,
@@ -141,12 +226,36 @@ def assess_asset_health(
     condition: str | None = None,
     status: str | None = None,
     today: date | None = None,
+    asset_type_code: str | None = None,
+    first_active_date: date | None = None,
+    in_service_date: date | None = None,
+    purchase_date: date | None = None,
+    useful_life_years: Decimal | None = None,
 ) -> AssetHealthOut:
-    """Explain the current health level from already-loaded source values."""
+    """Explain the current health level from already-loaded source values.
+
+    manufacturing_date is intentionally not accepted. It is not an age source.
+    """
     if repair_count <= 0:
         repair_count = 0
         if repair_cost is None:
             repair_cost = Decimal("0.00")
+
+    reference_day = today or date.today()
+    age_date, age_source = _select_age_date(
+        asset_type_code=asset_type_code,
+        first_active_date=first_active_date,
+        in_service_date=in_service_date,
+        purchase_date=purchase_date,
+        today=reference_day,
+    )
+    asset_age = _elapsed_years(age_date, reference_day) if age_date is not None else None
+    configured_life = useful_life_years if useful_life_years is not None and useful_life_years > 0 else None
+    lifecycle = (
+        _lifecycle_indicator(age_date, configured_life, reference_day)
+        if age_date is not None and configured_life is not None
+        else None
+    )
 
     indicators = [
         item
@@ -155,6 +264,7 @@ def assess_asset_health(
             _open_repair_indicator(status),
             _repair_count_indicator(repair_count),
             _repair_cost_indicator(repair_cost, purchase_cost),
+            lifecycle,
         )
         if item is not None
     ]
@@ -168,9 +278,13 @@ def assess_asset_health(
         repair_count=repair_count,
         repair_cost=repair_cost,
         purchase_cost=purchase_cost,
-        warranty_status=warranty_status(warranty_expiry, today),
-        warranty_days_remaining=warranty_days_remaining(warranty_expiry, today),
-        warranty_note=_warranty_note(warranty_expiry, today),
+        warranty_status=warranty_status(warranty_expiry, reference_day),
+        warranty_days_remaining=warranty_days_remaining(warranty_expiry, reference_day),
+        warranty_note=_warranty_note(warranty_expiry, reference_day),
+        asset_age_years=asset_age,
+        age_source=age_source,
+        age_date=age_date,
+        useful_life_years=configured_life,
     )
 
 
@@ -180,7 +294,12 @@ def build_asset_health(db: Session, asset_id: int, today: date | None = None) ->
     In-progress and cancelled repairs are excluded. Returns None when the asset
     does not exist. Uses one asset lookup and one aggregate query.
     """
-    asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    asset = (
+        db.query(Asset)
+        .options(joinedload(Asset.asset_type))
+        .filter(Asset.id == asset_id)
+        .first()
+    )
     if asset is None:
         return None
     repair_count, repair_cost = summarize_repairs(
@@ -188,6 +307,7 @@ def build_asset_health(db: Session, asset_id: int, today: date | None = None) ->
         asset.id,
         status=COMPLETED_REPAIR_STATUS,
     )
+    useful_life = asset.asset_type.useful_life_years if asset.asset_type else None
     return assess_asset_health(
         asset_id=asset.id,
         purchase_cost=asset.purchase_cost,
@@ -197,4 +317,9 @@ def build_asset_health(db: Session, asset_id: int, today: date | None = None) ->
         condition=asset.condition,
         status=asset.status,
         today=today,
+        asset_type_code=asset.asset_type.code if asset.asset_type else None,
+        first_active_date=asset.first_active_date,
+        in_service_date=asset.in_service_date,
+        purchase_date=asset.purchase_date,
+        useful_life_years=useful_life,
     )

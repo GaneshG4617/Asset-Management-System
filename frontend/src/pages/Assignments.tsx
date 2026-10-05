@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { assetSelectLabel, formatAssetTypeName, formatBrandModel } from '../format';
+import { assetSelectLabel, formatAssetTypeName, formatBrandModel, formatDisplayDate, todayIsoDate } from '../format';
 import AssignmentTarget, { type AssignmentKind } from '../components/AssignmentTarget';
+import DateField from '../components/DateField';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import SearchableSelect from '../components/SearchableSelect';
@@ -28,7 +29,7 @@ export default function Assignments() {
     employee_id: '',
     team_department: '',
     member_ids: [] as string[],
-    assigned_date: new Date().toISOString().slice(0, 10),
+    assigned_date: todayIsoDate(),
     condition: 'Refurbished',
     remarks: '',
   });
@@ -139,7 +140,7 @@ export default function Assignments() {
         employee_id: '',
         team_department: '',
         member_ids: [],
-        assigned_date: new Date().toISOString().slice(0, 10),
+        assigned_date: todayIsoDate(),
         condition: 'Refurbished',
         remarks: '',
       });
@@ -193,11 +194,10 @@ export default function Assignments() {
           />
           <label>
             Assignment date
-            <input
-              type="date"
+            <DateField
               required
               value={form.assigned_date}
-              onChange={(e) => setForm({ ...form, assigned_date: e.target.value })}
+              onChange={(assigned_date) => setForm({ ...form, assigned_date })}
             />
           </label>
           <label>
@@ -282,10 +282,10 @@ export default function Assignments() {
                         </>
                       )}
                     </td>
-                    <td className="col-date">{a.assigned_date}</td>
+                    <td className="col-date">{formatDisplayDate(a.assigned_date)}</td>
                     <td className="col-date">
                       {a.returned_date ? (
-                        a.returned_date
+                        formatDisplayDate(a.returned_date)
                       ) : a.is_current ? (
                         <span className="badge badge-green">Current</span>
                       ) : (
