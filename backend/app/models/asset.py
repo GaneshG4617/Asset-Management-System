@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -22,10 +23,17 @@ from app.core.database import Base
 
 class AssetType(Base):
     __tablename__ = "asset_types"
+    __table_args__ = (
+        CheckConstraint(
+            "useful_life_years IS NULL OR useful_life_years > 0",
+            name="ck_asset_types_useful_life",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    useful_life_years: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -45,6 +53,9 @@ class Asset(Base):
     purchase_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     purchase_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     received_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    first_active_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    in_service_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    manufacturing_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     location: Mapped[str | None] = mapped_column(String(100), nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="AVAILABLE", index=True)
     condition: Mapped[str] = mapped_column(String(50), nullable=False, default="Refurbished")

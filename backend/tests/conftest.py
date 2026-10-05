@@ -76,11 +76,20 @@ def _prepare_test_database() -> Generator[None, None, None]:
     if TEST_DB_NAME == settings.db_name:
         raise RuntimeError("Refusing to run tests against the production database")
 
+    _drop_reporting_views()
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     yield
+    _drop_reporting_views()
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
+
+
+def _drop_reporting_views() -> None:
+    """SQL patches can create views that DROP TABLE cannot remove on its own."""
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP VIEW IF EXISTS v_asset_summary")
+        conn.exec_driver_sql("DROP VIEW IF EXISTS v_current_assignments")
 
 
 @pytest.fixture

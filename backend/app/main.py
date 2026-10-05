@@ -9,6 +9,7 @@ from sqlalchemy.exc import OperationalError
 from app.core.config import get_settings
 from app.core.database import SessionLocal, engine
 from app.routers import assets, auth, dashboard, employees, lifecycle, reports, users, vendors
+from app.schema_upgrade import apply_pending_schema
 from app.seed import run_seed
 
 settings = get_settings()
@@ -18,17 +19,26 @@ DB_UNAVAILABLE_DETAIL = "Database is unavailable (503). PostgreSQL is not reacha
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # Tables/constraints come from backend/schema.sql — run that before first start.
-    db = SessionLocal()
+    # schema.sql creates a new database. Existing databases receive the SQL
+    # patches in backend/sql before seed, so new columns exist before any ORM query.
     try:
-        run_seed(db)
+        apply_pending_schema(engine)
     except OperationalError:
         print(
             f"[startup] Cannot reach PostgreSQL at {settings.db_host}:{settings.db_port}. "
             "The API will start, but login and data calls will fail until the database is reachable."
         )
-    finally:
-        db.close()
+    else:
+        db = SessionLocal()
+        try:
+            run_seed(db)
+        except OperationalError:
+            print(
+                f"[startup] Cannot reach PostgreSQL at {settings.db_host}:{settings.db_port}. "
+                "The API will start, but login and data calls will fail until the database is reachable."
+            )
+        finally:
+            db.close()
     yield
 
 

@@ -32,6 +32,12 @@ XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 HEADER_FILL = "7BAAC9"
 HEADER_TEXT = "1F3F54"
 
+def _display_date(value: date | None) -> str:
+    if value is None:
+        return ""
+    return value.strftime("%d/%m/%Y")
+
+
 ALLOWED_PERIODS = ("all", "daily", "weekly", "monthly", "yearly")
 PERIOD_LABELS = {
     "all": "All time",
@@ -422,7 +428,7 @@ def complete_asset_report(
                 **_spec_report_fields(a),
                 "serial_number": a.serial_number,
                 "vendor": a.vendor.name if a.vendor else "",
-                "purchase_date": a.purchase_date.isoformat() if a.purchase_date else "",
+                "purchase_date": _display_date(a.purchase_date),
                 "status": a.status,
                 "employee": holder_name(asn) or "",
             }
@@ -509,7 +515,7 @@ def employee_asset_report(
                         "asset_code": a.asset.asset_code,
                         "asset_type": format_asset_type_name(a.asset.asset_type.name),
                         **_spec_report_fields(a.asset),
-                        "assigned_date": a.assigned_date.isoformat(),
+                        "assigned_date": _display_date(a.assigned_date),
                         "assignment_type": team_label(a.team_department),
                     }
                 )
@@ -522,7 +528,7 @@ def employee_asset_report(
                     "asset_code": a.asset.asset_code,
                     "asset_type": format_asset_type_name(a.asset.asset_type.name),
                     **_spec_report_fields(a.asset),
-                    "assigned_date": a.assigned_date.isoformat(),
+                    "assigned_date": _display_date(a.assigned_date),
                     "assignment_type": "Individual",
                 }
             )
@@ -605,7 +611,7 @@ def team_asset_report(
                 **_spec_report_fields(a.asset),
                 "members": ", ".join(members),
                 "member_count": len(members),
-                "assigned_date": a.assigned_date.isoformat(),
+                "assigned_date": _display_date(a.assigned_date),
             }
         )
     rows_data.sort(key=lambda r: (r["team"], r["asset_code"]))
@@ -671,7 +677,7 @@ def vendor_asset_report(
             "vendor": a.vendor.name if a.vendor else "",
             "asset_code": a.asset_code,
                 "asset_type": format_asset_type_name(a.asset_type.name),
-            "purchase_date": a.purchase_date.isoformat() if a.purchase_date else "",
+            "purchase_date": _display_date(a.purchase_date),
             "purchase_cost": str(a.purchase_cost) if a.purchase_cost is not None else "",
         }
         for a in assets
@@ -723,7 +729,7 @@ def repair_report(
                 "asset_code": r.asset.asset_code,
                 "employee": holder_name(asn) or "",
                 "problem": r.problem,
-                "repair_date": r.repair_date.isoformat(),
+                "repair_date": _display_date(r.repair_date),
                 "repair_cost": str(r.repair_cost) if r.repair_cost is not None else "",
                 "status": r.status,
             }
@@ -778,9 +784,9 @@ def dumped_report(
                 "asset_code": a.asset_code,
                 "asset_type": format_asset_type_name(a.asset_type.name),
                 **_spec_report_fields(a),
-                "purchase_date": a.purchase_date.isoformat() if a.purchase_date else "",
+                "purchase_date": _display_date(a.purchase_date),
                 "purchase_cost": str(a.purchase_cost) if a.purchase_cost is not None else "",
-                "dump_date": a.dumped_at.isoformat() if a.dumped_at else "",
+                "dump_date": _display_date(a.dumped_at),
                 "dump_reason": a.dump_reason or "",
             }
         )

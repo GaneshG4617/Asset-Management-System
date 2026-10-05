@@ -5,8 +5,11 @@ import { useAuth } from '../auth/AuthContext';
 import {
   addMonths,
   formatAssetTypeName,
+  formatDisplayDate,
+  isLaptopOrDesktopType,
   WARRANTY_PERIODS,
 } from '../format';
+import DateField from '../components/DateField';
 import AttachmentDropzone, {
   AttachmentPreview,
   type AttachmentCardItem,
@@ -485,6 +488,9 @@ export default function AssetForm() {
     purchase_date: '',
     purchase_cost: '',
     received_date: '',
+    first_active_date: '',
+    in_service_date: '',
+    manufacturing_date: '',
     location: '',
     condition: 'Refurbished',
   });
@@ -521,6 +527,9 @@ export default function AssetForm() {
             purchase_date: asset.purchase_date ? asset.purchase_date.slice(0, 10) : '',
             purchase_cost: asset.purchase_cost != null ? String(asset.purchase_cost) : '',
             received_date: asset.received_date ? asset.received_date.slice(0, 10) : '',
+            first_active_date: asset.first_active_date ? asset.first_active_date.slice(0, 10) : '',
+            in_service_date: asset.in_service_date ? asset.in_service_date.slice(0, 10) : '',
+            manufacturing_date: asset.manufacturing_date ? asset.manufacturing_date.slice(0, 10) : '',
             location: asset.location || '',
             condition: asset.condition || 'Refurbished',
           });
@@ -551,6 +560,8 @@ export default function AssetForm() {
     selectedType?.code?.toUpperCase() === 'OTHER' ||
     selectedType?.name?.trim().toLowerCase() === 'other';
   const profile = useMemo(() => profileFor(selectedType?.code), [selectedType]);
+  const typeCode = selectedType?.code || existing?.asset_type.code;
+  const computerType = isLaptopOrDesktopType(typeCode);
 
   function onTypeChange(value: string) {
     setForm((current) => ({ ...current, asset_type_id: value }));
@@ -721,6 +732,9 @@ export default function AssetForm() {
         purchase_date: form.purchase_date || null,
         purchase_cost: form.purchase_cost.trim() || null,
         received_date: form.received_date || null,
+        first_active_date: form.first_active_date || null,
+        in_service_date: form.in_service_date || null,
+        manufacturing_date: form.manufacturing_date || null,
         location: form.location.trim() || null,
         condition: form.condition,
         notes: notes.trim() || null,
@@ -869,10 +883,33 @@ export default function AssetForm() {
             </label>
             <label>
               Purchase date
-              <input
-                type="date"
+              <DateField
                 value={form.purchase_date}
-                onChange={(e) => setForm({ ...form, purchase_date: e.target.value })}
+                onChange={(purchase_date) => setForm({ ...form, purchase_date })}
+              />
+            </label>
+            {computerType ? (
+              <label>
+                First active date
+                <DateField
+                  value={form.first_active_date}
+                  onChange={(first_active_date) => setForm({ ...form, first_active_date })}
+                />
+              </label>
+            ) : (
+              <label>
+                In-service date
+                <DateField
+                  value={form.in_service_date}
+                  onChange={(in_service_date) => setForm({ ...form, in_service_date })}
+                />
+              </label>
+            )}
+            <label>
+              Manufacturing date
+              <DateField
+                value={form.manufacturing_date}
+                onChange={(manufacturing_date) => setForm({ ...form, manufacturing_date })}
               />
             </label>
             <label>
@@ -886,10 +923,9 @@ export default function AssetForm() {
             </label>
             <label>
               Received date
-              <input
-                type="date"
+              <DateField
                 value={form.received_date}
-                onChange={(e) => setForm({ ...form, received_date: e.target.value })}
+                onChange={(received_date) => setForm({ ...form, received_date })}
               />
             </label>
             <label>
@@ -909,7 +945,7 @@ export default function AssetForm() {
                 disabled
                 value={
                   warrantyMonths && form.purchase_date
-                    ? addMonths(form.purchase_date, Number(warrantyMonths))
+                    ? formatDisplayDate(addMonths(form.purchase_date, Number(warrantyMonths)), '')
                     : ''
                 }
                 placeholder={

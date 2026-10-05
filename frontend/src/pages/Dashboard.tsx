@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { formatAssetTypeName } from '../format';
+import { formatAssetTypeName, formatDisplayDateTime } from '../format';
 import StatusBadge from '../components/StatusBadge';
 import { IconAssign, IconAudit, IconInventory, IconLifecycle, IconRepair } from '../components/login/icons';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
@@ -83,7 +83,7 @@ function relativeTime(iso: string) {
   if (hours < 24) return `${hours}h ago`;
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days}d ago`;
-  return new Date(iso).toLocaleDateString();
+  return formatDisplayDateTime(iso);
 }
 
 export default function Dashboard() {

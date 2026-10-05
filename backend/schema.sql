@@ -154,19 +154,25 @@ COMMENT ON TABLE vendors IS 'Suppliers for purchase and optionally repair work.'
 -- =============================================================================
 
 CREATE TABLE asset_types (
-    id         SERIAL PRIMARY KEY,
-    code       VARCHAR(20)  NOT NULL,
-    name       VARCHAR(100) NOT NULL,
-    is_active  BOOLEAN      NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    id                 SERIAL PRIMARY KEY,
+    code               VARCHAR(20)  NOT NULL,
+    name               VARCHAR(100) NOT NULL,
+    useful_life_years  NUMERIC(5, 2) NULL,
+    is_active          BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
 
     CONSTRAINT uq_asset_types_code UNIQUE (code),
     CONSTRAINT uq_asset_types_name UNIQUE (name),
-    CONSTRAINT ck_asset_types_code CHECK (code ~ '^[A-Z0-9]{2,10}$')
+    CONSTRAINT ck_asset_types_code CHECK (code ~ '^[A-Z0-9]{2,10}$'),
+    CONSTRAINT ck_asset_types_useful_life CHECK (
+        useful_life_years IS NULL OR useful_life_years > 0
+    )
 );
 
 COMMENT ON TABLE asset_types IS 'Lookup: LAP, MON, KEY, MOU, SSD, CBL, OTH.';
 COMMENT ON COLUMN asset_types.code IS 'Used in asset codes, e.g. AST-LAP-00001.';
+COMMENT ON COLUMN asset_types.useful_life_years IS
+    'Optional expected useful life in years. Null means age stays informational.';
 
 -- Unique asset types only (source-list duplicates removed)
 INSERT INTO asset_types (code, name) VALUES
@@ -227,6 +233,9 @@ CREATE TABLE assets (
     purchase_date   DATE           NULL,
     purchase_cost   NUMERIC(12, 2) NULL,
     received_date   DATE           NULL,
+    first_active_date DATE         NULL,
+    in_service_date DATE           NULL,
+    manufacturing_date DATE        NULL,
     location        VARCHAR(100)   NULL,
     status          VARCHAR(50)    NOT NULL DEFAULT 'AVAILABLE',
     condition       VARCHAR(50)    NOT NULL DEFAULT 'Refurbished',
@@ -286,6 +295,12 @@ COMMENT ON COLUMN assets.dumped_at IS 'Set when status becomes DUMPED; retained 
 COMMENT ON COLUMN assets.dump_reason IS 'Why the asset was disposed.';
 COMMENT ON COLUMN assets.warranty_months IS 'Preset coverage: 3, 6, 12, 24, 36, or 60 months.';
 COMMENT ON COLUMN assets.warranty_expiry_date IS 'Computed from purchase_date + warranty_months.';
+COMMENT ON COLUMN assets.first_active_date IS
+    'When a laptop or desktop first became operational. Preferred age date for those types.';
+COMMENT ON COLUMN assets.in_service_date IS
+    'When a non-computer asset was installed or put into use. Preferred age date for those types.';
+COMMENT ON COLUMN assets.manufacturing_date IS
+    'Supporting manufacture date. Not used to calculate operational age.';
 
 -- =============================================================================
 -- 5b) ASSET ATTACHMENTS (bills and warranty cards)

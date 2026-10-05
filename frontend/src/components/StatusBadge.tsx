@@ -15,6 +15,9 @@ const COLORS: Record<string, string> = {
   EXPIRING_SOON: 'badge-amber',
   EXPIRED: 'badge-red',
   NONE: 'badge-slate',
+  HEALTHY: 'badge-green',
+  ATTENTION: 'badge-amber',
+  CRITICAL: 'badge-red',
   Assigned: 'badge-blue',
   'Not assigned': 'badge-slate',
   New: 'badge-green',
@@ -28,12 +31,15 @@ const LABELS: Record<string, string> = {
   EXPIRING_SOON: 'Expiring soon',
   EXPIRED: 'Expired',
   NONE: 'No warranty',
+  HEALTHY: 'Healthy',
+  ATTENTION: 'Attention',
+  CRITICAL: 'Critical',
 };
 
-export default function StatusBadge({ status }: { status: string }) {
+export default function StatusBadge({ status, label }: { status: string; label?: string }) {
   return (
     <span className={`badge ${COLORS[status] || 'badge-slate'}`}>
-      {LABELS[status] ?? status.replaceAll('_', ' ')}
+      {label || LABELS[status] || status.replaceAll('_', ' ')}
     </span>
   );
 }

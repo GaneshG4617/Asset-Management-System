@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
-import { assignedAssetTypeName, formatBrandModel } from '../format';
+import { assignedAssetTypeName, formatBrandModel, formatDisplayDate } from '../format';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { EmployeeDetail as EmployeeDetailType } from '../types';
 
@@ -56,7 +56,7 @@ export default function EmployeeDetail() {
             </div>
             <div>
               <dt>Joining date</dt>
-              <dd>{emp.joining_date || '—'}</dd>
+              <dd>{formatDisplayDate(emp.joining_date)}</dd>
             </div>
             <div>
               <dt>Status</dt>
@@ -95,7 +95,7 @@ export default function EmployeeDetail() {
                         {a.team_department ? `Team ${a.team_department}` : 'Employee only'}
                       </span>
                     </td>
-                    <td>{a.assigned_date}</td>
+                    <td>{formatDisplayDate(a.assigned_date)}</td>
                   </tr>
                 ))}
               </tbody>
