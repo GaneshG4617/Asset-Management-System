@@ -220,7 +220,8 @@ ON CONFLICT (code) DO NOTHING;
 -- =============================================================================
 -- 5) ASSETS (core inventory record)
 -- =============================================================================
--- One row = one physical asset. Never DELETE rows; use status = DUMPED.
+-- One row = one physical asset. Retire a real asset with status = DUMPED.
+-- An asset added by mistake may be deleted; its history is removed with it.
 
 CREATE TABLE assets (
     id              SERIAL PRIMARY KEY,
@@ -545,7 +546,7 @@ CREATE TABLE asset_history (
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
 
     CONSTRAINT fk_asset_history_asset
-        FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE RESTRICT,
+        FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE CASCADE,
     CONSTRAINT fk_asset_history_from_employee
         FOREIGN KEY (from_employee_id) REFERENCES employees (id) ON DELETE SET NULL,
     CONSTRAINT fk_asset_history_to_employee
@@ -576,11 +577,7 @@ CREATE TRIGGER trg_asset_history_no_update
 BEFORE UPDATE ON asset_history
 FOR EACH ROW EXECUTE PROCEDURE prevent_history_mutation();
 
-CREATE TRIGGER trg_asset_history_no_delete
-BEFORE DELETE ON asset_history
-FOR EACH ROW EXECUTE PROCEDURE prevent_history_mutation();
-
-COMMENT ON TABLE asset_history IS 'Immutable lifecycle timeline. INSERT only.';
+COMMENT ON TABLE asset_history IS 'Lifecycle timeline. Rows cannot be edited. They are removed only when the asset is deleted.';
 COMMENT ON COLUMN asset_history.action IS 'Event type; not the same as assets.status.';
 COMMENT ON COLUMN asset_history.metadata IS 'Optional structured extras for the event.';
 

@@ -561,9 +561,19 @@ def delete_asset(
             detail="Complete or cancel the pending repair before deleting this asset.",
         )
 
-    db.query(AssetReturn).filter(AssetReturn.asset_id == asset_id).delete()
-    db.query(AssetRepair).filter(AssetRepair.asset_id == asset_id).delete()
-    db.query(AssetHistory).filter(AssetHistory.asset_id == asset_id).delete()
-    db.query(AssetAssignment).filter(AssetAssignment.asset_id == asset_id).delete()
+    assignment_ids = [
+        row[0]
+        for row in db.query(AssetAssignment.id).filter(AssetAssignment.asset_id == asset_id).all()
+    ]
+    if assignment_ids:
+        db.query(AssignmentMember).filter(AssignmentMember.assignment_id.in_(assignment_ids)).delete(
+            synchronize_session=False
+        )
+    db.query(AssetReturn).filter(AssetReturn.asset_id == asset_id).delete(synchronize_session=False)
+    db.query(AssetRepair).filter(AssetRepair.asset_id == asset_id).delete(synchronize_session=False)
+    db.query(AssetHistory).filter(AssetHistory.asset_id == asset_id).delete(synchronize_session=False)
+    db.query(AssetAssignment).filter(AssetAssignment.asset_id == asset_id).delete(synchronize_session=False)
+    db.query(AssetSpecification).filter(AssetSpecification.asset_id == asset_id).delete(synchronize_session=False)
+    db.query(AssetAttachment).filter(AssetAttachment.asset_id == asset_id).delete(synchronize_session=False)
     db.delete(asset)
     db.commit()
