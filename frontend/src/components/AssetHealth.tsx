@@ -18,6 +18,13 @@ function repairCostLabel(health: AssetHealthData) {
   return formatInr(health.repair_cost);
 }
 
+function uncostedNote(health: AssetHealthData) {
+  const missing = health.repairs_without_cost ?? 0;
+  if (missing <= 0 || health.repair_cost == null || health.repair_cost === '') return null;
+  const noun = health.repair_count === 1 ? 'repair' : 'repairs';
+  return `Partial: ${missing} of ${health.repair_count} ${noun} ${missing === 1 ? 'has' : 'have'} no cost`;
+}
+
 const AGE_SOURCE_LABELS: Record<string, string> = {
   FIRST_ACTIVE_DATE: 'First Active Date',
   IN_SERVICE_DATE: 'In-Service Date',
@@ -44,7 +51,9 @@ export default function AssetHealth({
   error: boolean;
   onRetry: () => void;
 }) {
-  const tone = health ? health.status.toLowerCase() : '';
+  const tone = health ? health.status.toLowerCase().replaceAll('_', '-') : '';
+  const costNote = health ? uncostedNote(health) : null;
+  const missingData = health?.missing_data ?? [];
   const ageLabel = health ? formatYears(health.asset_age_years) : null;
   const sourceLabel = health?.age_source ? AGE_SOURCE_LABELS[health.age_source] : null;
   const lifeLabel = health ? formatYears(health.useful_life_years) : null;
@@ -88,13 +97,29 @@ export default function AssetHealth({
               ))}
             </ul>
           ) : null}
+          {missingData.length > 0 ? (
+            <div className="health-gaps">
+              <p className="health-gaps-title">Some checks could not run</p>
+              <ul aria-label="Checks that could not run">
+                {missingData.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <dl className="snapshot-grid">
-            <HealthFact label="Total Repair Cost">{repairCostLabel(health)}</HealthFact>
-            <HealthFact label="Total No. Of Repairs">{health.repair_count}</HealthFact>
-            <HealthFact label="Warranty">
-              <StatusBadge status={health.warranty_status || 'NONE'} />
-              {health.warranty_note ? <span className="snapshot-sub">{health.warranty_note}</span> : null}
+            <HealthFact label="Total Repair Cost">
+              {repairCostLabel(health)}
+              {costNote ? <span className="snapshot-sub">{costNote}</span> : null}
             </HealthFact>
+            <HealthFact label="Total No. Of Repairs">{health.repair_count}</HealthFact>
+            <HealthFact label="Repairs (last 12 months)">{health.recent_repair_count ?? 0}</HealthFact>
+            {health.current_value != null && health.current_value !== '' ? (
+              <HealthFact label="Current value">
+                {formatInr(health.current_value)}
+                <span className="snapshot-sub">Straight-line, 5% residual</span>
+              </HealthFact>
+            ) : null}
             {showAge ? (
               <>
                 <HealthFact label="Asset age">{ageLabel}</HealthFact>

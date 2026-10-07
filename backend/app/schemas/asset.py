@@ -258,16 +258,24 @@ class AssetHealthIndicatorOut(BaseModel):
 
 
 class AssetHealthOut(BaseModel):
-    """Calculated from condition, status, completed repairs, and optional age. Not stored."""
+    """Calculated from condition, status, completed repairs, and optional age. Not stored.
+
+    OUT_OF_SERVICE is used for dumped or lost assets, where health rules do not apply.
+    missing_data lists checks that could not run because source values are not recorded.
+    """
 
     asset_id: int
-    status: Literal["HEALTHY", "ATTENTION", "CRITICAL"]
+    status: Literal["HEALTHY", "ATTENTION", "CRITICAL", "OUT_OF_SERVICE"]
     summary: str
     reasons: list[str]
     indicators: list[AssetHealthIndicatorOut]
+    missing_data: list[str] = Field(default_factory=list)
     repair_count: int
+    recent_repair_count: int = 0
+    repairs_without_cost: int = 0
     repair_cost: Decimal | None = None
     purchase_cost: Decimal | None = None
+    current_value: Decimal | None = None
     warranty_status: str
     warranty_days_remaining: int | None = None
     warranty_note: str | None = None
@@ -300,6 +308,8 @@ class AssetDetail(BaseModel):
     warranty_expiry_date: date | None = None
     warranty_status: str = "NONE"
     warranty_days_remaining: int | None = None
+    dumped_at: date | None = None
+    dump_reason: str | None = None
     repair_summary: RepairSummaryOut = Field(default_factory=RepairSummaryOut)
     specifications: AssetSpecOut | None = None
     current_assignment: CurrentAssignmentOut | None = None

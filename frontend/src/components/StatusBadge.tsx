@@ -14,13 +14,10 @@ const COLORS: Record<string, string> = {
   PURCHASED: 'badge-green',
   RECEIVED: 'badge-green',
   ADDED_TO_INVENTORY: 'badge-green',
-  ASSIGNED: 'badge-blue',
   RETURNED: 'badge-slate',
   REASSIGNED: 'badge-blue',
   SENT_FOR_REPAIR: 'badge-amber',
   RECEIVED_FROM_REPAIR: 'badge-green',
-  DUMPED: 'badge-slate',
-  LOST: 'badge-red',
   ACTIVE: 'badge-green',
   EXPIRING_SOON: 'badge-amber',
   EXPIRED: 'badge-red',
@@ -28,6 +25,7 @@ const COLORS: Record<string, string> = {
   HEALTHY: 'badge-green',
   ATTENTION: 'badge-amber',
   CRITICAL: 'badge-red',
+  OUT_OF_SERVICE: 'badge-slate',
   Assigned: 'badge-blue',
   'Not assigned': 'badge-slate',
   New: 'badge-green',
@@ -44,6 +42,7 @@ const LABELS: Record<string, string> = {
   HEALTHY: 'Healthy',
   ATTENTION: 'Attention',
   CRITICAL: 'Critical',
+  OUT_OF_SERVICE: 'Out of service',
 };
 
 export default function StatusBadge({ status, label }: { status: string; label?: string }) {

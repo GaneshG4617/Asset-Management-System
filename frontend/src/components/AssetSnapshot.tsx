@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import StatusBadge from './StatusBadge';
 import {
+  formatAssetTypeName,
   formatBrandModel,
   formatInr,
   formatSnapshotDate,
@@ -31,6 +32,7 @@ function assignedTo(asset: AssetDetail) {
 export default function AssetSnapshot({ asset }: { asset: AssetDetail }) {
   const name = formatBrandModel(asset.brand, asset.model) || 'Unnamed asset';
   const remaining = warrantyRemainingLabel(asset.warranty_days_remaining);
+  const dumped = asset.status === 'DUMPED';
 
   return (
     <section className="panel asset-card asset-snapshot" aria-label="Asset snapshot">
@@ -52,6 +54,8 @@ export default function AssetSnapshot({ asset }: { asset: AssetDetail }) {
         <SnapshotFact label="Status">
           <StatusBadge status={asset.status} label={friendlyStatus(asset.status)} />
         </SnapshotFact>
+        <SnapshotFact label="Asset type">{formatAssetTypeName(asset.asset_type?.name) || 'Not specified'}</SnapshotFact>
+        <SnapshotFact label="Serial number">{asset.serial_number?.trim() || 'Not specified'}</SnapshotFact>
         <SnapshotFact label="Condition">{asset.condition?.trim() || 'Not specified'}</SnapshotFact>
         <SnapshotFact label="Assigned to">{assignedTo(asset)}</SnapshotFact>
         <SnapshotFact label="Location">{asset.location?.trim() || 'Not specified'}</SnapshotFact>
@@ -61,6 +65,12 @@ export default function AssetSnapshot({ asset }: { asset: AssetDetail }) {
           <StatusBadge status={asset.warranty_status || 'NONE'} />
           {remaining ? <span className="snapshot-sub">{remaining}</span> : null}
         </SnapshotFact>
+        {dumped ? (
+          <>
+            <SnapshotFact label="Dumped on">{formatSnapshotDate(asset.dumped_at)}</SnapshotFact>
+            <SnapshotFact label="Dump reason">{asset.dump_reason?.trim() || 'Not specified'}</SnapshotFact>
+          </>
+        ) : null}
       </dl>
     </section>
   );

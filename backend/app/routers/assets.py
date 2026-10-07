@@ -458,6 +458,8 @@ def get_asset(
         warranty_expiry_date=asset.warranty_expiry_date,
         warranty_status=warranty_status(asset.warranty_expiry_date),
         warranty_days_remaining=warranty_days_remaining(asset.warranty_expiry_date),
+        dumped_at=asset.dumped_at,
+        dump_reason=asset.dump_reason,
         repair_summary=RepairSummaryOut(count=repair_count, total_cost=repair_total),
         specifications=AssetSpecOut.model_validate(asset.specification) if asset.specification else None,
         current_assignment=current,

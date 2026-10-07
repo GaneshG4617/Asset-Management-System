@@ -64,7 +64,10 @@ describe('AssetHealth', () => {
     expect(within(region).queryByRole('list')).not.toBeInTheDocument();
     expect(within(region).getByText('Total Repair Cost').closest('div')).toHaveTextContent('₹2,000');
     expect(within(region).getByText('Total No. Of Repairs').closest('div')).toHaveTextContent('1');
-    expect(within(region).getByText('Active')).toHaveClass('badge-green');
+    expect(within(region).queryByText('Warranty')).not.toBeInTheDocument();
+    expect(within(region).queryByText('Active')).not.toBeInTheDocument();
+    expect(within(region).queryByText('Some checks could not run')).not.toBeInTheDocument();
+    expect(within(region).getByText('Repairs (last 12 months)').closest('div')).toHaveTextContent('0');
     expect(within(region).queryByText('Asset age')).not.toBeInTheDocument();
     expect(within(region).queryByText('Age source')).not.toBeInTheDocument();
   });
@@ -87,8 +90,8 @@ describe('AssetHealth', () => {
     expect(within(region).getByText('Attention')).toHaveClass('badge-amber');
     expect(within(region).getByText('Asset condition is Damaged')).toBeInTheDocument();
     expect(within(region).getByText('3 completed repairs recorded')).toBeInTheDocument();
-    expect(within(region).getByText('Expires in 20 days')).toBeInTheDocument();
-    expect(within(region).getByText('Expiring soon')).toHaveClass('badge-amber');
+    expect(within(region).queryByText('Expires in 20 days')).not.toBeInTheDocument();
+    expect(within(region).queryByText('Expiring soon')).not.toBeInTheDocument();
   });
 
   it('renders critical reasons and cost', () => {
@@ -113,7 +116,7 @@ describe('AssetHealth', () => {
     expect(within(region).getByText('5 completed repairs recorded')).toBeInTheDocument();
     expect(within(region).getByText('Repair cost is 56.3% of purchase cost')).toBeInTheDocument();
     expect(within(region).getByText('Total Repair Cost').closest('div')).toHaveTextContent('₹45,000');
-    expect(within(region).getByText('Expired')).toHaveClass('badge-red');
+    expect(within(region).queryByText('Expired')).not.toBeInTheDocument();
   });
 
   it('shows zero repairs and no warranty without crashing', () => {
@@ -130,11 +133,11 @@ describe('AssetHealth', () => {
     expect(within(region).getByText('Healthy')).toBeInTheDocument();
     expect(within(region).getByText('Total Repair Cost').closest('div')).toHaveTextContent('₹0');
     expect(within(region).getByText('Total No. Of Repairs').closest('div')).toHaveTextContent('0');
-    expect(within(region).getByText('No warranty')).toHaveClass('badge-slate');
+    expect(within(region).queryByText('No warranty')).not.toBeInTheDocument();
     expect(within(region).queryByRole('list')).not.toBeInTheDocument();
   });
 
-  it('shows an expired warranty beside a healthy result', () => {
+  it('keeps warranty out of the health card even when it has expired', () => {
     renderHealth(
       health({
         repair_count: 0,
@@ -146,7 +149,7 @@ describe('AssetHealth', () => {
     const region = screen.getByRole('region', { name: 'Asset health' });
     expect(within(region).getByText('Healthy')).toBeInTheDocument();
     expect(within(region).getByText('No significant health issues detected.')).toBeInTheDocument();
-    expect(within(region).getByText('Expired')).toHaveClass('badge-red');
+    expect(within(region).queryByText('Expired')).not.toBeInTheDocument();
     expect(within(region).queryByRole('list')).not.toBeInTheDocument();
   });
 
@@ -238,4 +241,96 @@ describe('AssetHealth', () => {
     expect(within(region).getByText('Asset has exceeded its expected useful life.')).toBeInTheDocument();
     expect(within(region).getByText('First Active Date')).toBeInTheDocument();
   });
+
+  it('shows a dumped or lost asset as out of service', () => {
+    renderHealth(
+      health({
+        status: 'OUT_OF_SERVICE',
+        summary: 'This asset is no longer in service. Health checks do not apply.',
+        reasons: ['Asset has been dumped'],
+        missing_data: [],
+      }),
+    );
+
+    const region = screen.getByRole('region', { name: 'Asset health' });
+    expect(region).toHaveClass('is-out-of-service');
+    expect(within(region).getByText('Out of service')).toHaveClass('badge-slate');
+    expect(within(region).getByText('Asset has been dumped')).toBeInTheDocument();
+    expect(
+      within(region).getByText('This asset is no longer in service. Health checks do not apply.'),
+    ).toBeInTheDocument();
+  });
+
+  it('lists checks that could not run', () => {
+    renderHealth(
+      health({
+        summary: 'No issues found, but some checks could not run.',
+        missing_data: [
+          'Asset age is unknown: no in-service or purchase date is recorded',
+          'Expected useful life is not set for this asset type (Assets > Manage types)',
+        ],
+      }),
+    );
+
+    const region = screen.getByRole('region', { name: 'Asset health' });
+    expect(within(region).getByText('No issues found, but some checks could not run.')).toBeInTheDocument();
+    expect(within(region).getByText('Some checks could not run')).toBeInTheDocument();
+    const gaps = within(region).getByRole('list', { name: 'Checks that could not run' });
+    expect(within(gaps).getAllByRole('listitem')).toHaveLength(2);
+    expect(
+      within(gaps).getByText('Expected useful life is not set for this asset type (Assets > Manage types)'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows recent repairs and marks a partial repair total', () => {
+    renderHealth(
+      health({
+        status: 'ATTENTION',
+        summary: 'This asset has conditions that should be reviewed.',
+        reasons: ['2 completed repairs in the last 12 months'],
+        repair_count: 3,
+        recent_repair_count: 2,
+        repairs_without_cost: 1,
+        repair_cost: '6000.00',
+      }),
+    );
+
+    const region = screen.getByRole('region', { name: 'Asset health' });
+    expect(within(region).getByText('Repairs (last 12 months)').closest('div')).toHaveTextContent('2');
+    const cost = within(region).getByText('Total Repair Cost').closest('div');
+    expect(cost).toHaveTextContent('₹6,000');
+    expect(cost).toHaveTextContent('Partial: 1 of 3 repairs has no cost');
+  });
+
+  it('does not add a partial note when no repair has a cost', () => {
+    renderHealth(health({ repair_count: 2, repair_cost: null, repairs_without_cost: 2 }));
+
+    const cost = screen.getByText('Total Repair Cost').closest('div');
+    expect(cost).toHaveTextContent('Not available');
+    expect(cost).not.toHaveTextContent('Partial');
+  });
+
+  it('shows the depreciated current value when it can be worked out', () => {
+    renderHealth(
+      health({
+        status: 'ATTENTION',
+        summary: 'This asset has conditions that should be reviewed.',
+        reasons: ['Repair cost is 52.3% of current value'],
+        current_value: '34400.00',
+      }),
+    );
+
+    const region = screen.getByRole('region', { name: 'Asset health' });
+    const value = within(region).getByText('Current value').closest('div');
+    expect(value).toHaveTextContent('₹34,400');
+    expect(value).toHaveTextContent('Straight-line, 5% residual');
+    expect(within(region).getByText('Repair cost is 52.3% of current value')).toBeInTheDocument();
+  });
+
+  it('hides current value when it cannot be worked out', () => {
+    renderHealth(health({ current_value: null }));
+
+    expect(screen.queryByText('Current value')).not.toBeInTheDocument();
+  });
 });
+

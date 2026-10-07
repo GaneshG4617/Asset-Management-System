@@ -19,6 +19,7 @@ PATCH_FILES = (
     "add_warranty_attachments.sql",
     "add_asset_lifecycle.sql",
     "allow_asset_delete.sql",
+    "default_useful_life.sql",
 )
 
 

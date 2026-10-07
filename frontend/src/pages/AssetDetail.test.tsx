@@ -190,7 +190,8 @@ describe('AssetDetail page', () => {
     expect(screen.getByText('Not specified')).toBeInTheDocument();
     expect(screen.getAllByText('Not available').length).toBeGreaterThan(0);
     expect(within(snapshot).getByText('No warranty')).toBeInTheDocument();
-    expect(await within(health).findByText('No warranty')).toBeInTheDocument();
+    expect(await within(health).findByText('Total Repair Cost')).toBeInTheDocument();
+    expect(within(health).queryByText('No warranty')).not.toBeInTheDocument();
     expect(within(snapshot).queryByText('Repair cost')).not.toBeInTheDocument();
     expect(within(snapshot).queryByText('Repairs')).not.toBeInTheDocument();
     expect(within(health).getByText('Total Repair Cost').closest('div')).toHaveTextContent('₹0');
@@ -261,7 +262,7 @@ describe('AssetDetail page', () => {
 
     const health = await screen.findByRole('region', { name: 'Asset health' });
     expect(within(health).getByText('Critical')).toBeInTheDocument();
-    expect(within(health).getByText('Expired')).toBeInTheDocument();
+    expect(within(health).queryByText('Expired')).not.toBeInTheDocument();
     expect(within(health).getByText('5 completed repairs recorded')).toBeInTheDocument();
     expect(within(health).queryByText('Warranty has expired')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Return' })).toBeInTheDocument();

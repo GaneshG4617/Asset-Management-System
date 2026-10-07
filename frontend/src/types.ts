@@ -120,7 +120,7 @@ export interface AssetSpec {
 }
 
 export type WarrantyStatus = 'NONE' | 'ACTIVE' | 'EXPIRING_SOON' | 'EXPIRED';
-export type AssetHealthStatus = 'HEALTHY' | 'ATTENTION' | 'CRITICAL';
+export type AssetHealthStatus = 'HEALTHY' | 'ATTENTION' | 'CRITICAL' | 'OUT_OF_SERVICE';
 
 export interface AssetHealthIndicator {
   rule: string;
@@ -134,9 +134,13 @@ export interface AssetHealth {
   summary: string;
   reasons: string[];
   indicators: AssetHealthIndicator[];
+  missing_data?: string[];
   repair_count: number;
+  recent_repair_count?: number;
+  repairs_without_cost?: number;
   repair_cost: string | number | null;
   purchase_cost: string | number | null;
+  current_value?: string | number | null;
   warranty_status: WarrantyStatus;
   warranty_days_remaining?: number | null;
   warranty_note?: string | null;
@@ -205,6 +209,8 @@ export interface AssetDetail {
   warranty_expiry_date: string | null;
   warranty_status: WarrantyStatus;
   warranty_days_remaining?: number | null;
+  dumped_at?: string | null;
+  dump_reason?: string | null;
   repair_summary?: {
     count: number;
     total_cost: string | number | null;

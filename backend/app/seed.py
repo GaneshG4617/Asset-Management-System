@@ -55,6 +55,23 @@ ASSET_TYPES = [
     ("OTHER", "Other"),
 ]
 
+# Default expected useful life (years) for hardware types. Applied only when the
+# seed creates a type, so an admin's later change or clearing is never overwritten.
+# Existing databases receive the same values once via sql/default_useful_life.sql.
+# Keep both lists in step.
+DEFAULT_USEFUL_LIFE_YEARS = {
+    "LAPTOP": Decimal("5.00"),
+    "DESKTOP": Decimal("5.00"),
+    "CPU": Decimal("5.00"),
+    "MONITOR": Decimal("7.00"),
+    "KEYBD": Decimal("3.00"),
+    "MOUSE": Decimal("3.00"),
+    "ROUTER": Decimal("5.00"),
+    "HDD": Decimal("5.00"),
+    "SSD": Decimal("5.00"),
+    "LAPBATT": Decimal("2.00"),
+}
+
 RETIRED_TYPE_MERGES = (
     ("ADAPTER", "Adapter", ("ADAC5V", "ADAC12")),
     ("CHARGE", "CHARGE", ("LENVCHG",)),
@@ -62,11 +79,20 @@ RETIRED_TYPE_MERGES = (
 )
 
 
+def _new_asset_type(code: str, name: str) -> AssetType:
+    return AssetType(
+        code=code,
+        name=name,
+        is_active=True,
+        useful_life_years=DEFAULT_USEFUL_LIFE_YEARS.get(code),
+    )
+
+
 def _merge_retired_asset_types(db: Session) -> None:
     for keep_code, keep_name, old_codes in RETIRED_TYPE_MERGES:
         keep = db.query(AssetType).filter(AssetType.code == keep_code).first()
         if keep is None:
-            keep = AssetType(code=keep_code, name=keep_name, is_active=True)
+            keep = _new_asset_type(keep_code, keep_name)
             db.add(keep)
             db.flush()
         else:
@@ -104,7 +130,7 @@ def run_seed(db: Session, with_demo: bool | None = None) -> None:
 
     for code, name in ASSET_TYPES:
         if not db.query(AssetType).filter(AssetType.code == code).first():
-            db.add(AssetType(code=code, name=name, is_active=True))
+            db.add(_new_asset_type(code, name))
 
     _merge_retired_asset_types(db)
     db.commit()

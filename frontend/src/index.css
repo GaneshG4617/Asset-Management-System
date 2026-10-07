@@ -2483,6 +2483,35 @@ a.member-chip:hover {
   background: var(--red);
 }
 
+.health-gaps {
+  padding: 0.7rem 0.85rem;
+  background: #f6f8fa;
+  border: 1px dashed #c9d6df;
+  border-radius: 12px;
+}
+
+.health-gaps-title {
+  margin: 0 0 0.35rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.health-gaps ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.2rem;
+}
+
+.health-gaps li {
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
 .health-fallback {
   display: flex;
   align-items: center;
