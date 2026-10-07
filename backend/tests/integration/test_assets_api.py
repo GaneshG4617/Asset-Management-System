@@ -7,9 +7,12 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.asset import Asset, AssetHistory, AssetSpecification, AssetType
+from app.schema_upgrade import apply_pending_schema
+from tests.conftest import engine
 from app.models.vendor import Vendor
 from app.services.warranty import warranty_status
 
@@ -418,3 +421,60 @@ def test_cannot_attach_to_dumped_asset(
     )
     assert response.status_code == 400
     assert "dumped" in response.json()["detail"].lower()
+
+
+@pytest.mark.integration
+def test_delete_asset_removes_its_history(
+    client: TestClient, auth_headers: dict, available_asset: Asset, db: Session
+):
+    history_count = (
+        db.query(AssetHistory).filter(AssetHistory.asset_id == available_asset.id).count()
+    )
+    assert history_count > 0
+    db.execute(
+        text(
+            """
+            CREATE OR REPLACE FUNCTION prevent_history_mutation()
+            RETURNS TRIGGER AS $$
+            BEGIN
+                RAISE EXCEPTION 'asset_history is immutable — append new events only';
+            END;
+            $$ LANGUAGE plpgsql
+            """
+        )
+    )
+    db.execute(text("DROP TRIGGER IF EXISTS trg_asset_history_no_delete ON asset_history"))
+    db.execute(
+        text(
+            """
+            CREATE TRIGGER trg_asset_history_no_delete
+            BEFORE DELETE ON asset_history
+            FOR EACH ROW EXECUTE PROCEDURE prevent_history_mutation()
+            """
+        )
+    )
+    db.commit()
+    try:
+        apply_pending_schema(engine)
+        response = client.delete(f"/api/assets/{available_asset.id}", headers=auth_headers)
+        assert response.status_code == 204, response.text
+        db.expire_all()
+        assert db.get(Asset, available_asset.id) is None
+        assert db.query(AssetHistory).filter(AssetHistory.asset_id == available_asset.id).count() == 0
+        assert (
+            db.query(AssetSpecification).filter(AssetSpecification.asset_id == available_asset.id).count()
+            == 0
+        )
+    finally:
+        db.rollback()
+        db.execute(text("DROP TRIGGER IF EXISTS trg_asset_history_no_delete ON asset_history"))
+        db.commit()
+
+
+@pytest.mark.integration
+def test_delete_assigned_asset_is_rejected(
+    client: TestClient, auth_headers: dict, assigned_asset: Asset
+):
+    response = client.delete(f"/api/assets/{assigned_asset.id}", headers=auth_headers)
+    assert response.status_code == 400
+    assert "Return this asset" in response.json()["detail"]
