@@ -18,6 +18,7 @@ SQL_DIR = Path(__file__).resolve().parent.parent / "sql"
 PATCH_FILES = (
     "add_warranty_attachments.sql",
     "add_asset_lifecycle.sql",
+    "allow_asset_delete.sql",
 )
 
 
@@ -67,6 +68,7 @@ def apply_pending_schema(engine: Engine) -> list[str]:
             return applied
         for name in PATCH_FILES:
             for statement in sql_statements((SQL_DIR / name).read_text(encoding="utf-8")):
-                conn.exec_driver_sql(statement)
+                # psycopg2 treats % as a parameter marker. %% keeps PostgreSQL format().
+                conn.exec_driver_sql(statement.replace("%", "%%"))
             applied.append(name)
     return applied
