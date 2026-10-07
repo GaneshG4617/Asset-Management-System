@@ -74,6 +74,30 @@ const STATS: {
   { key: 'DUMPED', label: 'Dumped', icon: <IconDump />, href: '/assets?status=DUMPED' },
 ];
 
+const ACTIVITY_LABELS: Record<string, string> = {
+  PURCHASED: 'Purchased',
+  RECEIVED: 'Received',
+  ADDED_TO_INVENTORY: 'Added',
+  ASSIGNED: 'Assigned',
+  RETURNED: 'Returned',
+  REASSIGNED: 'Reassigned',
+  SENT_FOR_REPAIR: 'Sent for repair',
+  RECEIVED_FROM_REPAIR: 'Back from repair',
+  DUMPED: 'Dumped',
+  LOST: 'Lost',
+  UPDATED: 'Updated',
+};
+
+function activityLabel(action: string) {
+  return (
+    ACTIVITY_LABELS[action] ||
+    action
+      .toLowerCase()
+      .replaceAll('_', ' ')
+      .replace(/^\w/, (letter) => letter.toUpperCase())
+  );
+}
+
 function relativeTime(iso: string) {
   const delta = Date.now() - new Date(iso).getTime();
   const minutes = Math.max(0, Math.floor(delta / 60000));
@@ -248,23 +272,32 @@ export default function Dashboard() {
               <p className="muted">No activity yet.</p>
             ) : (
               <ul className="dash-feed">
-                {data.recent_activity.map((a) => (
-                  <li key={a.id}>
-                    <div>
-                      <div className="dash-feed-top">
+                {data.recent_activity.map((a) => {
+                  const body = (
+                    <>
+                      <div className="dash-feed-head">
                         <strong>
                           {a.brand} {a.model}
                         </strong>
-                        <Link to={`/assets/${a.asset_id}`}>
-                          <code>{a.asset_code}</code>
-                        </Link>
+                        <StatusBadge status={a.action} label={activityLabel(a.action)} />
                       </div>
+                      <code>{a.asset_code}</code>
                       <p>{a.description}</p>
                       <time dateTime={a.timestamp}>{relativeTime(a.timestamp)}</time>
-                    </div>
-                    <StatusBadge status={a.action} />
-                  </li>
-                ))}
+                    </>
+                  );
+                  return (
+                    <li key={a.id}>
+                      {canOpenAssets ? (
+                        <Link className="dash-feed-item" to={`/assets/${a.asset_id}`}>
+                          {body}
+                        </Link>
+                      ) : (
+                        <div className="dash-feed-item">{body}</div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
