@@ -201,4 +201,26 @@ describe('AssetSnapshot', () => {
     expect(screen.getByText('Dumped on').closest('div')).toHaveTextContent('Not available');
     expect(screen.getByText('Dump reason').closest('div')).toHaveTextContent('Not specified');
   });
+
+  it('shows the lost date and reason only for a lost asset', () => {
+    const { rerender } = render(<AssetSnapshot asset={asset()} />);
+    expect(screen.queryByText('Lost on')).not.toBeInTheDocument();
+
+    rerender(
+      <AssetSnapshot
+        asset={asset({
+          status: 'LOST',
+          current_assignment: null,
+          lost_at: '2026-02-03',
+          lost_reason: 'Left in a taxi',
+        })}
+      />,
+    );
+    expect(screen.getByText('Lost on').closest('div')).not.toHaveTextContent('Not available');
+    expect(screen.getByText('Lost reason').closest('div')).toHaveTextContent('Left in a taxi');
+
+    rerender(<AssetSnapshot asset={asset({ status: 'LOST', lost_at: null, lost_reason: null })} />);
+    expect(screen.getByText('Lost on').closest('div')).toHaveTextContent('Not available');
+    expect(screen.getByText('Lost reason').closest('div')).toHaveTextContent('Not specified');
+  });
 });

@@ -33,6 +33,7 @@ export default function AssetSnapshot({ asset }: { asset: AssetDetail }) {
   const name = formatBrandModel(asset.brand, asset.model) || 'Unnamed asset';
   const remaining = warrantyRemainingLabel(asset.warranty_days_remaining);
   const dumped = asset.status === 'DUMPED';
+  const lost = asset.status === 'LOST';
 
   return (
     <section className="panel asset-card asset-snapshot" aria-label="Asset snapshot">
@@ -69,6 +70,12 @@ export default function AssetSnapshot({ asset }: { asset: AssetDetail }) {
           <>
             <SnapshotFact label="Dumped on">{formatSnapshotDate(asset.dumped_at)}</SnapshotFact>
             <SnapshotFact label="Dump reason">{asset.dump_reason?.trim() || 'Not specified'}</SnapshotFact>
+          </>
+        ) : null}
+        {lost ? (
+          <>
+            <SnapshotFact label="Lost on">{formatSnapshotDate(asset.lost_at)}</SnapshotFact>
+            <SnapshotFact label="Lost reason">{asset.lost_reason?.trim() || 'Not specified'}</SnapshotFact>
           </>
         ) : null}
       </dl>

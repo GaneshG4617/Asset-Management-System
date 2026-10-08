@@ -9,6 +9,8 @@ from app.models.employee import Employee
 from app.schemas.asset import (
     AssignRequest,
     DumpRequest,
+    FoundRequest,
+    LostRequest,
     ReassignRequest,
     RepairComplete,
     RepairCreate,
@@ -287,7 +289,7 @@ def update_assignment_members(
 
 def start_repair(db: Session, body: RepairCreate, performed_by: str) -> AssetRepair:
     asset = _get_asset(db, body.asset_id)
-    if asset.status in ("DUMPED", "UNDER_REPAIR"):
+    if asset.status in ("DUMPED", "UNDER_REPAIR", "LOST"):
         raise HTTPException(status_code=400, detail=f"Cannot send asset for repair (status: {asset.status})")
 
     previous_status = asset.status
@@ -402,9 +404,13 @@ def dump_asset(db: Session, body: DumpRequest, performed_by: str) -> Asset:
     if asn:
         asn.returned_date = body.dump_date
 
+    was_lost = asset.status == "LOST"
     asset.status = "DUMPED"
     asset.dumped_at = body.dump_date
     asset.dump_reason = body.reason
+    # A lost asset can be written off. Lost details exist only while status is LOST.
+    asset.lost_at = None
+    asset.lost_reason = None
     if body.condition:
         asset.condition = body.condition
     if body.remarks:
@@ -419,7 +425,97 @@ def dump_asset(db: Session, body: DumpRequest, performed_by: str) -> Asset:
         performed_by=performed_by,
         from_employee_id=asn.employee_id if asn else None,
         event_date=body.dump_date,
-        metadata={"reason": body.reason, "condition": body.condition},
+        metadata={"reason": body.reason, "condition": body.condition, "was_lost": was_lost},
+    )
+    db.commit()
+    db.refresh(asset)
+    return asset
+
+
+def mark_lost(db: Session, body: LostRequest, performed_by: str) -> Asset:
+    asset = _get_asset(db, body.asset_id)
+    if asset.status == "LOST":
+        raise HTTPException(status_code=400, detail="Asset is already marked lost")
+    if asset.status == "DUMPED":
+        raise HTTPException(status_code=400, detail="Cannot mark a dumped asset as lost")
+    if asset.status == "UNDER_REPAIR":
+        raise HTTPException(
+            status_code=400,
+            detail="Asset is under repair. Complete the open repair first",
+        )
+
+    asn = _current_assignment(db, asset.id)
+    if asn:
+        if body.lost_date < asn.assigned_date:
+            raise HTTPException(
+                status_code=400,
+                detail="Lost date cannot be before the current assignment date",
+            )
+        asn.returned_date = body.lost_date
+
+    asset.status = "LOST"
+    asset.lost_at = body.lost_date
+    asset.lost_reason = body.reason
+    if body.remarks:
+        asset.notes = ((asset.notes + "\n") if asset.notes else "") + body.remarks
+
+    holder = assignment_source_label(asn) if asn else None
+    description = f"Marked lost. Reason: {body.reason}"
+    if holder:
+        description += f". Last with {holder}"
+    if body.remarks:
+        description += f". {body.remarks}"
+    append_history(
+        db,
+        asset_id=asset.id,
+        action="LOST",
+        description=description,
+        performed_by=performed_by,
+        from_employee_id=asn.employee_id if asn else None,
+        event_date=body.lost_date,
+        metadata={
+            "reason": body.reason,
+            "assignment_id": asn.id if asn else None,
+        },
+    )
+    db.commit()
+    db.refresh(asset)
+    return asset
+
+
+def mark_found(db: Session, body: FoundRequest, performed_by: str) -> Asset:
+    asset = _get_asset(db, body.asset_id)
+    if asset.status != "LOST":
+        raise HTTPException(status_code=400, detail="Only a lost asset can be marked found")
+    if asset.lost_at and body.found_date < asset.lost_at:
+        raise HTTPException(status_code=400, detail="Found date cannot be before the lost date")
+
+    lost_at, lost_reason = asset.lost_at, asset.lost_reason
+    asset.status = "AVAILABLE"
+    asset.lost_at = None
+    asset.lost_reason = None
+    if body.condition:
+        asset.condition = body.condition
+    if body.remarks:
+        asset.notes = ((asset.notes + "\n") if asset.notes else "") + body.remarks
+
+    description = "Marked found. Status set to AVAILABLE"
+    if body.condition:
+        description += f". Condition: {body.condition}"
+    if body.remarks:
+        description += f". {body.remarks}"
+    append_history(
+        db,
+        asset_id=asset.id,
+        action="FOUND",
+        description=description,
+        performed_by=performed_by,
+        event_date=body.found_date,
+        metadata={
+            "lost_at": lost_at.isoformat() if lost_at else None,
+            "lost_reason": lost_reason,
+            "condition": body.condition,
+        },
     )
     db.commit()
     db.refresh(asset)

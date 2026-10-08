@@ -22,6 +22,7 @@ from app.core.deps import require_read
 from app.models.asset import Asset, AssetAssignment, AssetRepair, AssignmentMember
 from app.models.user import User
 from app.models.vendor import Vendor
+from app.services.asset_health import LEVEL_LABELS, build_health_map
 from app.services.assignment_support import holder_name, team_label
 from app.services.labels import format_asset_type_name
 
@@ -158,7 +159,7 @@ def _is_date_header(header: str) -> bool:
 
 
 def _is_number_header(header: str) -> bool:
-    return any(k in header.lower() for k in ("cost", "count", "price", "amount"))
+    return any(k in header.lower() for k in ("cost", "count", "price", "amount", "value"))
 
 
 def _col_content_lens(headers: list[str], rows: list[list[Any]]) -> list[int]:
@@ -411,8 +412,10 @@ def complete_asset_report(
         .order_by(Asset.asset_code)
         .all()
     )
+    health_map = build_health_map(db, assets)
     rows_data = []
     for a in assets:
+        health = health_map[a.id]
         asn = (
             db.query(AssetAssignment)
             .options(joinedload(AssetAssignment.employee))
@@ -429,7 +432,10 @@ def complete_asset_report(
                 "serial_number": a.serial_number,
                 "vendor": a.vendor.name if a.vendor else "",
                 "purchase_date": _display_date(a.purchase_date),
+                "purchase_cost": str(a.purchase_cost) if a.purchase_cost is not None else "",
+                "current_value": str(health.current_value) if health.current_value is not None else "",
                 "status": a.status,
+                "health": LEVEL_LABELS.get(health.status, health.status),
                 "employee": holder_name(asn) or "",
             }
         )
@@ -444,7 +450,10 @@ def complete_asset_report(
         "Serial Number",
         "Vendor",
         "Purchase Date",
+        "Purchase Cost",
+        "Current Value",
         "Status",
+        "Health",
         "Employee",
     ]
     table_rows = [
@@ -459,7 +468,10 @@ def complete_asset_report(
             r["serial_number"],
             r["vendor"],
             r["purchase_date"],
+            r["purchase_cost"],
+            r["current_value"],
             r["status"],
+            r["health"],
             r["employee"],
         ]
         for r in rows_data

@@ -18,6 +18,8 @@ const COLORS: Record<string, string> = {
   REASSIGNED: 'badge-blue',
   SENT_FOR_REPAIR: 'badge-amber',
   RECEIVED_FROM_REPAIR: 'badge-green',
+  FOUND: 'badge-green',
+  HEALTH_CHANGED: 'badge-amber',
   ACTIVE: 'badge-green',
   EXPIRING_SOON: 'badge-amber',
   EXPIRED: 'badge-red',

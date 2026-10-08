@@ -57,7 +57,10 @@ export default function AssetHealth({
   const ageLabel = health ? formatYears(health.asset_age_years) : null;
   const sourceLabel = health?.age_source ? AGE_SOURCE_LABELS[health.age_source] : null;
   const lifeLabel = health ? formatYears(health.useful_life_years) : null;
-  const showAge = Boolean(ageLabel && sourceLabel);
+  const lifecycleTracked = health?.lifecycle_tracked !== false;
+  const showAge = lifecycleTracked && Boolean(ageLabel && sourceLabel);
+  const hasOpenRepairCost = health?.open_repair_cost != null && health.open_repair_cost !== '';
+  const hasCurrentValue = lifecycleTracked && health?.current_value != null && health.current_value !== '';
 
   return (
     <section className={`panel asset-card asset-health${tone ? ` is-${tone}` : ''}`} aria-label="Asset health" aria-busy={loading}>
@@ -107,6 +110,11 @@ export default function AssetHealth({
               </ul>
             </div>
           ) : null}
+          {health.status !== 'OUT_OF_SERVICE' && !lifecycleTracked ? (
+            <p className="health-note">
+              Lifecycle is not tracked for this asset type, so age, expected life and current value are not checked.
+            </p>
+          ) : null}
           <dl className="snapshot-grid">
             <HealthFact label="Total Repair Cost">
               {repairCostLabel(health)}
@@ -114,7 +122,13 @@ export default function AssetHealth({
             </HealthFact>
             <HealthFact label="Total No. Of Repairs">{health.repair_count}</HealthFact>
             <HealthFact label="Repairs (last 12 months)">{health.recent_repair_count ?? 0}</HealthFact>
-            {health.current_value != null && health.current_value !== '' ? (
+            {hasOpenRepairCost ? (
+              <HealthFact label="Open repair cost (estimate)">
+                {formatInr(health.open_repair_cost)}
+                <span className="snapshot-sub">Not used in health checks</span>
+              </HealthFact>
+            ) : null}
+            {hasCurrentValue ? (
               <HealthFact label="Current value">
                 {formatInr(health.current_value)}
                 <span className="snapshot-sub">Straight-line, 5% residual</span>

@@ -14,7 +14,6 @@ function health(overrides: Partial<AssetHealthData> = {}): AssetHealthData {
     repair_count: 1,
     repair_cost: '2000.00',
     purchase_cost: '80000.00',
-    warranty_status: 'ACTIVE',
     ...overrides,
   };
 }
@@ -80,8 +79,6 @@ describe('AssetHealth', () => {
         reasons: ['Asset condition is Damaged', '3 completed repairs recorded'],
         repair_count: 3,
         repair_cost: '10000.00',
-        warranty_status: 'EXPIRING_SOON',
-        warranty_note: 'Expires in 20 days',
       }),
     );
 
@@ -105,7 +102,6 @@ describe('AssetHealth', () => {
         ],
         repair_count: 5,
         repair_cost: '45000.00',
-        warranty_status: 'EXPIRED',
       }),
     );
 
@@ -119,13 +115,12 @@ describe('AssetHealth', () => {
     expect(within(region).queryByText('Expired')).not.toBeInTheDocument();
   });
 
-  it('shows zero repairs and no warranty without crashing', () => {
+  it('shows zero repairs without crashing', () => {
     renderHealth(
       health({
         repair_count: 0,
         repair_cost: '0.00',
         purchase_cost: null,
-        warranty_status: 'NONE',
       }),
     );
 
@@ -137,12 +132,11 @@ describe('AssetHealth', () => {
     expect(within(region).queryByRole('list')).not.toBeInTheDocument();
   });
 
-  it('keeps warranty out of the health card even when it has expired', () => {
+  it('never shows warranty in the health card', () => {
     renderHealth(
       health({
         repair_count: 0,
         repair_cost: '0.00',
-        warranty_status: 'EXPIRED',
       }),
     );
 
@@ -332,5 +326,56 @@ describe('AssetHealth', () => {
 
     expect(screen.queryByText('Current value')).not.toBeInTheDocument();
   });
-});
 
+  it('explains that lifecycle is not tracked and hides age and value', () => {
+    renderHealth(
+      health({
+        lifecycle_tracked: false,
+        asset_age_years: '6.0000',
+        age_source: 'PURCHASE_DATE',
+        useful_life_years: '5.00',
+        current_value: '4000.00',
+      }),
+    );
+
+    const region = screen.getByRole('region', { name: 'Asset health' });
+    expect(within(region).getByText(/Lifecycle is not tracked for this asset type/)).toBeInTheDocument();
+    expect(within(region).queryByText('Asset age')).not.toBeInTheDocument();
+    expect(within(region).queryByText('Expected life')).not.toBeInTheDocument();
+    expect(within(region).queryByText('Current value')).not.toBeInTheDocument();
+  });
+
+  it('does not show the untracked note for an out-of-service asset', () => {
+    renderHealth(
+      health({
+        status: 'OUT_OF_SERVICE',
+        summary: 'This asset is no longer in service. Health checks do not apply.',
+        reasons: ['Asset is marked Lost'],
+        lifecycle_tracked: false,
+      }),
+    );
+
+    expect(screen.queryByText(/Lifecycle is not tracked/)).not.toBeInTheDocument();
+  });
+
+  it('shows an open repair estimate that is not used by the checks', () => {
+    renderHealth(
+      health({
+        status: 'ATTENTION',
+        summary: 'This asset has conditions that should be reviewed.',
+        reasons: ['Asset is currently under repair'],
+        open_repair_cost: '12500.00',
+      }),
+    );
+
+    const fact = screen.getByText('Open repair cost (estimate)').closest('div');
+    expect(fact).toHaveTextContent('₹12,500');
+    expect(fact).toHaveTextContent('Not used in health checks');
+  });
+
+  it('hides the open repair estimate when no cost is recorded', () => {
+    renderHealth(health({ open_repair_cost: null }));
+
+    expect(screen.queryByText('Open repair cost (estimate)')).not.toBeInTheDocument();
+  });
+});

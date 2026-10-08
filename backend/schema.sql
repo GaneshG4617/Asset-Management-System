@@ -158,6 +158,7 @@ CREATE TABLE asset_types (
     code               VARCHAR(20)  NOT NULL,
     name               VARCHAR(100) NOT NULL,
     useful_life_years  NUMERIC(5, 2) NULL,
+    track_lifecycle    BOOLEAN      NOT NULL DEFAULT TRUE,
     is_active          BOOLEAN      NOT NULL DEFAULT TRUE,
     created_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
 
@@ -245,6 +246,9 @@ CREATE TABLE assets (
     warranty_expiry_date DATE      NULL,
     dumped_at       DATE           NULL,
     dump_reason     TEXT           NULL,
+    lost_at         DATE           NULL,
+    lost_reason     TEXT           NULL,
+    health_status   VARCHAR(20)    NULL,
     created_at      TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
 
@@ -271,6 +275,10 @@ CREATE TABLE assets (
     CONSTRAINT ck_assets_dump_fields CHECK (
         (status = 'DUMPED' AND dumped_at IS NOT NULL AND dump_reason IS NOT NULL)
         OR (status <> 'DUMPED' AND dumped_at IS NULL)
+    ),
+    CONSTRAINT ck_assets_lost_fields CHECK (
+        (status = 'LOST' AND lost_at IS NOT NULL AND lost_reason IS NOT NULL)
+        OR (status <> 'LOST' AND lost_at IS NULL AND lost_reason IS NULL)
     ),
     CONSTRAINT ck_assets_warranty_months CHECK (
         warranty_months IS NULL OR warranty_months IN (3, 6, 12, 24, 36, 60)
@@ -563,7 +571,9 @@ CREATE TABLE asset_history (
             'RECEIVED_FROM_REPAIR',
             'DUMPED',
             'LOST',
-            'UPDATED'
+            'FOUND',
+            'UPDATED',
+            'HEALTH_CHANGED'
         )
     )
 );

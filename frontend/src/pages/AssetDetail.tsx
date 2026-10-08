@@ -16,7 +16,7 @@ import StatusBadge from '../components/StatusBadge';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetAttachment, AssetDetail as AssetDetailType, AssetHealth as AssetHealthType, AssetSpec, Employee } from '../types';
 
-type Modal = 'return' | 'reassign' | 'repair' | 'dump' | null;
+type Modal = 'return' | 'reassign' | 'repair' | 'dump' | 'lost' | 'found' | null;
 
 function Fact({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return (
@@ -420,14 +420,69 @@ export default function AssetDetail() {
     }
   }
 
+  async function submitLost(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!asset) return;
+    const fd = new FormData(e.currentTarget);
+    setBusy(true);
+    setError('');
+    try {
+      await api('/api/lost', {
+        method: 'POST',
+        body: JSON.stringify({
+          asset_id: asset.id,
+          lost_date: fd.get('lost_date'),
+          reason: fd.get('reason'),
+          remarks: fd.get('remarks') || null,
+        }),
+      });
+      setModal(null);
+      await load();
+      void loadHealth();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitFound(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!asset) return;
+    const fd = new FormData(e.currentTarget);
+    setBusy(true);
+    setError('');
+    try {
+      await api('/api/found', {
+        method: 'POST',
+        body: JSON.stringify({
+          asset_id: asset.id,
+          found_date: fd.get('found_date'),
+          condition: fd.get('condition') || null,
+          remarks: fd.get('remarks') || null,
+        }),
+      });
+      setModal(null);
+      await load();
+      void loadHealth();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!asset && !error) return <p className="muted">Loading…</p>;
   if (!asset) return <div className="alert error">{error}</div>;
 
   const canReturn = asset.status === 'ASSIGNED';
   const canReassign = asset.status === 'ASSIGNED';
-  const canRepair = !['DUMPED', 'UNDER_REPAIR'].includes(asset.status);
+  const canRepair = !['DUMPED', 'UNDER_REPAIR', 'LOST'].includes(asset.status);
   const canDump = asset.status !== 'DUMPED';
   const canAssign = asset.status === 'AVAILABLE';
+  const canMarkLost = ['AVAILABLE', 'ASSIGNED'].includes(asset.status);
+  const canMarkFound = asset.status === 'LOST';
+  const canEditDetails = !['DUMPED', 'LOST'].includes(asset.status);
 
   const today = todayIsoDate();
   const specGroups = groupedSpecifications(asset.specifications);
@@ -470,7 +525,7 @@ export default function AssetDetail() {
         subtitle={`${asset.brand} ${asset.model}`}
         actions={
           <>
-            {canWrite('assets') && asset.status !== 'DUMPED' ? (
+            {canWrite('assets') && canEditDetails ? (
               <Link className="btn primary" to={`/assets/${asset.id}/edit`}>
                 Edit details
               </Link>
@@ -530,6 +585,16 @@ export default function AssetDetail() {
           {canRepair && canWrite('repairs') ? (
             <button type="button" className="btn primary" onClick={() => setModal('repair')}>
               Repair
+            </button>
+          ) : null}
+          {canMarkFound && canWrite('assets') ? (
+            <button type="button" className="btn primary" onClick={() => setModal('found')}>
+              Mark as found
+            </button>
+          ) : null}
+          {canMarkLost && canWrite('assets') ? (
+            <button type="button" className="btn" onClick={() => setModal('lost')}>
+              Mark as lost
             </button>
           ) : null}
           {canDump && canWrite('assets') ? (
@@ -974,6 +1039,72 @@ export default function AssetDetail() {
                   </button>
                   <button className="btn danger" disabled={busy}>
                     Confirm dump
+                  </button>
+                </div>
+              </form>
+            ) : null}
+
+            {modal === 'lost' ? (
+              <form onSubmit={submitLost}>
+                <h3>Mark asset as lost</h3>
+                <p className="alert warning">
+                  {asset.current_assignment
+                    ? 'The current assignment will be closed. You can mark the asset as found later.'
+                    : 'You can mark the asset as found later.'}
+                </p>
+                <label>
+                  Lost date
+                  <DateField name="lost_date" defaultValue={today} required />
+                </label>
+                <label>
+                  Reason
+                  <input name="reason" required placeholder="Not returned by employee" />
+                </label>
+                <label>
+                  Remarks
+                  <textarea name="remarks" rows={2} />
+                </label>
+                <div className="form-actions">
+                  <button type="button" className="btn" onClick={() => setModal(null)}>
+                    Cancel
+                  </button>
+                  <button className="btn danger" disabled={busy}>
+                    Confirm lost
+                  </button>
+                </div>
+              </form>
+            ) : null}
+
+            {modal === 'found' ? (
+              <form onSubmit={submitFound}>
+                <h3>Mark asset as found</h3>
+                <p className="muted">The asset will be set back to Available.</p>
+                <label>
+                  Found date
+                  <DateField name="found_date" defaultValue={today} required />
+                </label>
+                <label>
+                  Condition
+                  <select name="condition" defaultValue="">
+                    <option value="">Keep current ({asset.condition})</option>
+                    <option>New</option>
+                    <option>Refurbished</option>
+                    <option>Fair</option>
+                    <option>Damaged</option>
+                    <option>Beyond Repair</option>
+                    <option>Obsolete</option>
+                  </select>
+                </label>
+                <label>
+                  Remarks
+                  <textarea name="remarks" rows={2} />
+                </label>
+                <div className="form-actions">
+                  <button type="button" className="btn" onClick={() => setModal(null)}>
+                    Cancel
+                  </button>
+                  <button className="btn primary" disabled={busy}>
+                    Confirm found
                   </button>
                 </div>
               </form>

@@ -72,6 +72,32 @@ DEFAULT_USEFUL_LIFE_YEARS = {
     "LAPBATT": Decimal("2.00"),
 }
 
+# Consumables start with lifecycle tracking off: no age, expected life or value checks.
+# Applied only when the seed creates a type. Existing databases receive the same
+# list once via sql/health_tracking.sql. Keep both lists in step.
+DEFAULT_UNTRACKED_TYPES = frozenset(
+    {
+        "PWRCABLE",
+        "HDMITV",
+        "R45",
+        "DLINKCAT",
+        "NETCABLE",
+        "VGA",
+        "ADAPTER",
+        "CHARGE",
+        "PS2PIN",
+        "PS3PIN",
+        "PSUGEN",
+        "PSU",
+        "MSOFFPP",
+        "WIN10PRO",
+        "DOORLOCK",
+        "CART2PK",
+        "TVFITBOX",
+        "POPESW",
+    }
+)
+
 RETIRED_TYPE_MERGES = (
     ("ADAPTER", "Adapter", ("ADAC5V", "ADAC12")),
     ("CHARGE", "CHARGE", ("LENVCHG",)),
@@ -85,6 +111,7 @@ def _new_asset_type(code: str, name: str) -> AssetType:
         name=name,
         is_active=True,
         useful_life_years=DEFAULT_USEFUL_LIFE_YEARS.get(code),
+        track_lifecycle=code not in DEFAULT_UNTRACKED_TYPES,
     )
 
 

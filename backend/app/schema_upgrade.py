@@ -20,6 +20,7 @@ PATCH_FILES = (
     "add_asset_lifecycle.sql",
     "allow_asset_delete.sql",
     "default_useful_life.sql",
+    "health_tracking.sql",
 )
 
 

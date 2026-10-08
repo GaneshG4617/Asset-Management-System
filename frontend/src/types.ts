@@ -91,6 +91,7 @@ export interface AssetType {
   code: string;
   name: string;
   useful_life_years?: string | number | null;
+  track_lifecycle?: boolean;
   asset_count?: number;
 }
 
@@ -141,9 +142,8 @@ export interface AssetHealth {
   repair_cost: string | number | null;
   purchase_cost: string | number | null;
   current_value?: string | number | null;
-  warranty_status: WarrantyStatus;
-  warranty_days_remaining?: number | null;
-  warranty_note?: string | null;
+  open_repair_cost?: string | number | null;
+  lifecycle_tracked?: boolean;
   asset_age_years?: string | number | null;
   age_source?: 'FIRST_ACTIVE_DATE' | 'IN_SERVICE_DATE' | 'PURCHASE_DATE' | null;
   age_date?: string | null;
@@ -178,6 +178,8 @@ export interface AssetListItem {
   warranty_status?: WarrantyStatus;
   current_employee_name: string | null;
   current_employee_code: string | null;
+  health_status?: AssetHealthStatus | null;
+  health_reason?: string | null;
 }
 
 export interface AssignmentMember {
@@ -211,6 +213,8 @@ export interface AssetDetail {
   warranty_days_remaining?: number | null;
   dumped_at?: string | null;
   dump_reason?: string | null;
+  lost_at?: string | null;
+  lost_reason?: string | null;
   repair_summary?: {
     count: number;
     total_cost: string | number | null;
@@ -316,4 +320,23 @@ export interface DashboardData {
     description: string;
     timestamp: string;
   }[];
+  health_counts?: DashboardHealthCounts;
+  needs_attention?: DashboardNeedsAttention[];
+}
+
+export interface DashboardHealthCounts {
+  healthy: number;
+  attention: number;
+  critical: number;
+  out_of_service: number;
+}
+
+export interface DashboardNeedsAttention {
+  asset_id: number;
+  asset_code: string;
+  brand: string;
+  model: string;
+  status: string;
+  health_status: 'ATTENTION' | 'CRITICAL';
+  reason: string | null;
 }

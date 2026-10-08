@@ -76,3 +76,37 @@ def test_seed_gives_new_hardware_types_a_default_useful_life():
     assert _new_asset_type("MONITOR", "monitor").useful_life_years == Decimal("7.00")
     assert _new_asset_type("VGA", "VGA CABLE").useful_life_years is None
 
+
+@pytest.mark.unit
+def test_health_tracking_patch_keeps_each_guarded_block_together():
+    script = (SQL_DIR / "health_tracking.sql").read_text(encoding="utf-8")
+    statements = sql_statements(script)
+    blocks = [statement for statement in statements if "DO $$" in statement]
+
+    assert "health_tracking.sql" in PATCH_FILES
+    assert len(blocks) == 3
+    assert any("consumables_untracked_v1" in block for block in blocks)
+    assert any("ck_assets_lost_fields" in block for block in blocks)
+    assert any("HEALTH_CHANGED" in block and "FOUND" in block for block in blocks)
+    assert any("track_lifecycle" in statement for statement in statements)
+    assert any("health_status" in statement for statement in statements)
+
+
+@pytest.mark.unit
+def test_untracked_type_patch_matches_the_seed_defaults():
+    import re
+
+    from app.seed import DEFAULT_UNTRACKED_TYPES
+
+    script = (SQL_DIR / "health_tracking.sql").read_text(encoding="utf-8")
+    block = script[script.index("WHERE code IN (") : script.index("INSERT INTO data_patches")]
+    codes = set(re.findall(r"'([A-Z0-9]+)'", block))
+    assert codes == DEFAULT_UNTRACKED_TYPES
+
+
+@pytest.mark.unit
+def test_seed_creates_consumable_types_without_lifecycle_tracking():
+    from app.seed import _new_asset_type
+
+    assert _new_asset_type("VGA", "VGA CABLE").track_lifecycle is False
+    assert _new_asset_type("LAPTOP", "Laptop").track_lifecycle is True

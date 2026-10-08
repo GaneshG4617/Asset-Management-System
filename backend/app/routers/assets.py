@@ -34,7 +34,14 @@ from app.schemas.asset import (
     RepairSummaryOut,
 )
 from app.services.asset_edit import persist_asset_edit
-from app.services.asset_health import build_asset_health
+from app.services.asset_health import (
+    SYSTEM_ACTOR,
+    build_asset_health,
+    build_health_map,
+    primary_reason,
+    safe_record_health,
+    sync_asset_health,
+)
 from app.services.assignment_support import holder_code, holder_name, member_outs
 from app.services.attachments import delete_attachment, load_attachment, save_attachment
 from app.services.codes import next_asset_code, resolve_or_create_asset_type
@@ -47,7 +54,10 @@ from app.services.warranty import apply_warranty, warranty_days_remaining, warra
 router = APIRouter(prefix="/api/assets", tags=["assets"])
 
 
-def _serialize_list_item(db: Session, asset: Asset) -> AssetListItem:
+HEALTH_FILTERS = frozenset({"HEALTHY", "ATTENTION", "CRITICAL", "OUT_OF_SERVICE"})
+
+
+def _serialize_list_item(db: Session, asset: Asset, health: AssetHealthOut | None = None) -> AssetListItem:
     asn = (
         db.query(AssetAssignment)
         .options(joinedload(AssetAssignment.employee))
@@ -71,6 +81,8 @@ def _serialize_list_item(db: Session, asset: Asset) -> AssetListItem:
         warranty_status=warranty_status(asset.warranty_expiry_date),
         current_employee_name=holder_name(asn) if asn else None,
         current_employee_code=holder_code(asn) if asn else None,
+        health_status=health.status if health else None,
+        health_reason=primary_reason(health) if health else None,
     )
 
 
@@ -90,6 +102,7 @@ def list_asset_types(db: Session = Depends(get_db), _: User = Depends(require_re
             code=row.code,
             name=format_asset_type_name(row.name),
             useful_life_years=row.useful_life_years,
+            track_lifecycle=row.track_lifecycle,
             asset_count=count,
         )
         for row, count in type_rows
@@ -130,7 +143,7 @@ def update_asset_type(
     type_id: int,
     body: AssetTypeUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_write("assets")),
+    current_user: User = Depends(require_write("assets")),
 ):
     asset_type = (
         db.query(AssetType)
@@ -139,16 +152,23 @@ def update_asset_type(
     )
     if not asset_type:
         raise HTTPException(status_code=404, detail="Asset type not found")
-    asset_type.useful_life_years = body.useful_life_years
+    # Partial update: a field that was not sent keeps its stored value.
+    sent = body.model_fields_set
+    if "useful_life_years" in sent:
+        asset_type.useful_life_years = body.useful_life_years
+    if "track_lifecycle" in sent:
+        asset_type.track_lifecycle = body.track_lifecycle
     db.commit()
-    db.refresh(asset_type)
-    in_use = db.query(func.count(Asset.id)).filter(Asset.asset_type_id == type_id).scalar() or 0
+    asset_ids = [row[0] for row in db.query(Asset.id).filter(Asset.asset_type_id == type_id).all()]
+    sync_asset_health(db, asset_ids, performed_by=current_user.full_name)
+    asset_type = db.query(AssetType).filter(AssetType.id == type_id).one()
     return AssetTypeOut(
         id=asset_type.id,
         code=asset_type.code,
         name=format_asset_type_name(asset_type.name),
         useful_life_years=asset_type.useful_life_years,
-        asset_count=in_use,
+        track_lifecycle=asset_type.track_lifecycle,
+        asset_count=len(asset_ids),
     )
 
 
@@ -164,9 +184,13 @@ def list_assets(
     brand: str | None = None,
     purchase_date_from: str | None = None,
     purchase_date_to: str | None = None,
+    health: str | None = None,
     db: Session = Depends(get_db),
     _: User = Depends(require_read("assets")),
 ):
+    health_filter = (health or "").strip().upper() or None
+    if health_filter and health_filter not in HEALTH_FILTERS:
+        raise HTTPException(status_code=400, detail="Invalid health filter")
     query = db.query(Asset).options(
         joinedload(Asset.asset_type),
         joinedload(Asset.vendor),
@@ -270,7 +294,10 @@ def list_assets(
         query = query.filter(Asset.id.in_(asn_q))
 
     assets = query.order_by(Asset.asset_code).all()
-    return [_serialize_list_item(db, a) for a in assets]
+    health_map = build_health_map(db, assets)
+    if health_filter:
+        assets = [a for a in assets if health_map[a.id].status == health_filter]
+    return [_serialize_list_item(db, a, health_map[a.id]) for a in assets]
 
 
 @router.post("", response_model=AssetDetail, status_code=201)
@@ -350,7 +377,9 @@ def create_asset(
         performed_by=performed_by,
     )
     db.commit()
-    return get_asset(asset.id, db, current_user)
+    asset_id = asset.id
+    sync_asset_health(db, [asset_id], performed_by=performed_by)
+    return get_asset(asset_id, db, current_user)
 
 
 @router.get("/{asset_id}/health", response_model=AssetHealthOut)
@@ -362,6 +391,8 @@ def read_asset_health(
     health = build_asset_health(db, asset_id)
     if health is None:
         raise HTTPException(status_code=404, detail="Asset not found")
+    # Catches changes caused only by time passing, such as age thresholds.
+    safe_record_health(db, {asset_id: health}, performed_by=SYSTEM_ACTOR)
     return health
 
 
@@ -438,6 +469,7 @@ def get_asset(
             code=asset.asset_type.code,
             name=format_asset_type_name(asset.asset_type.name),
             useful_life_years=asset.asset_type.useful_life_years,
+            track_lifecycle=asset.asset_type.track_lifecycle,
         ),
         vendor_id=asset.vendor_id,
         vendor_name=asset.vendor.name if asset.vendor else None,
@@ -460,6 +492,8 @@ def get_asset(
         warranty_days_remaining=warranty_days_remaining(asset.warranty_expiry_date),
         dumped_at=asset.dumped_at,
         dump_reason=asset.dump_reason,
+        lost_at=asset.lost_at,
+        lost_reason=asset.lost_reason,
         repair_summary=RepairSummaryOut(count=repair_count, total_cost=repair_total),
         specifications=AssetSpecOut.model_validate(asset.specification) if asset.specification else None,
         current_assignment=current,
@@ -530,6 +564,7 @@ def update_asset(
     current_user: User = Depends(require_write("assets")),
 ):
     persist_asset_edit(db, asset_id, body, current_user.full_name)
+    sync_asset_health(db, [asset_id], performed_by=current_user.full_name)
     return get_asset(asset_id, db, current_user)
 
 

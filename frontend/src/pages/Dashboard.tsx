@@ -24,6 +24,15 @@ function IconDump() {
   );
 }
 
+function IconLost() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m20 20-4.4-4.4M9.2 9.2a2 2 0 1 1 2.6 2.3c-.5.2-.8.6-.8 1.1v.3M11 15.2h.01" />
+    </svg>
+  );
+}
+
 const TYPE_STATUS_SEGMENTS: {
   key: keyof Pick<DashboardTypeCount, 'available' | 'assigned' | 'under_repair' | 'dumped' | 'lost'>;
   label: string;
@@ -72,6 +81,7 @@ const STATS: {
   { key: 'ASSIGNED', label: 'Assigned', icon: <IconAssign />, href: '/assets?status=ASSIGNED' },
   { key: 'UNDER_REPAIR', label: 'Under repair', icon: <IconRepair />, href: '/assets?status=UNDER_REPAIR' },
   { key: 'DUMPED', label: 'Dumped', icon: <IconDump />, href: '/assets?status=DUMPED' },
+  { key: 'LOST', label: 'Lost', icon: <IconLost />, href: '/assets?status=LOST' },
 ];
 
 const ACTIVITY_LABELS: Record<string, string> = {
@@ -85,8 +95,29 @@ const ACTIVITY_LABELS: Record<string, string> = {
   RECEIVED_FROM_REPAIR: 'Back from repair',
   DUMPED: 'Dumped',
   LOST: 'Lost',
+  FOUND: 'Found',
   UPDATED: 'Updated',
+  HEALTH_CHANGED: 'Health changed',
 };
+
+const HEALTH_LINKS: {
+  key: 'critical' | 'attention' | 'healthy' | 'out_of_service';
+  label: string;
+  status: string;
+}[] = [
+  { key: 'critical', label: 'Critical', status: 'CRITICAL' },
+  { key: 'attention', label: 'Attention', status: 'ATTENTION' },
+  { key: 'healthy', label: 'Healthy', status: 'HEALTHY' },
+  { key: 'out_of_service', label: 'Out of service', status: 'OUT_OF_SERVICE' },
+];
+
+function IconHeart() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 20s-7-4.4-7-9a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 4.6-7 9-7 9z" />
+    </svg>
+  );
+}
 
 function activityLabel(action: string) {
   return (
@@ -139,6 +170,7 @@ export default function Dashboard() {
       ASSIGNED: map.ASSIGNED || 0,
       UNDER_REPAIR: map.UNDER_REPAIR || 0,
       DUMPED: map.DUMPED || 0,
+      LOST: map.LOST || 0,
     };
   }, [data]);
 
@@ -219,6 +251,71 @@ export default function Dashboard() {
         </section>
       ) : null}
 
+      <section className="dash-health" aria-label="Asset health">
+        <header className="dash-card-head">
+          <span className="dash-kicker">
+            <IconHeart />
+            Health
+          </span>
+          <h2>Needs attention</h2>
+        </header>
+        <ul className="dash-health-counts" aria-label="Health counts">
+          {HEALTH_LINKS.map((item) => {
+            const count = data?.health_counts ? data.health_counts[item.key] : null;
+            const inner = (
+              <>
+                <StatusBadge status={item.status} label={item.label} />
+                <strong>{count ?? '—'}</strong>
+              </>
+            );
+            return (
+              <li key={item.key}>
+                {canOpenAssets ? (
+                  <Link className="dash-health-count" to={`/assets?health=${item.status}`}>
+                    {inner}
+                  </Link>
+                ) : (
+                  <span className="dash-health-count">{inner}</span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {!data ? (
+          <p className="muted">Loading…</p>
+        ) : (data.needs_attention ?? []).length === 0 ? (
+          <p className="muted">All tracked assets are healthy.</p>
+        ) : (
+          <ul className="dash-health-list">
+            {(data.needs_attention ?? []).map((item) => {
+              const body = (
+                <>
+                  <span className="dash-health-asset">
+                    <code>{item.asset_code}</code>
+                    <span>
+                      {item.brand} {item.model}
+                    </span>
+                  </span>
+                  <span className="dash-health-reason">{item.reason || '—'}</span>
+                  <StatusBadge status={item.health_status} />
+                </>
+              );
+              return (
+                <li key={item.asset_id}>
+                  {canOpenAssets ? (
+                    <Link className="dash-health-item" to={`/assets/${item.asset_id}`}>
+                      {body}
+                    </Link>
+                  ) : (
+                    <div className="dash-health-item">{body}</div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
       <section className="dash-panels">
         <article className="dash-card">
           <header className="dash-card-head">
@@ -228,7 +325,7 @@ export default function Dashboard() {
             </span>
             <h2>Asset types</h2>
             <ul className="dash-type-legend" aria-label="Status colors">
-              {TYPE_STATUS_SEGMENTS.filter((seg) => seg.key !== 'lost').map((seg) => (
+              {TYPE_STATUS_SEGMENTS.map((seg) => (
                 <li key={seg.key}>
                   <span className={`dash-type-dot ${seg.className}`} />
                   {seg.label}

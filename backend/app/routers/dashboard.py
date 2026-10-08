@@ -6,14 +6,62 @@ from app.core.database import get_db
 from app.core.deps import require_read
 from app.models.asset import Asset, AssetHistory, AssetType
 from app.models.user import User
-from app.schemas.dashboard import DashboardOut, RecentActivity, StatusCount, TypeCount
+from app.schemas.dashboard import (
+    DashboardOut,
+    HealthCounts,
+    NeedsAttentionItem,
+    RecentActivity,
+    StatusCount,
+    TypeCount,
+)
+from app.services.asset_health import (
+    SYSTEM_ACTOR,
+    build_health_map,
+    primary_reason,
+    safe_record_health,
+)
 from app.services.labels import format_asset_type_name, is_other_asset_type
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
+NEEDS_ATTENTION_LIMIT = 8
+_SEVERITY = {"CRITICAL": 0, "ATTENTION": 1}
+
+
+def _health_overview(db: Session) -> tuple[HealthCounts, list[NeedsAttentionItem]]:
+    """Health of every asset, recorded so that time-driven changes reach the history."""
+    assets = db.query(Asset).options(joinedload(Asset.asset_type)).all()
+    health_map = build_health_map(db, assets)
+    counts = HealthCounts()
+    flagged: list[tuple[int, str, NeedsAttentionItem]] = []
+    for asset in assets:
+        health = health_map[asset.id]
+        key = health.status.lower()
+        setattr(counts, key, getattr(counts, key) + 1)
+        if health.status in _SEVERITY:
+            flagged.append(
+                (
+                    _SEVERITY[health.status],
+                    asset.asset_code,
+                    NeedsAttentionItem(
+                        asset_id=asset.id,
+                        asset_code=asset.asset_code,
+                        brand=asset.brand,
+                        model=asset.model,
+                        status=asset.status,
+                        health_status=health.status,
+                        reason=primary_reason(health),
+                    ),
+                )
+            )
+    flagged.sort(key=lambda row: (row[0], row[1]))
+    safe_record_health(db, health_map, performed_by=SYSTEM_ACTOR)
+    return counts, [row[2] for row in flagged[:NEEDS_ATTENTION_LIMIT]]
+
 
 @router.get("", response_model=DashboardOut)
 def get_dashboard(db: Session = Depends(get_db), _: User = Depends(require_read("dashboard"))):
+    health_counts, needs_attention = _health_overview(db)
     total = db.query(func.count(Asset.id)).scalar() or 0
 
     status_rows = db.query(Asset.status, func.count(Asset.id)).group_by(Asset.status).all()
@@ -80,4 +128,6 @@ def get_dashboard(db: Session = Depends(get_db), _: User = Depends(require_read(
         by_status=by_status,
         by_type=by_type,
         recent_activity=activity,
+        health_counts=health_counts,
+        needs_attention=needs_attention,
     )

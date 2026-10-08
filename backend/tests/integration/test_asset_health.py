@@ -59,7 +59,6 @@ def test_health_endpoint_healthy_asset(
     assert data["repair_count"] == 1
     assert _money(data["repair_cost"]) == Decimal("2000.00")
     assert _money(data["purchase_cost"]) == Decimal("80000.00")
-    assert data["warranty_status"] == "ACTIVE"
     assert data["summary"] == "No significant health issues detected."
 
 
@@ -85,7 +84,6 @@ def test_health_endpoint_attention_from_repair_count(
     assert data["reasons"] == ["3 completed repairs recorded"]
     assert data["repair_count"] == 3
     assert _money(data["repair_cost"]) == Decimal("10000.00")
-    assert data["warranty_status"] == "ACTIVE"
 
 
 @pytest.mark.integration
@@ -106,7 +104,6 @@ def test_health_endpoint_critical_asset(
     data = _health(client, auth_headers, available_asset.id)
 
     assert data["status"] == "CRITICAL"
-    assert data["warranty_status"] == "EXPIRED"
     assert data["repair_count"] == 5
     assert _money(data["repair_cost"]) == Decimal("45000.00")
     assert "Warranty has expired" not in data["reasons"]
@@ -115,20 +112,18 @@ def test_health_endpoint_critical_asset(
 
 
 @pytest.mark.integration
-def test_health_warranty_expiring_within_30_days(
+def test_health_neither_uses_nor_reports_warranty(
     client: TestClient, auth_headers: dict, available_asset: Asset, db: Session
 ):
     available_asset.purchase_cost = Decimal("80000.00")
-    available_asset.warranty_expiry_date = date.today() + timedelta(days=20)
+    available_asset.warranty_expiry_date = date.today() - timedelta(days=20)
     db.commit()
 
     data = _health(client, auth_headers, available_asset.id)
 
     assert data["status"] == "HEALTHY"
     assert data["reasons"] == []
-    assert data["warranty_status"] == "EXPIRING_SOON"
-    assert data["warranty_note"] == "Expires in 20 days"
-    assert data["warranty_days_remaining"] == 20
+    assert not any(key.startswith("warranty") for key in data)
     assert data["repair_count"] == 0
     assert _money(data["repair_cost"]) == Decimal("0.00")
 
@@ -169,6 +164,8 @@ def test_health_ignores_cancelled_and_in_progress_repairs(
     assert data["repair_count"] == 1
     assert _money(data["repair_cost"]) == Decimal("2000.00")
     assert data["reasons"] == []
+    # The open repair is shown for information but never drives a rule.
+    assert _money(data["open_repair_cost"]) == Decimal("50000.00")
     assert detail.status_code == 200
     assert detail.json()["repair_summary"]["count"] == 3
     assert _money(detail.json()["repair_summary"]["total_cost"]) == Decimal("142000.00")
@@ -193,7 +190,6 @@ def test_health_missing_purchase_cost_and_warranty(
     assert data["summary"] == "No issues found, but some checks could not run."
     assert "Purchase cost is not recorded, so repair cost could not be compared" in data["missing_data"]
     assert data["purchase_cost"] is None
-    assert data["warranty_status"] == "NONE"
     assert data["repair_count"] == 1
     assert _money(data["repair_cost"]) == Decimal("10000.00")
     assert detail.status_code == 200
@@ -230,7 +226,6 @@ def test_health_uses_condition_and_open_repair(
     damaged = _health(client, auth_headers, available_asset.id)
     assert damaged["status"] == "ATTENTION"
     assert damaged["reasons"] == ["Asset condition is Damaged"]
-    assert damaged["warranty_status"] == "EXPIRED"
 
     available_asset.condition = "Fair"
     available_asset.status = "UNDER_REPAIR"
@@ -424,6 +419,8 @@ def test_health_of_a_lost_asset_is_out_of_service(
     client: TestClient, auth_headers: dict, available_asset: Asset, db: Session
 ):
     available_asset.status = "LOST"
+    available_asset.lost_at = date.today()
+    available_asset.lost_reason = "Stolen"
     db.commit()
 
     data = _health(client, auth_headers, available_asset.id)

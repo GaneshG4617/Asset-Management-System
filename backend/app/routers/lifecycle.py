@@ -9,6 +9,8 @@ from app.schemas.asset import (
     AssignRequest,
     AssignmentOut,
     DumpRequest,
+    FoundRequest,
+    LostRequest,
     ReassignRequest,
     RepairComplete,
     RepairCreate,
@@ -19,6 +21,7 @@ from app.schemas.asset import (
     UpdateMembersRequest,
 )
 from app.services import lifecycle as lifecycle_service
+from app.services.asset_health import sync_asset_health
 from app.services.assignment_support import holder_name, member_outs, team_label
 from app.services.labels import format_asset_type_name
 
@@ -100,6 +103,7 @@ def assign(
     current_user: User = Depends(require_write("assignments")),
 ):
     asn = lifecycle_service.assign_asset(db, body, current_user.full_name)
+    sync_asset_health(db, [body.asset_id], performed_by=current_user.full_name)
     asn = _assignment_query(db).filter(AssetAssignment.id == asn.id).first()
     if not asn:
         raise HTTPException(status_code=500, detail="Assignment was created but could not be loaded.")
@@ -113,6 +117,7 @@ def return_asset(
     current_user: User = Depends(require_write("returns")),
 ):
     ret = lifecycle_service.return_asset(db, body, current_user.full_name)
+    sync_asset_health(db, [body.asset_id], performed_by=current_user.full_name)
     ret = (
         db.query(AssetReturn)
         .options(
@@ -148,6 +153,7 @@ def reassign(
     current_user: User = Depends(require_write("assignments")),
 ):
     asn = lifecycle_service.reassign_asset(db, body, current_user.full_name)
+    sync_asset_health(db, [body.asset_id], performed_by=current_user.full_name)
     asn = _assignment_query(db).filter(AssetAssignment.id == asn.id).first()
     return _assignment_out(asn)
 
@@ -208,6 +214,7 @@ def create_repair(
     current_user: User = Depends(require_write("repairs")),
 ):
     repair = lifecycle_service.start_repair(db, body, current_user.full_name)
+    sync_asset_health(db, [body.asset_id], performed_by=current_user.full_name)
     return _repair_out(_repair_with_asset(db, repair.id))
 
 
@@ -219,6 +226,7 @@ def update_repair(
     current_user: User = Depends(require_write("repairs")),
 ):
     repair = lifecycle_service.persist_repair_edit(db, repair_id, body, current_user.full_name)
+    sync_asset_health(db, [repair.asset_id], performed_by=current_user.full_name)
     return _repair_out(_repair_with_asset(db, repair.id))
 
 
@@ -230,6 +238,7 @@ def complete_repair(
     current_user: User = Depends(require_write("repairs")),
 ):
     repair = lifecycle_service.complete_repair(db, repair_id, body, current_user.full_name)
+    sync_asset_health(db, [repair.asset_id], performed_by=current_user.full_name)
     return _repair_out(_repair_with_asset(db, repair.id))
 
 
@@ -240,4 +249,30 @@ def dump_asset(
     current_user: User = Depends(require_write("assets")),
 ):
     asset = lifecycle_service.dump_asset(db, body, current_user.full_name)
-    return {"id": asset.id, "asset_code": asset.asset_code, "status": asset.status}
+    result = {"id": asset.id, "asset_code": asset.asset_code, "status": asset.status}
+    sync_asset_health(db, [body.asset_id], performed_by=current_user.full_name)
+    return result
+
+
+@router.post("/lost")
+def mark_lost(
+    body: LostRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_write("assets")),
+):
+    asset = lifecycle_service.mark_lost(db, body, current_user.full_name)
+    result = {"id": asset.id, "asset_code": asset.asset_code, "status": asset.status}
+    sync_asset_health(db, [body.asset_id], performed_by=current_user.full_name)
+    return result
+
+
+@router.post("/found")
+def mark_found(
+    body: FoundRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_write("assets")),
+):
+    asset = lifecycle_service.mark_found(db, body, current_user.full_name)
+    result = {"id": asset.id, "asset_code": asset.asset_code, "status": asset.status}
+    sync_asset_health(db, [body.asset_id], performed_by=current_user.full_name)
+    return result

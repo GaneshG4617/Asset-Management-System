@@ -13,6 +13,14 @@ import { matchesSearch } from '../search';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, AssetType, Vendor } from '../types';
 
+const HEALTH_OPTIONS = [
+  { value: '', label: 'All' },
+  { value: 'HEALTHY', label: 'Healthy' },
+  { value: 'ATTENTION', label: 'Attention' },
+  { value: 'CRITICAL', label: 'Critical' },
+  { value: 'OUT_OF_SERVICE', label: 'Out of service' },
+];
+
 function sortAssetTypes(types: AssetType[]) {
   const normal = types.filter((t) => !isOtherAssetType(t));
   const other = types.filter((t) => isOtherAssetType(t));
@@ -29,6 +37,7 @@ export default function Assets() {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [q, setQ] = useState('');
   const [status, setStatus] = useState(params.get('status') || '');
+  const [health, setHealth] = useState(params.get('health') || '');
   const [assetTypeId, setAssetTypeId] = useState('');
   const [vendorId, setVendorId] = useState('');
   const [error, setError] = useState('');
@@ -36,6 +45,7 @@ export default function Assets() {
   const [typeError, setTypeError] = useState('');
   const [removingTypeId, setRemovingTypeId] = useState<number | null>(null);
   const [savingLifeId, setSavingLifeId] = useState<number | null>(null);
+  const [savingTrackId, setSavingTrackId] = useState<number | null>(null);
   const [lifeDrafts, setLifeDrafts] = useState<Record<number, string>>({});
 
   async function loadTypes() {
@@ -52,11 +62,13 @@ export default function Assets() {
 
   useEffect(() => {
     setStatus(params.get('status') || '');
+    setHealth(params.get('health') || '');
   }, [params]);
 
   async function loadAssets() {
     const query = new URLSearchParams();
     if (status) query.set('status', status);
+    if (health) query.set('health', health);
     if (assetTypeId) query.set('asset_type_id', assetTypeId);
     if (vendorId) query.set('vendor_id', vendorId);
     const next = await api<AssetListItem[]>(`/api/assets?${query}`);
@@ -65,7 +77,7 @@ export default function Assets() {
 
   useEffect(() => {
     void loadAssets().catch((e) => setError(e.message));
-  }, [status, assetTypeId, vendorId]);
+  }, [status, health, assetTypeId, vendorId]);
 
   useSilentRefresh(() =>
     Promise.all([
@@ -164,6 +176,22 @@ export default function Assets() {
     }
   }
 
+  async function saveTracking(type: AssetType, track: boolean) {
+    setTypeError('');
+    setSavingTrackId(type.id);
+    try {
+      await api(`/api/assets/types/${type.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ track_lifecycle: track }),
+      });
+      await Promise.all([loadTypes(), loadAssets()]);
+    } catch (err) {
+      setTypeError(err instanceof Error ? err.message : 'Failed to save lifecycle tracking');
+    } finally {
+      setSavingTrackId(null);
+    }
+  }
+
   async function removeType(type: AssetType) {
     const name = formatAssetTypeName(type.name);
     if (!window.confirm(`Remove ${name} from the type list?`)) return;
@@ -224,6 +252,7 @@ export default function Assets() {
           ]}
           onChange={setStatus}
         />
+        <FilterMenu label="Health" value={health} options={HEALTH_OPTIONS} onChange={setHealth} />
         <FilterMenu
           label="Type"
           value={assetTypeId}
@@ -257,6 +286,7 @@ export default function Assets() {
                 <th>Asset</th>
                 <th>Type</th>
                 <th>Status</th>
+                <th>Health</th>
                 <th>Condition</th>
                 <th>Warranty</th>
                 <th>Assigned to</th>
@@ -267,7 +297,7 @@ export default function Assets() {
             <tbody>
               {visible.length === 0 ? (
                 <tr>
-                  <td colSpan={canEdit ? 8 : 7} className="muted">
+                  <td colSpan={canEdit ? 9 : 8} className="muted">
                     No assets found.
                   </td>
                 </tr>
@@ -284,6 +314,9 @@ export default function Assets() {
                     <td>
                       <StatusBadge status={a.status} />
                     </td>
+                    <td title={a.health_reason || undefined}>
+                      {a.health_status ? <StatusBadge status={a.health_status} /> : <span className="muted">—</span>}
+                    </td>
                     <td>
                       {a.condition ? <StatusBadge status={a.condition} /> : <span className="muted">—</span>}
                     </td>
@@ -299,7 +332,7 @@ export default function Assets() {
                     {canEdit ? (
                       <td className="col-actions">
                         <div className="table-actions">
-                          {a.status !== 'DUMPED' ? (
+                          {a.status !== 'DUMPED' && a.status !== 'LOST' ? (
                             <Link
                               className="icon-btn edit"
                               to={`/assets/${a.id}/edit`}
@@ -335,6 +368,7 @@ export default function Assets() {
             <h3>Asset types</h3>
             <p className="muted type-manage-hint">
               Set an optional useful life in years. Leave it blank when age should stay informational.
+              Switch off lifecycle tracking for consumables such as cables, so age and value are not checked.
               Remove a type only when no assets use it.
             </p>
             {typeError ? <div className="alert error">{typeError}</div> : null}
@@ -344,6 +378,7 @@ export default function Assets() {
                   <tr>
                     <th>Type</th>
                     <th>Useful life</th>
+                    <th>Track lifecycle</th>
                     <th>Assets</th>
                     <th></th>
                   </tr>
@@ -351,7 +386,7 @@ export default function Assets() {
                 <tbody>
                   {removableTypes.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="muted">
+                      <td colSpan={5} className="muted">
                         No types to manage.
                       </td>
                     </tr>
@@ -373,6 +408,15 @@ export default function Assets() {
                               onChange={(e) =>
                                 setLifeDrafts((current) => ({ ...current, [t.id]: e.target.value }))
                               }
+                            />
+                          </td>
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={`Track lifecycle for ${formatAssetTypeName(t.name)}`}
+                              checked={t.track_lifecycle !== false}
+                              disabled={savingTrackId === t.id}
+                              onChange={(e) => void saveTracking(t, e.target.checked)}
                             />
                           </td>
                           <td>{t.asset_count ?? 0}</td>
