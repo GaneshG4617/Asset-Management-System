@@ -1,4 +1,5 @@
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,6 +13,7 @@ from app.routers import assets, auth, dashboard, employees, lifecycle, reports, 
 from app.schema_upgrade import apply_pending_schema
 from app.seed import run_seed
 from app.services.asset_health import sync_asset_health
+from app.services.health_scheduler import run_daily_health_sync
 
 settings = get_settings()
 
@@ -42,7 +44,14 @@ async def lifespan(_: FastAPI):
             )
         finally:
             db.close()
-    yield
+    # Health changes caused only by time passing are recorded once a day.
+    health_task = asyncio.create_task(run_daily_health_sync(SessionLocal))
+    try:
+        yield
+    finally:
+        health_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await health_task
 
 
 app = FastAPI(title="Asset Tracking System", version="1.0.0", lifespan=lifespan)

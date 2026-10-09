@@ -1,6 +1,7 @@
 from datetime import date
 
 from fastapi import HTTPException
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -12,6 +13,7 @@ from app.schemas.asset import (
     FoundRequest,
     LostRequest,
     ReassignRequest,
+    RepairCancel,
     RepairComplete,
     RepairCreate,
     RepairUpdate,
@@ -27,6 +29,11 @@ from app.services.assignment_support import (
 )
 from app.services.codes import next_assignment_code
 from app.services.history import append_history
+from app.services.repairs import (
+    CANCELLED_REPAIR_STATUS as REPAIR_CANCELLED,
+    COMPLETED_REPAIR_STATUS as REPAIR_COMPLETED,
+    IN_PROGRESS_REPAIR_STATUS as REPAIR_IN_PROGRESS,
+)
 
 
 def _get_asset(db: Session, asset_id: int) -> Asset:
@@ -42,6 +49,86 @@ def _current_assignment(db: Session, asset_id: int) -> AssetAssignment | None:
         .filter(AssetAssignment.asset_id == asset_id, AssetAssignment.returned_date.is_(None))
         .first()
     )
+
+
+def _open_repair(db: Session, asset_id: int) -> AssetRepair | None:
+    return (
+        db.query(AssetRepair)
+        .filter(AssetRepair.asset_id == asset_id, AssetRepair.status == REPAIR_IN_PROGRESS)
+        .first()
+    )
+
+
+def _reject_while_under_repair(db: Session, asset: Asset, action: str) -> None:
+    """An asset with an open repair ticket must leave repair before anything else happens."""
+    if asset.status == "UNDER_REPAIR" or _open_repair(db, asset.id):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Asset is under repair. Complete or cancel the open repair before {action}.",
+        )
+
+
+def _reject_before(value: date, earliest: date | None, label: str, earliest_label: str) -> None:
+    if earliest is not None and value < earliest:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{label} cannot be before the {earliest_label} ({earliest.isoformat()})",
+        )
+
+
+def _record_return(
+    db: Session,
+    *,
+    asset: Asset,
+    asn: AssetAssignment,
+    return_date: date,
+    performed_by: str,
+    condition: str | None = None,
+    accessories: dict | None = None,
+    remarks: str | None = None,
+    note: str | None = None,
+) -> AssetReturn:
+    """Close the assignment with a return record and a RETURNED history entry.
+
+    note is added to the history description only, for returns that another
+    action caused (for example a repair that ended without restoring the holder).
+    """
+    _reject_before(return_date, asn.assigned_date, "Return date", "assignment date")
+    employee = db.query(Employee).filter(Employee.id == asn.employee_id).first() if asn.employee_id else None
+    asn.returned_date = return_date
+
+    if asn.assignment_kind == "team" and asn.team_department:
+        description = f"Returned by team {asn.team_department}"
+        metadata: dict | None = {"team_department": asn.team_department}
+        if accessories:
+            metadata["accessories"] = accessories
+    else:
+        description = f"Returned by {employee.name if employee else 'employee'}"
+        metadata = {"accessories": accessories} if accessories else None
+    if note:
+        description += f". {note}"
+
+    ret = AssetReturn(
+        asset_id=asset.id,
+        employee_id=asn.employee_id,
+        assignment_id=asn.id,
+        return_date=return_date,
+        condition=condition,
+        accessories=accessories,
+        remarks=remarks,
+    )
+    db.add(ret)
+    append_history(
+        db,
+        asset_id=asset.id,
+        action="RETURNED",
+        description=description,
+        performed_by=performed_by,
+        from_employee_id=asn.employee_id,
+        event_date=return_date,
+        metadata=metadata,
+    )
+    return ret
 
 
 def _employee_target(db: Session, employee_id: int | None) -> Employee:
@@ -110,6 +197,13 @@ def assign_asset(db: Session, body: AssignRequest, performed_by: str) -> AssetAs
         raise HTTPException(status_code=400, detail=f"Asset must be AVAILABLE (current: {asset.status})")
     if _current_assignment(db, asset.id):
         raise HTTPException(status_code=400, detail="Asset already has an active assignment")
+    _reject_while_under_repair(db, asset, "assigning it")
+    last_returned = (
+        db.query(func.max(AssetAssignment.returned_date))
+        .filter(AssetAssignment.asset_id == asset.id)
+        .scalar()
+    )
+    _reject_before(body.assigned_date, last_returned, "Assigned date", "previous return date")
 
     asn, description, metadata, to_employee_id = _build_assignment(
         db,
@@ -153,45 +247,24 @@ def return_asset(db: Session, body: ReturnRequest, performed_by: str) -> AssetRe
     asset = _get_asset(db, body.asset_id)
     if asset.status == "DUMPED":
         raise HTTPException(status_code=400, detail="Cannot return a dumped asset")
+    _reject_while_under_repair(db, asset, "returning it")
     asn = _current_assignment(db, asset.id)
     if not asn:
         raise HTTPException(status_code=400, detail="No active assignment to return")
 
-    employee = db.query(Employee).filter(Employee.id == asn.employee_id).first() if asn.employee_id else None
-    asn.returned_date = body.return_date
-    asset.status = "AVAILABLE"
-    if body.condition:
-        asset.condition = body.condition
-
-    if asn.assignment_kind == "team" and asn.team_department:
-        description = f"Returned by team {asn.team_department}"
-        metadata: dict | None = {"team_department": asn.team_department}
-        if body.accessories:
-            metadata["accessories"] = body.accessories
-    else:
-        description = f"Returned by {employee.name if employee else 'employee'}"
-        metadata = {"accessories": body.accessories} if body.accessories else None
-
-    ret = AssetReturn(
-        asset_id=asset.id,
-        employee_id=asn.employee_id,
-        assignment_id=asn.id,
+    ret = _record_return(
+        db,
+        asset=asset,
+        asn=asn,
         return_date=body.return_date,
+        performed_by=performed_by,
         condition=body.condition,
         accessories=body.accessories,
         remarks=body.remarks,
     )
-    db.add(ret)
-    append_history(
-        db,
-        asset_id=asset.id,
-        action="RETURNED",
-        description=description,
-        performed_by=performed_by,
-        from_employee_id=asn.employee_id,
-        event_date=body.return_date,
-        metadata=metadata,
-    )
+    asset.status = "AVAILABLE"
+    if body.condition:
+        asset.condition = body.condition
     db.commit()
     db.refresh(ret)
     return ret
@@ -204,6 +277,7 @@ def reassign_asset(db: Session, body: ReassignRequest, performed_by: str) -> Ass
     asn = _current_assignment(db, asset.id)
     if not asn:
         raise HTTPException(status_code=400, detail="No active assignment found")
+    _reject_before(body.reassignment_date, asn.assigned_date, "Reassignment date", "current assignment date")
 
     if body.kind == "employee":
         if body.new_employee_id == asn.employee_id and asn.assignment_kind == "employee":
@@ -291,17 +365,22 @@ def start_repair(db: Session, body: RepairCreate, performed_by: str) -> AssetRep
     asset = _get_asset(db, body.asset_id)
     if asset.status in ("DUMPED", "UNDER_REPAIR", "LOST"):
         raise HTTPException(status_code=400, detail=f"Cannot send asset for repair (status: {asset.status})")
+    if _open_repair(db, asset.id):
+        raise HTTPException(status_code=400, detail="This asset already has an open repair")
+    asn = _current_assignment(db, asset.id)
+    if asn:
+        _reject_before(body.repair_date, asn.assigned_date, "Repair date", "current assignment date")
 
     previous_status = asset.status
     repair = AssetRepair(
         asset_id=asset.id,
         repair_date=body.repair_date,
         problem=body.problem,
-        repair_vendor=body.repair_vendor,
+        repair_vendor=(body.repair_vendor or "").strip() or None,
         repair_cost=body.repair_cost,
-        status="In Progress",
+        status=REPAIR_IN_PROGRESS,
         previous_status=previous_status,
-        remarks=body.remarks,
+        remarks=(body.remarks or "").strip() or None,
     )
     asset.status = "UNDER_REPAIR"
     db.add(repair)
@@ -333,6 +412,14 @@ def persist_repair_edit(db: Session, repair_id: int, body: RepairUpdate, perform
     for key in ("repair_vendor", "remarks"):
         if key in data and isinstance(data[key], str):
             data[key] = data[key].strip() or None
+    if "repair_date" in data:
+        if data["repair_date"] is None:
+            raise HTTPException(status_code=400, detail="Repair date is required")
+        if repair.returned_date and data["repair_date"] > repair.returned_date:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Repair date cannot be after the returned date ({repair.returned_date.isoformat()})",
+            )
 
     changed: list[str] = []
     for key in ("repair_date", "problem", "repair_vendor", "repair_cost", "remarks"):
@@ -357,30 +444,55 @@ def persist_repair_edit(db: Session, repair_id: int, body: RepairUpdate, perform
     return repair
 
 
-def complete_repair(db: Session, repair_id: int, body: RepairComplete, performed_by: str) -> AssetRepair:
+def _open_repair_for_close(db: Session, repair_id: int, end_date: date, end_label: str) -> tuple[AssetRepair, Asset]:
+    """Load an in-progress repair whose asset is still under repair, ready to be closed."""
     repair = db.query(AssetRepair).filter(AssetRepair.id == repair_id).first()
     if not repair:
         raise HTTPException(status_code=404, detail="Repair not found")
-    if repair.status == "Completed":
+    if repair.status == REPAIR_COMPLETED:
         raise HTTPException(status_code=400, detail="Repair already completed")
+    if repair.status == REPAIR_CANCELLED:
+        raise HTTPException(status_code=400, detail="Repair was cancelled")
 
     asset = _get_asset(db, repair.asset_id)
+    if asset.status != "UNDER_REPAIR":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Asset is not under repair (current: {asset.status}). This repair cannot change it.",
+        )
+    _reject_before(end_date, repair.repair_date, end_label, "repair date")
+    return repair, asset
+
+
+def _release_from_repair(
+    db: Session, asset: Asset, end_date: date, restore: bool | None
+) -> tuple[str, AssetAssignment | None]:
+    """Decide where the asset goes after repair.
+
+    An open assignment means the asset was with someone when it was sent. By default
+    it goes back to them. When restore is False the assignment is closed with a
+    proper return record. Returns (new status, assignment to close or None).
+    """
+    asn = _current_assignment(db, asset.id)
+    if asn and restore is not False:
+        asset.status = "ASSIGNED"
+        return "ASSIGNED", None
+    if asn:
+        _reject_before(end_date, asn.assigned_date, "Return date", "assignment date")
+    asset.status = "AVAILABLE"
+    return "AVAILABLE", asn
+
+
+def complete_repair(db: Session, repair_id: int, body: RepairComplete, performed_by: str) -> AssetRepair:
+    repair, asset = _open_repair_for_close(db, repair_id, body.returned_date, "Returned date")
+    dest, to_close = _release_from_repair(db, asset, body.returned_date, body.restore_to_employee)
+
     repair.returned_date = body.returned_date
-    repair.status = body.status
+    repair.status = REPAIR_COMPLETED
     if body.repair_cost is not None:
         repair.repair_cost = body.repair_cost
     if body.remarks:
-        repair.remarks = body.remarks
-
-    asn = _current_assignment(db, asset.id)
-    if body.restore_to_employee and asn:
-        asset.status = "ASSIGNED"
-        dest = "ASSIGNED"
-    else:
-        if asn:
-            asn.returned_date = body.returned_date
-        asset.status = "AVAILABLE"
-        dest = "AVAILABLE"
+        repair.remarks = body.remarks.strip() or repair.remarks
 
     append_history(
         db,
@@ -389,7 +501,52 @@ def complete_repair(db: Session, repair_id: int, body: RepairComplete, performed
         description=f"Received from repair. Status set to {dest}",
         performed_by=performed_by,
         event_date=body.returned_date,
+        metadata={"repair_id": repair.id, "previous_status": repair.previous_status},
     )
+    if to_close:
+        _record_return(
+            db,
+            asset=asset,
+            asn=to_close,
+            return_date=body.returned_date,
+            performed_by=performed_by,
+            remarks="Not restored to holder after repair",
+            note="Not restored to holder after repair",
+        )
+    db.commit()
+    db.refresh(repair)
+    return repair
+
+
+def cancel_repair(db: Session, repair_id: int, body: RepairCancel, performed_by: str) -> AssetRepair:
+    """Cancel an open repair: the asset leaves repair without the repair counting as done."""
+    repair, asset = _open_repair_for_close(db, repair_id, body.cancel_date, "Cancel date")
+    dest, to_close = _release_from_repair(db, asset, body.cancel_date, body.restore_to_employee)
+
+    repair.returned_date = body.cancel_date
+    repair.status = REPAIR_CANCELLED
+    note = f"Cancelled: {body.reason}"
+    repair.remarks = ((repair.remarks + "\n") if repair.remarks else "") + note
+
+    append_history(
+        db,
+        asset_id=asset.id,
+        action="REPAIR_CANCELLED",
+        description=f"Repair cancelled. Reason: {body.reason}. Status set to {dest}",
+        performed_by=performed_by,
+        event_date=body.cancel_date,
+        metadata={"repair_id": repair.id, "reason": body.reason, "previous_status": repair.previous_status},
+    )
+    if to_close:
+        _record_return(
+            db,
+            asset=asset,
+            asn=to_close,
+            return_date=body.cancel_date,
+            performed_by=performed_by,
+            remarks="Not restored to holder after cancelled repair",
+            note="Not restored to holder after cancelled repair",
+        )
     db.commit()
     db.refresh(repair)
     return repair
@@ -399,10 +556,14 @@ def dump_asset(db: Session, body: DumpRequest, performed_by: str) -> Asset:
     asset = _get_asset(db, body.asset_id)
     if asset.status == "DUMPED":
         raise HTTPException(status_code=400, detail="Asset is already dumped")
+    _reject_while_under_repair(db, asset, "dumping it")
 
     asn = _current_assignment(db, asset.id)
     if asn:
+        _reject_before(body.dump_date, asn.assigned_date, "Dump date", "current assignment date")
         asn.returned_date = body.dump_date
+    elif asset.status == "LOST":
+        _reject_before(body.dump_date, asset.lost_at, "Dump date", "lost date")
 
     was_lost = asset.status == "LOST"
     asset.status = "DUMPED"
@@ -438,11 +599,7 @@ def mark_lost(db: Session, body: LostRequest, performed_by: str) -> Asset:
         raise HTTPException(status_code=400, detail="Asset is already marked lost")
     if asset.status == "DUMPED":
         raise HTTPException(status_code=400, detail="Cannot mark a dumped asset as lost")
-    if asset.status == "UNDER_REPAIR":
-        raise HTTPException(
-            status_code=400,
-            detail="Asset is under repair. Complete the open repair first",
-        )
+    _reject_while_under_repair(db, asset, "marking it lost")
 
     asn = _current_assignment(db, asset.id)
     if asn:

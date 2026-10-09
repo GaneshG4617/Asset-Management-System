@@ -98,7 +98,7 @@ function AccessFields({
 }
 
 export default function AccountsPanel() {
-  const { refresh } = useAuth();
+  const { user: me, refresh } = useAuth();
   const [accounts, setAccounts] = useState<User[]>([]);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -140,13 +140,8 @@ export default function AccountsPanel() {
     [accounts, q],
   );
 
-  const currentAdmin = useMemo(
-    () => accounts.find((account) => account.role === 'Admin' && account.is_active) ?? null,
-    [accounts],
-  );
-
-  const transferringAdmin =
-    role === 'Admin' && (!editing || editing.id !== currentAdmin?.id || !editing.is_active);
+  // An Admin cannot lock themselves out: their own role and status are changed by another Admin.
+  const editingSelf = editing != null && editing.id === me?.id;
 
   function closeForm() {
     setShowForm(false);
@@ -195,11 +190,11 @@ export default function AccountsPanel() {
     e.preventDefault();
     setError('');
     setMessage('');
-    const makingAdmin = role === 'Admin' && (!editing || editing.role !== 'Admin' || !editing.is_active);
+    const makingAdmin = role === 'Admin' && (!editing || editing.role !== 'Admin');
     if (makingAdmin) {
-      const who = currentAdmin && currentAdmin.id !== editing?.id ? currentAdmin.full_name : 'The current Admin';
+      const who = editing ? editing.full_name : name.trim() || 'This account';
       const ok = window.confirm(
-        `Warning: only one Admin is allowed.\n\n${who} will become a User with access to all modules. After that, you can delete that account.\n\nContinue?`,
+        `${who} will be an Admin: full read and write access to every module, and can manage all accounts.\n\nContinue?`,
       );
       if (!ok) return;
     }
@@ -208,13 +203,17 @@ export default function AccountsPanel() {
       if (editing) {
         await api(`/api/users/${editing.id}`, {
           method: 'PUT',
-          body: JSON.stringify({
-            is_active: isActive,
-            role,
-            permissions: role === 'Admin' ? undefined : compact(access),
-          }),
+          body: JSON.stringify(
+            editingSelf
+              ? {}
+              : {
+                  is_active: isActive,
+                  role,
+                  permissions: role === 'Admin' ? undefined : compact(access),
+                },
+          ),
         });
-        setMessage(makingAdmin ? 'Admin role transferred.' : 'Account updated.');
+        setMessage('Account updated.');
       } else {
         await api('/api/users', {
           method: 'POST',
@@ -226,7 +225,7 @@ export default function AccountsPanel() {
             permissions: role === 'Admin' ? {} : compact(access),
           }),
         });
-        setMessage(makingAdmin ? 'Admin role transferred.' : 'Account created.');
+        setMessage('Account created.');
       }
       closeForm();
       await load();
@@ -239,8 +238,8 @@ export default function AccountsPanel() {
   }
 
   async function onDelete(account: User) {
-    if (account.role === 'Admin' && account.is_active) {
-      setError('Promote another user to Admin first, then you can delete this account.');
+    if (account.id === me?.id) {
+      setError('You cannot delete your own account.');
       return;
     }
     if (!window.confirm(`Delete ${account.full_name}? This cannot be undone.`)) return;
@@ -283,48 +282,45 @@ export default function AccountsPanel() {
               </label>
               <label>
                 Status
-                <select value={isActive ? 'Active' : 'Inactive'} onChange={(e) => setIsActive(e.target.value === 'Active')}>
+                <select
+                  value={isActive ? 'Active' : 'Inactive'}
+                  disabled={editingSelf}
+                  onChange={(e) => setIsActive(e.target.value === 'Active')}
+                >
                   <option>Active</option>
                   <option>Inactive</option>
                 </select>
               </label>
               <label>
                 Role
-                <select value={role} onChange={(e) => setRole(e.target.value === 'Admin' ? 'Admin' : 'User')}>
+                <select
+                  value={role}
+                  disabled={editingSelf}
+                  onChange={(e) => setRole(e.target.value === 'Admin' ? 'Admin' : 'User')}
+                >
                   <option value="User">User</option>
                   <option value="Admin">Admin</option>
                 </select>
               </label>
-              {transferringAdmin ? (
-                <div className="alert warning full" role="alert">
-                  Warning: {currentAdmin?.full_name || 'The current Admin'} will lose Admin access and become a User.
-                  After saving, that account can be deleted. There can only be one Admin.
-                </div>
-              ) : role === 'Admin' ? (
-                <p className="muted full">This account is the current Admin and has access to every module.</p>
+              {editingSelf ? (
+                <p className="muted full">This is your account. Another Admin must change your role or status.</p>
+              ) : null}
+              {role === 'Admin' ? (
+                <p className="muted full">Admins have read and write access to every module and manage accounts.</p>
               ) : (
-                <AccessFields value={access} onChange={setAccess} />
+                <>
+                  {editing?.role === 'Admin' ? (
+                    <div className="alert warning full" role="status">
+                      {editing.full_name} will no longer be an Admin. Choose exactly what they can read and write
+                      below; modules left at None are hidden from them.
+                    </div>
+                  ) : null}
+                  <AccessFields value={access} onChange={setAccess} />
+                </>
               )}
             </>
           ) : (
             <>
-              <div className="alert warning full admin-rule-note" role="status">
-                <strong>Only one Admin is allowed.</strong>
-                {currentAdmin ? (
-                  <>
-                    {' '}
-                    Current Admin: {currentAdmin.full_name}. If you make this new account Admin,{' '}
-                    {currentAdmin.full_name} becomes a User with access to all modules and can then be deleted. The
-                    Admin account cannot be deleted until the role is transferred.
-                  </>
-                ) : (
-                  <>
-                    {' '}
-                    Making this account Admin transfers the role from the current Admin, who then becomes a User and
-                    can be deleted.
-                  </>
-                )}
-              </div>
               <label>
                 Full name
                 <input
@@ -375,7 +371,11 @@ export default function AccountsPanel() {
                   <option value="Admin">Admin</option>
                 </select>
               </label>
-              {role === 'Admin' ? null : <AccessFields value={access} onChange={setAccess} />}
+              {role === 'Admin' ? (
+                <p className="muted full">Admins have read and write access to every module and manage accounts.</p>
+              ) : (
+                <AccessFields value={access} onChange={setAccess} />
+              )}
             </>
           )}
           <div className="form-actions">
@@ -441,13 +441,9 @@ export default function AccountsPanel() {
                       <button
                         type="button"
                         className="icon-btn delete"
-                        title={
-                          account.role === 'Admin' && account.is_active
-                            ? 'The current Admin cannot be deleted. Make another user Admin first.'
-                            : 'Delete'
-                        }
+                        title={account.id === me?.id ? 'You cannot delete your own account' : 'Delete'}
                         aria-label={`Delete ${account.full_name}`}
-                        disabled={account.role === 'Admin' && account.is_active}
+                        disabled={account.id === me?.id}
                         onClick={() => void onDelete(account)}
                       >
                         <IconTrash />

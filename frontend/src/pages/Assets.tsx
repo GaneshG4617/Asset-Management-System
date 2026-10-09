@@ -90,7 +90,9 @@ export default function Assets() {
   );
 
   async function onDelete(asset: AssetListItem) {
-    const ok = window.confirm(`Delete asset ${asset.asset_code} (${formatBrandModel(asset.brand, asset.model)})? This cannot be undone.`);
+    const ok = window.confirm(
+      `Delete asset ${asset.asset_code} (${formatBrandModel(asset.brand, asset.model)})? Only for a record added by mistake; an asset that has been used must be dumped instead. This cannot be undone.`,
+    );
     if (!ok) return;
     setError('');
     try {

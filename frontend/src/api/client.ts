@@ -142,6 +142,15 @@ export function logout() {
   localStorage.removeItem('token');
 }
 
+/** Changing the password signs out every session, so keep this one going with the new token. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  const data = await api<{ access_token: string }>('/api/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  });
+  localStorage.setItem('token', data.access_token);
+}
+
 async function publicJson<T>(path: string, body: unknown): Promise<T> {
   let res: Response;
   try {
@@ -167,10 +176,6 @@ async function publicJson<T>(path: string, body: unknown): Promise<T> {
   }
   if (res.status === 204) return undefined as T;
   return res.json();
-}
-
-export function checkResetEmail(email: string) {
-  return publicJson<{ exists: boolean }>('/api/auth/forgot-password/check', { email });
 }
 
 export function sendResetOtp(email: string) {

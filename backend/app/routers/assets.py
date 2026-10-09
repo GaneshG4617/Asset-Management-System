@@ -4,7 +4,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
-from app.core.deps import require_read, require_write
+from app.core.deps import require_read, require_read_or_write, require_write
 from app.models.asset import (
     Asset,
     AssetAssignment,
@@ -35,11 +35,9 @@ from app.schemas.asset import (
 )
 from app.services.asset_edit import persist_asset_edit
 from app.services.asset_health import (
-    SYSTEM_ACTOR,
     build_asset_health,
     build_health_map,
     primary_reason,
-    safe_record_health,
     sync_asset_health,
 )
 from app.services.assignment_support import holder_code, holder_name, member_outs
@@ -57,13 +55,22 @@ router = APIRouter(prefix="/api/assets", tags=["assets"])
 HEALTH_FILTERS = frozenset({"HEALTHY", "ATTENTION", "CRITICAL", "OUT_OF_SERVICE"})
 
 
-def _serialize_list_item(db: Session, asset: Asset, health: AssetHealthOut | None = None) -> AssetListItem:
-    asn = (
+def _open_assignments(db: Session, asset_ids: list[int]) -> dict[int, AssetAssignment]:
+    """Current assignment of each asset, loaded in one query instead of one per asset."""
+    if not asset_ids:
+        return {}
+    rows = (
         db.query(AssetAssignment)
         .options(joinedload(AssetAssignment.employee))
-        .filter(AssetAssignment.asset_id == asset.id, AssetAssignment.returned_date.is_(None))
-        .first()
+        .filter(AssetAssignment.asset_id.in_(asset_ids), AssetAssignment.returned_date.is_(None))
+        .all()
     )
+    return {row.asset_id: row for row in rows}
+
+
+def _serialize_list_item(
+    asset: Asset, asn: AssetAssignment | None, health: AssetHealthOut | None = None
+) -> AssetListItem:
     return AssetListItem(
         id=asset.id,
         asset_code=asset.asset_code,
@@ -186,7 +193,7 @@ def list_assets(
     purchase_date_to: str | None = None,
     health: str | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(require_read("assets")),
+    _: User = Depends(require_read_or_write("assets", "assignments", "returns", "repairs")),
 ):
     health_filter = (health or "").strip().upper() or None
     if health_filter and health_filter not in HEALTH_FILTERS:
@@ -297,7 +304,8 @@ def list_assets(
     health_map = build_health_map(db, assets)
     if health_filter:
         assets = [a for a in assets if health_map[a.id].status == health_filter]
-    return [_serialize_list_item(db, a, health_map[a.id]) for a in assets]
+    current = _open_assignments(db, [a.id for a in assets])
+    return [_serialize_list_item(a, current.get(a.id), health_map[a.id]) for a in assets]
 
 
 @router.post("", response_model=AssetDetail, status_code=201)
@@ -391,8 +399,6 @@ def read_asset_health(
     health = build_asset_health(db, asset_id)
     if health is None:
         raise HTTPException(status_code=404, detail="Asset not found")
-    # Catches changes caused only by time passing, such as age thresholds.
-    safe_record_health(db, {asset_id: health}, performed_by=SYSTEM_ACTOR)
     return health
 
 
@@ -446,7 +452,7 @@ def get_asset(
         )
 
     history = []
-    for h in sorted(asset.history, key=lambda x: x.created_at or x.id):
+    for h in sorted(asset.history, key=lambda x: (x.created_at, x.id)):
         history.append(
             HistoryOut(
                 id=h.id,
@@ -568,6 +574,27 @@ def update_asset(
     return get_asset(asset_id, db, current_user)
 
 
+ASSET_HAS_HISTORY = (
+    "This asset has been used (assigned, repaired, lost or dumped), so its history is kept. "
+    "Use Dump to retire it."
+)
+# History written while an asset is only being registered and corrected.
+SETUP_HISTORY_ACTIONS = ("PURCHASED", "RECEIVED", "ADDED_TO_INVENTORY", "UPDATED", "HEALTH_CHANGED")
+
+
+def _has_lifecycle_activity(db: Session, asset_id: int) -> bool:
+    checks = (
+        db.query(AssetAssignment.id).filter(AssetAssignment.asset_id == asset_id),
+        db.query(AssetReturn.id).filter(AssetReturn.asset_id == asset_id),
+        db.query(AssetRepair.id).filter(AssetRepair.asset_id == asset_id),
+        db.query(AssetHistory.id).filter(
+            AssetHistory.asset_id == asset_id,
+            AssetHistory.action.notin_(SETUP_HISTORY_ACTIONS),
+        ),
+    )
+    return any(query.first() is not None for query in checks)
+
+
 @router.delete("/{asset_id}", status_code=204)
 def delete_asset(
     asset_id: int,
@@ -576,40 +603,12 @@ def delete_asset(
 ):
     asset = _get_asset_or_404(db, asset_id)
 
-    active_assignment = (
-        db.query(AssetAssignment)
-        .filter(AssetAssignment.asset_id == asset_id, AssetAssignment.returned_date.is_(None))
-        .first()
-    )
-    if active_assignment:
-        raise HTTPException(
-            status_code=400,
-            detail="Return this asset before deleting it.",
-        )
+    # Delete is for a record added by mistake. Once an asset has been used its
+    # history is kept: retire it with Dump instead.
+    if asset.status != "AVAILABLE" or _has_lifecycle_activity(db, asset_id):
+        raise HTTPException(status_code=400, detail=ASSET_HAS_HISTORY)
 
-    active_repair = (
-        db.query(AssetRepair)
-        .filter(AssetRepair.asset_id == asset_id, AssetRepair.status != "Completed")
-        .first()
-    )
-    if active_repair:
-        raise HTTPException(
-            status_code=400,
-            detail="Complete or cancel the pending repair before deleting this asset.",
-        )
-
-    assignment_ids = [
-        row[0]
-        for row in db.query(AssetAssignment.id).filter(AssetAssignment.asset_id == asset_id).all()
-    ]
-    if assignment_ids:
-        db.query(AssignmentMember).filter(AssignmentMember.assignment_id.in_(assignment_ids)).delete(
-            synchronize_session=False
-        )
-    db.query(AssetReturn).filter(AssetReturn.asset_id == asset_id).delete(synchronize_session=False)
-    db.query(AssetRepair).filter(AssetRepair.asset_id == asset_id).delete(synchronize_session=False)
     db.query(AssetHistory).filter(AssetHistory.asset_id == asset_id).delete(synchronize_session=False)
-    db.query(AssetAssignment).filter(AssetAssignment.asset_id == asset_id).delete(synchronize_session=False)
     db.query(AssetSpecification).filter(AssetSpecification.asset_id == asset_id).delete(synchronize_session=False)
     db.query(AssetAttachment).filter(AssetAttachment.asset_id == asset_id).delete(synchronize_session=False)
     db.delete(asset)

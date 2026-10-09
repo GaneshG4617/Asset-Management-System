@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { assetSelectLabel, formatAssetTypeName, formatBrandModel, formatDisplayDate, todayIsoDate } from '../format';
@@ -12,6 +12,7 @@ import TableRowLink from '../components/TableRowLink';
 import { matchesSearch } from '../search';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, Assignment, Employee } from '../types';
+import ModuleLink from '../components/ModuleLink';
 
 export default function Assignments() {
   const { canRead, canWrite } = useAuth();
@@ -37,10 +38,10 @@ export default function Assignments() {
   async function load() {
     const [asns, available, emps] = await Promise.all([
       api<Assignment[]>('/api/assignments'),
-      canRead('assets')
+      canRead('assets') || canWrite('assignments')
         ? api<AssetListItem[]>('/api/assets?status=AVAILABLE')
         : Promise.resolve([] as AssetListItem[]),
-      canRead('employees')
+      canRead('employees') || canWrite('assignments')
         ? api<Employee[]>('/api/employees?status=Active')
         : Promise.resolve([] as Employee[]),
     ]);
@@ -253,12 +254,12 @@ export default function Assignments() {
                 </tr>
               ) : (
                 visible.map((a) => (
-                  <TableRowLink key={a.id} to={`/assets/${a.asset_id}`}>
+                  <TableRowLink key={a.id} module="assets" to={`/assets/${a.asset_id}`}>
                     <td className="col-code">{a.assignment_code}</td>
                     <td>
-                      <Link className="cell-primary" to={`/assets/${a.asset_id}`}>
+                      <ModuleLink module="assets" className="cell-primary" to={`/assets/${a.asset_id}`}>
                         {a.asset_code}
-                      </Link>
+                      </ModuleLink>
                       <div className="cell-secondary">
                         {[formatAssetTypeName(a.asset_type_name), formatBrandModel(a.brand, a.model)]
                           .filter(Boolean)

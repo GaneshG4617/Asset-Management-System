@@ -13,6 +13,7 @@ from app.models.asset import AssetRepair
 
 COMPLETED_REPAIR_STATUS = "Completed"
 IN_PROGRESS_REPAIR_STATUS = "In Progress"
+CANCELLED_REPAIR_STATUS = "Cancelled"
 
 
 @dataclass(frozen=True)
@@ -46,13 +47,13 @@ def summarize_repairs(
     so callers do not present an unknown total as zero.
 
     Pass status to limit the total, for example completed repairs only.
-    The default still includes every repair row so existing callers stay unchanged.
+    Cancelled repairs never count: the work did not happen.
     """
     query = db.query(
         func.count(AssetRepair.id),
         func.sum(AssetRepair.repair_cost),
         func.count(AssetRepair.repair_cost),
-    ).filter(AssetRepair.asset_id == asset_id)
+    ).filter(AssetRepair.asset_id == asset_id, AssetRepair.status != CANCELLED_REPAIR_STATUS)
     if status is not None:
         query = query.filter(AssetRepair.status == status)
     count, total, known = query.one()

@@ -477,4 +477,50 @@ def test_delete_assigned_asset_is_rejected(
 ):
     response = client.delete(f"/api/assets/{assigned_asset.id}", headers=auth_headers)
     assert response.status_code == 400
-    assert "Return this asset" in response.json()["detail"]
+    assert "Use Dump to retire it" in response.json()["detail"]
+
+
+@pytest.mark.integration
+def test_asset_with_lifecycle_history_cannot_be_deleted(
+    client: TestClient, auth_headers: dict, available_asset: Asset, employee_a, db: Session
+):
+    assigned = client.post(
+        "/api/assignments",
+        headers=auth_headers,
+        json={"asset_id": available_asset.id, "employee_id": employee_a.id, "assigned_date": "2025-07-01"},
+    )
+    assert assigned.status_code == 201, assigned.text
+    returned = client.post(
+        "/api/returns",
+        headers=auth_headers,
+        json={"asset_id": available_asset.id, "return_date": "2025-07-10"},
+    )
+    assert returned.status_code == 201, returned.text
+
+    response = client.delete(f"/api/assets/{available_asset.id}", headers=auth_headers)
+    assert response.status_code == 400
+    assert "Use Dump to retire it" in response.json()["detail"]
+    db.expire_all()
+    assert db.get(Asset, available_asset.id) is not None
+    assert db.query(AssetHistory).filter(AssetHistory.asset_id == available_asset.id).count() >= 2
+
+
+@pytest.mark.integration
+def test_dumped_or_cancelled_repair_asset_cannot_be_deleted(
+    client: TestClient, auth_headers: dict, available_asset: Asset
+):
+    repair = client.post(
+        "/api/repairs",
+        headers=auth_headers,
+        json={"asset_id": available_asset.id, "repair_date": "2025-07-01", "problem": "Wrong entry"},
+    )
+    assert repair.status_code == 201, repair.text
+    cancelled = client.post(
+        f"/api/repairs/{repair.json()['id']}/cancel",
+        headers=auth_headers,
+        json={"cancel_date": "2025-07-01", "reason": "Created by mistake"},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+
+    response = client.delete(f"/api/assets/{available_asset.id}", headers=auth_headers)
+    assert response.status_code == 400

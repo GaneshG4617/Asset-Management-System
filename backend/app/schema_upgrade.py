@@ -21,6 +21,8 @@ PATCH_FILES = (
     "allow_asset_delete.sql",
     "default_useful_life.sql",
     "health_tracking.sql",
+    "repair_cancellation.sql",
+    "user_token_version.sql",
 )
 
 

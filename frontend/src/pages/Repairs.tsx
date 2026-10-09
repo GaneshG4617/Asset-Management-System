@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { assetSelectLabel, formatDisplayDate, todayIsoDate } from '../format';
@@ -12,6 +11,7 @@ import StatusBadge from '../components/StatusBadge';
 import { matchesSearch } from '../search';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, Repair, Vendor } from '../types';
+import ModuleLink from '../components/ModuleLink';
 
 export default function Repairs() {
   const { canRead, canWrite } = useAuth();
@@ -23,6 +23,8 @@ export default function Repairs() {
   const [q, setQ] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [completeId, setCompleteId] = useState<number | null>(null);
+  const [cancelId, setCancelId] = useState<number | null>(null);
+  const [modalError, setModalError] = useState('');
   const [editRepair, setEditRepair] = useState<Repair | null>(null);
   const [assetId, setAssetId] = useState('');
   const [repairVendor, setRepairVendor] = useState('');
@@ -31,10 +33,10 @@ export default function Repairs() {
   async function load() {
     const [repairs, allAssets, allVendors] = await Promise.all([
       api<Repair[]>('/api/repairs'),
-      canRead('assets')
+      canRead('assets') || canWrite('repairs')
         ? api<AssetListItem[]>('/api/assets')
         : Promise.resolve([] as AssetListItem[]),
-      canRead('vendors')
+      canRead('vendors') || canWrite('repairs')
         ? api<Vendor[]>('/api/vendors')
         : Promise.resolve([] as Vendor[]),
     ]);
@@ -121,25 +123,76 @@ export default function Repairs() {
     }
   }
 
+  const completing = items.find((r) => r.id === completeId) ?? null;
+  const cancelling = items.find((r) => r.id === cancelId) ?? null;
+
+  // A repair sent while the asset was assigned can hand it back to that holder.
+  function hadHolder(repair: Repair) {
+    return repair.previous_status !== 'AVAILABLE';
+  }
+
+  function restoreChoice(fd: FormData, repair: Repair) {
+    return hadHolder(repair) ? fd.get('restore_to_employee') === 'on' : null;
+  }
+
+  function openComplete(id: number) {
+    setModalError('');
+    setCancelId(null);
+    setCompleteId(id);
+  }
+
+  function openCancel(id: number) {
+    setModalError('');
+    setCompleteId(null);
+    setCancelId(id);
+  }
+
+  function closeModals() {
+    setCompleteId(null);
+    setCancelId(null);
+    setModalError('');
+  }
+
   async function onComplete(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (completeId == null) return;
+    if (completing == null) return;
     const fd = new FormData(e.currentTarget);
-    setError('');
+    setModalError('');
     try {
-      await api(`/api/repairs/${completeId}/complete`, {
+      await api(`/api/repairs/${completing.id}/complete`, {
         method: 'POST',
         body: JSON.stringify({
           returned_date: fd.get('returned_date'),
           repair_cost: fd.get('repair_cost') ? Number(fd.get('repair_cost')) : null,
-          restore_to_employee: fd.get('restore_to_employee') === 'on',
+          restore_to_employee: restoreChoice(fd, completing),
           remarks: fd.get('remarks') || null,
         }),
       });
-      setCompleteId(null);
+      closeModals();
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed');
+      setModalError(err instanceof Error ? err.message : 'Failed');
+    }
+  }
+
+  async function onCancelRepair(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (cancelling == null) return;
+    const fd = new FormData(e.currentTarget);
+    setModalError('');
+    try {
+      await api(`/api/repairs/${cancelling.id}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({
+          cancel_date: fd.get('cancel_date'),
+          reason: fd.get('reason'),
+          restore_to_employee: restoreChoice(fd, cancelling),
+        }),
+      });
+      closeModals();
+      await load();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Failed');
     }
   }
 
@@ -193,7 +246,7 @@ export default function Repairs() {
           </label>
           <label>
             Cost
-            <input name="repair_cost" type="number" step="0.01" />
+            <input name="repair_cost" type="number" step="0.01" min="0" />
           </label>
           <div className="form-actions full">
             <button className="btn primary" type="submit">
@@ -234,7 +287,7 @@ export default function Repairs() {
               visible.map((r) => (
                 <tr key={r.id}>
                   <td>
-                    <Link to={`/assets/${r.asset_id}`}>{r.asset_code}</Link>
+                    <ModuleLink module="assets" to={`/assets/${r.asset_id}`}>{r.asset_code}</ModuleLink>
                   </td>
                   <td>{r.problem}</td>
                   <td>{formatDisplayDate(r.repair_date)}</td>
@@ -256,10 +309,15 @@ export default function Repairs() {
                           <IconEdit />
                         </button>
                       ) : null}
-                      {canEdit && r.status !== 'Completed' ? (
-                        <button type="button" className="btn" onClick={() => setCompleteId(r.id)}>
-                          Complete
-                        </button>
+                      {canEdit && r.status === 'In Progress' ? (
+                        <>
+                          <button type="button" className="btn" onClick={() => openComplete(r.id)}>
+                            Complete
+                          </button>
+                          <button type="button" className="btn" onClick={() => openCancel(r.id)}>
+                            Cancel
+                          </button>
+                        </>
                       ) : (
                         formatDisplayDate(r.returned_date)
                       )}
@@ -302,6 +360,7 @@ export default function Repairs() {
                   name="repair_cost"
                   type="number"
                   step="0.01"
+                  min="0"
                   defaultValue={editRepair.repair_cost ?? ''}
                 />
               </label>
@@ -320,31 +379,76 @@ export default function Repairs() {
         </div>
       ) : null}
 
-      {completeId != null ? (
-        <div className="modal-backdrop" onClick={() => setCompleteId(null)}>
+      {completing != null ? (
+        <div className="modal-backdrop" onClick={closeModals}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <form onSubmit={onComplete}>
-              <h3>Complete repair</h3>
+              <h3>Complete repair — {completing.asset_code}</h3>
+              {modalError ? <div className="alert error">{modalError}</div> : null}
               <label>
                 Returned date
                 <DateField name="returned_date" defaultValue={today} required />
               </label>
               <label>
                 Final cost
-                <input name="repair_cost" type="number" step="0.01" />
+                <input
+                  name="repair_cost"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  defaultValue={completing.repair_cost ?? ''}
+                />
               </label>
-              <label className="checkbox">
-                <input name="restore_to_employee" type="checkbox" /> Restore to assigned employee if still open
-              </label>
+              {hadHolder(completing) ? (
+                <label className="checkbox">
+                  <input name="restore_to_employee" type="checkbox" defaultChecked /> Give it back to
+                  the person or team who had it
+                </label>
+              ) : null}
               <label>
                 Remarks
                 <textarea name="remarks" rows={2} />
               </label>
               <div className="form-actions">
-                <button type="button" className="btn" onClick={() => setCompleteId(null)}>
-                  Cancel
+                <button type="button" className="btn" onClick={closeModals}>
+                  Close
                 </button>
                 <button className="btn primary">Mark completed</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
+      {cancelling != null ? (
+        <div className="modal-backdrop" onClick={closeModals}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <form onSubmit={onCancelRepair}>
+              <h3>Cancel repair — {cancelling.asset_code}</h3>
+              <p className="muted">
+                The repair is closed without counting as a repair. Its cost is not added to the
+                asset&apos;s repair total.
+              </p>
+              {modalError ? <div className="alert error">{modalError}</div> : null}
+              <label>
+                Cancel date
+                <DateField name="cancel_date" defaultValue={today} required />
+              </label>
+              <label>
+                Reason
+                <textarea name="reason" rows={2} required />
+              </label>
+              {hadHolder(cancelling) ? (
+                <label className="checkbox">
+                  <input name="restore_to_employee" type="checkbox" defaultChecked /> Give it back to
+                  the person or team who had it
+                </label>
+              ) : null}
+              <div className="form-actions">
+                <button type="button" className="btn" onClick={closeModals}>
+                  Close
+                </button>
+                <button className="btn danger">Cancel repair</button>
               </div>
             </form>
           </div>

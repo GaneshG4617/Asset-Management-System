@@ -91,7 +91,9 @@ class Asset(Base):
         cascade="all, delete-orphan",
         order_by="AssetAttachment.created_at",
     )
-    history = relationship("AssetHistory", back_populates="asset", order_by="AssetHistory.created_at")
+    history = relationship(
+        "AssetHistory", back_populates="asset", order_by="[AssetHistory.created_at, AssetHistory.id]"
+    )
 
 
 class AssetAttachment(Base):

@@ -29,11 +29,16 @@ def get_current_user(
     payload = decode_access_token(token)
     if not payload:
         raise credentials_exception
+    # Purpose tokens (password reset) are signed with the same key but never log anyone in.
+    if payload.get("purpose"):
+        raise credentials_exception
     email = payload.get("sub")
     if not email:
         raise credentials_exception
     user = db.query(User).filter(User.email == email).first()
     if not user or not user.is_active:
+        raise credentials_exception
+    if payload.get("tv", 0) != (user.token_version or 0):
         raise credentials_exception
     return user
 
@@ -58,5 +63,22 @@ def require_write(module: str):
         if not can_write(current_user, module):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=FORBIDDEN_WRITE)
         return current_user
+
+    return checker
+
+
+def require_read_or_write(read_module: str, *write_modules: str):
+    """Read access to read_module, or write access to a module whose forms need its list.
+
+    For example, someone who records assignments must pick from the asset and employee
+    lists even without access to those modules' own pages.
+    """
+
+    def checker(current_user: User = Depends(get_current_user)) -> User:
+        if can_read(current_user, read_module):
+            return current_user
+        if any(can_write(current_user, module) for module in write_modules):
+            return current_user
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=FORBIDDEN_READ)
 
     return checker

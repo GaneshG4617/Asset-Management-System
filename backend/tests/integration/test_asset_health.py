@@ -167,8 +167,9 @@ def test_health_ignores_cancelled_and_in_progress_repairs(
     # The open repair is shown for information but never drives a rule.
     assert _money(data["open_repair_cost"]) == Decimal("50000.00")
     assert detail.status_code == 200
-    assert detail.json()["repair_summary"]["count"] == 3
-    assert _money(detail.json()["repair_summary"]["total_cost"]) == Decimal("142000.00")
+    # The asset summary lists completed and open repairs; a cancelled repair never happened.
+    assert detail.json()["repair_summary"]["count"] == 2
+    assert _money(detail.json()["repair_summary"]["total_cost"]) == Decimal("52000.00")
 
 
 @pytest.mark.integration

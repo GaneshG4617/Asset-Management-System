@@ -620,8 +620,8 @@ export default function Employees() {
             <h3 id="employee-delete-title">Remove employee</h3>
             <p>
               Remove <strong>{pendingDelete.name}</strong> ({pendingDelete.employee_code}) from Asset
-              Management? Use this when they have left the company. Asset history will still show past
-              assignments.
+              Management? Use this for a record added by mistake. An employee who has held assets is
+              kept as Inactive so asset history and reports still show who had what.
             </p>
             <div className="form-actions">
               <button type="button" className="btn" disabled={deleting} onClick={() => setPendingDelete(null)}>

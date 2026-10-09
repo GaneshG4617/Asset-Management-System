@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 from app.models.asset import Asset, AssetHistory, AssetRepair
 from app.services import asset_health
 from app.services.asset_health import sync_asset_health
+from app.services.health_scheduler import run_health_sync_once, seconds_until_next_run
+from tests.conftest import TestingSessionLocal
 
 
 def _health_entries(db: Session, asset_id: int) -> list[AssetHistory]:
@@ -158,7 +160,7 @@ def test_completing_a_repair_that_makes_the_asset_critical_is_logged(
 
 
 @pytest.mark.integration
-def test_health_endpoint_and_dashboard_record_changes_as_system(
+def test_reading_health_or_the_dashboard_never_writes_history(
     client: TestClient, auth_headers: dict, available_asset: Asset, db: Session
 ):
     sync_asset_health(db, [available_asset.id])
@@ -166,18 +168,39 @@ def test_health_endpoint_and_dashboard_record_changes_as_system(
     asset.condition = "Damaged"
     db.commit()
 
-    assert client.get(f"/api/assets/{available_asset.id}/health", headers=auth_headers).status_code == 200
+    health = client.get(f"/api/assets/{available_asset.id}/health", headers=auth_headers)
+    assert health.status_code == 200
+    assert health.json()["status"] == "ATTENTION"
+    dashboard = client.get("/api/dashboard", headers=auth_headers)
+    assert dashboard.status_code == 200
+    assert dashboard.json()["health_counts"]["attention"] == 1
+
+    assert _health_entries(db, available_asset.id) == []
+    assert _stored(db, available_asset.id) == "HEALTHY"
+
+
+@pytest.mark.integration
+def test_daily_job_records_time_driven_changes_as_system(db: Session, available_asset: Asset):
+    sync_asset_health(db, [available_asset.id])
+    asset = db.get(Asset, available_asset.id)
+    asset.condition = "Damaged"
+    db.commit()
+
+    # The job opens and closes its own session, as it does in production.
+    assert run_health_sync_once(TestingSessionLocal) == 1
+    db.expire_all()
     entries = _health_entries(db, available_asset.id)
     assert len(entries) == 1
     assert entries[0].performed_by == "System"
+    assert entries[0].event_date == date.today()
 
-    asset = db.get(Asset, available_asset.id)
-    asset.condition = "Obsolete"
-    db.commit()
-    dashboard = client.get("/api/dashboard", headers=auth_headers)
-    assert dashboard.status_code == 200
-    assert len(_health_entries(db, available_asset.id)) == 2
-    assert any(item["action"] == "HEALTH_CHANGED" for item in dashboard.json()["recent_activity"])
+
+@pytest.mark.unit
+def test_daily_job_waits_until_the_next_run_time():
+    before = datetime(2026, 3, 10, 0, 10)
+    after = datetime(2026, 3, 10, 9, 0)
+    assert seconds_until_next_run(before) == 5 * 60
+    assert seconds_until_next_run(after) == (15 * 60 + 15) * 60
 
 
 @pytest.mark.integration

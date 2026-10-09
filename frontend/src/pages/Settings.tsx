@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api } from '../api/client';
+import { changePassword } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import AccountsPanel from '../components/settings/AccountsPanel';
 import { IconEye, IconEyeOff } from '../components/icons';
@@ -28,13 +28,7 @@ export default function Settings() {
       return;
     }
     try {
-      await api('/api/auth/change-password', {
-        method: 'POST',
-        body: JSON.stringify({
-          current_password: currentPassword,
-          new_password: newPassword,
-        }),
-      });
+      await changePassword(currentPassword, newPassword);
       setMessage('Password updated successfully.');
       setShowCurrent(false);
       setShowNew(false);

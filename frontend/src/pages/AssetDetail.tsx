@@ -15,6 +15,7 @@ import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetAttachment, AssetDetail as AssetDetailType, AssetHealth as AssetHealthType, AssetSpec, Employee } from '../types';
+import ModuleLink from '../components/ModuleLink';
 
 type Modal = 'return' | 'reassign' | 'repair' | 'dump' | 'lost' | 'found' | null;
 
@@ -232,7 +233,7 @@ export default function AssetDetail() {
     setHealthLoading(true);
     void loadHealth();
     const requests: Promise<unknown>[] = [load()];
-    if (canRead('employees')) {
+    if (canRead('employees') || canWrite('assignments')) {
       requests.push(
         api<Employee[]>('/api/employees').then((emps) =>
           setEmployees(emps.filter((e) => e.status === 'Active')),
@@ -246,7 +247,7 @@ export default function AssetDetail() {
   useSilentRefresh(() => {
     if (!id) return;
     const requests: Promise<unknown>[] = [load()];
-    if (canRead('employees')) {
+    if (canRead('employees') || canWrite('assignments')) {
       requests.push(
         api<Employee[]>('/api/employees').then((emps) =>
           setEmployees(emps.filter((e) => e.status === 'Active')),
@@ -726,12 +727,12 @@ export default function AssetDetail() {
                   </span>
                   <div className="member-chips">
                     {(asset.current_assignment.members || []).map((m) => (
-                      <Link key={m.id} className="member-chip" to={`/employees/${m.id}`}>
+                      <ModuleLink key={m.id} module="employees" className="member-chip" to={`/employees/${m.id}`}>
                         <span className="member-option-name">{m.name}</span>
                         {m.employee_code ? (
                           <span className="member-option-code">{m.employee_code}</span>
                         ) : null}
-                      </Link>
+                      </ModuleLink>
                     ))}
                   </div>
                 </div>
@@ -743,9 +744,9 @@ export default function AssetDetail() {
                 <dt>Employee</dt>
                 <dd>
                   {asset.current_assignment.employee_id ? (
-                    <Link to={`/employees/${asset.current_assignment.employee_id}`}>
+                    <ModuleLink module="employees" to={`/employees/${asset.current_assignment.employee_id}`}>
                       {asset.current_assignment.employee_name}
-                    </Link>
+                    </ModuleLink>
                   ) : (
                     asset.current_assignment.employee_name
                   )}

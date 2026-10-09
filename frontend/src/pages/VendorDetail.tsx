@@ -7,6 +7,7 @@ import TableRowLink from '../components/TableRowLink';
 import { assignedAssetTypeName, formatBrandModel, formatDisplayDate, formatDisplayDateTime } from '../format';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { VendorDetail as VendorDetailType, VendorPurchasedAsset } from '../types';
+import ModuleLink from '../components/ModuleLink';
 
 function groupPurchasedAssets(assets: VendorPurchasedAsset[]) {
   const groups = new Map<string, VendorPurchasedAsset[]>();
@@ -127,9 +128,9 @@ export default function VendorDetail() {
                     </thead>
                     <tbody>
                       {assets.map((asset) => (
-                        <TableRowLink key={asset.asset_id} to={`/assets/${asset.asset_id}`}>
+                        <TableRowLink key={asset.asset_id} module="assets" to={`/assets/${asset.asset_id}`}>
                           <td>
-                            <Link to={`/assets/${asset.asset_id}`}>{asset.asset_code}</Link>
+                            <ModuleLink module="assets" to={`/assets/${asset.asset_id}`}>{asset.asset_code}</ModuleLink>
                             <div className="muted">{formatBrandModel(asset.brand, asset.model) || '—'}</div>
                           </td>
                           <td>{formatDisplayDate(asset.purchase_date)}</td>
@@ -171,7 +172,7 @@ export default function VendorDetail() {
                           </span>
                         </div>
                         <p>
-                          <Link to={`/assets/${event.asset_id}`}>{event.asset_code}</Link>
+                          <ModuleLink module="assets" to={`/assets/${event.asset_id}`}>{event.asset_code}</ModuleLink>
                           {` · ${assignedAssetTypeName(event)}`}
                           {formatBrandModel(event.brand, event.model)
                             ? ` · ${formatBrandModel(event.brand, event.model)}`

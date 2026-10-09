@@ -279,6 +279,7 @@ export interface Repair {
   repair_cost: string | number | null;
   returned_date: string | null;
   status: string;
+  previous_status?: string | null;
   remarks: string | null;
 }
 

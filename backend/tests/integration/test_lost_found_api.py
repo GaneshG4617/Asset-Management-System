@@ -96,7 +96,7 @@ def test_mark_lost_rejects_invalid_states_and_input(
 ):
     under_repair = _lose(client, auth_headers, under_repair_asset.id)
     assert under_repair.status_code == 400
-    assert "Complete the open repair first" in under_repair.json()["detail"]
+    assert "Complete or cancel the open repair" in under_repair.json()["detail"]
 
     assert _lose(client, auth_headers, dumped_asset.id).status_code == 400
 

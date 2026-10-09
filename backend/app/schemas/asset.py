@@ -334,6 +334,15 @@ class AssetDetail(BaseModel):
     history: list[HistoryOut] = []
 
 
+AssetCondition = Literal["New", "Refurbished", "Fair", "Damaged", "Beyond Repair", "Obsolete"]
+
+
+def _blank_to_none(value: object) -> object:
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
 class AssignRequest(BaseModel):
     asset_id: int
     kind: Literal["employee", "team"] = "employee"
@@ -341,8 +350,18 @@ class AssignRequest(BaseModel):
     team_department: str | None = None
     member_ids: list[int] = Field(default_factory=list)
     assigned_date: date
-    condition: str | None = "Refurbished"
+    condition: AssetCondition | None = "Refurbished"
     remarks: str | None = None
+
+    @field_validator("condition", mode="before")
+    @classmethod
+    def blank_condition(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("assigned_date")
+    @classmethod
+    def assigned_date_not_future(cls, value: date) -> date:
+        return _reject_future_date(value, "Assigned date")
 
     @field_validator("employee_id", mode="before")
     @classmethod
@@ -384,9 +403,19 @@ class AssignRequest(BaseModel):
 class ReturnRequest(BaseModel):
     asset_id: int
     return_date: date
-    condition: str | None = "Refurbished"
+    condition: AssetCondition | None = "Refurbished"
     accessories: dict[str, bool] | None = None
     remarks: str | None = None
+
+    @field_validator("condition", mode="before")
+    @classmethod
+    def blank_condition(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("return_date")
+    @classmethod
+    def return_date_not_future(cls, value: date) -> date:
+        return _reject_future_date(value, "Return date")
 
 
 class ReassignRequest(BaseModel):
@@ -397,7 +426,17 @@ class ReassignRequest(BaseModel):
     member_ids: list[int] = Field(default_factory=list)
     reassignment_date: date
     reason: str | None = None
-    condition: str | None = None
+    condition: AssetCondition | None = None
+
+    @field_validator("condition", mode="before")
+    @classmethod
+    def blank_condition(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("reassignment_date")
+    @classmethod
+    def reassignment_date_not_future(cls, value: date) -> date:
+        return _reject_future_date(value, "Reassignment date")
 
     @field_validator("new_employee_id", mode="before")
     @classmethod
@@ -440,32 +479,86 @@ class RepairCreate(BaseModel):
     repair_date: date
     problem: str
     repair_vendor: str | None = None
-    repair_cost: Decimal | None = None
+    repair_cost: Decimal | None = Field(default=None, ge=0)
     remarks: str | None = None
+
+    @field_validator("repair_date")
+    @classmethod
+    def repair_date_not_future(cls, value: date) -> date:
+        return _reject_future_date(value, "Repair date")
+
+    @field_validator("problem")
+    @classmethod
+    def problem_required(cls, value: str) -> str:
+        return _required_text(value, "Problem")
 
 
 class RepairComplete(BaseModel):
     returned_date: date
-    repair_cost: Decimal | None = None
-    status: str = "Completed"
+    repair_cost: Decimal | None = Field(default=None, ge=0)
+    # Kept for older clients. A repair is cancelled through its own endpoint.
+    status: Literal["Completed"] = "Completed"
     remarks: str | None = None
-    restore_to_employee: bool = False
+    # None: give the asset back to its holder when it was assigned before the repair.
+    # True: give it back if the assignment is still open. False: record a return.
+    restore_to_employee: bool | None = None
+
+    @field_validator("returned_date")
+    @classmethod
+    def returned_date_not_future(cls, value: date) -> date:
+        return _reject_future_date(value, "Returned date")
+
+
+class RepairCancel(BaseModel):
+    cancel_date: date
+    reason: str
+    restore_to_employee: bool | None = None
+
+    @field_validator("cancel_date")
+    @classmethod
+    def cancel_date_not_future(cls, value: date) -> date:
+        return _reject_future_date(value, "Cancel date")
+
+    @field_validator("reason")
+    @classmethod
+    def cancel_reason_required(cls, value: str) -> str:
+        return _required_text(value, "Reason")
 
 
 class RepairUpdate(BaseModel):
     repair_date: date | None = None
     problem: str | None = None
     repair_vendor: str | None = None
-    repair_cost: Decimal | None = None
+    repair_cost: Decimal | None = Field(default=None, ge=0)
     remarks: str | None = None
+
+    @field_validator("repair_date")
+    @classmethod
+    def repair_date_not_future(cls, value: date | None) -> date | None:
+        return _reject_future_date(value, "Repair date")
 
 
 class DumpRequest(BaseModel):
     asset_id: int
     dump_date: date
     reason: str
-    condition: str | None = "Damaged"
+    condition: AssetCondition | None = "Damaged"
     remarks: str | None = None
+
+    @field_validator("condition", mode="before")
+    @classmethod
+    def blank_condition(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("dump_date")
+    @classmethod
+    def dump_date_not_future(cls, value: date) -> date:
+        return _reject_future_date(value, "Dump date")
+
+    @field_validator("reason")
+    @classmethod
+    def dump_reason_required(cls, value: str) -> str:
+        return _required_text(value, "Reason")
 
 
 def _required_text(value: str, label: str) -> str:
@@ -574,4 +667,5 @@ class RepairOut(BaseModel):
     repair_cost: Decimal | None = None
     returned_date: date | None = None
     status: str
+    previous_status: str | None = None
     remarks: str | None = None

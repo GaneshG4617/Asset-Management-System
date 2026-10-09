@@ -14,12 +14,7 @@ from app.schemas.dashboard import (
     StatusCount,
     TypeCount,
 )
-from app.services.asset_health import (
-    SYSTEM_ACTOR,
-    build_health_map,
-    primary_reason,
-    safe_record_health,
-)
+from app.services.asset_health import build_health_map, primary_reason
 from app.services.labels import format_asset_type_name, is_other_asset_type
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
@@ -29,7 +24,7 @@ _SEVERITY = {"CRITICAL": 0, "ATTENTION": 1}
 
 
 def _health_overview(db: Session) -> tuple[HealthCounts, list[NeedsAttentionItem]]:
-    """Health of every asset, recorded so that time-driven changes reach the history."""
+    """Health of every asset. Read only: the daily health job records time-driven changes."""
     assets = db.query(Asset).options(joinedload(Asset.asset_type)).all()
     health_map = build_health_map(db, assets)
     counts = HealthCounts()
@@ -55,7 +50,6 @@ def _health_overview(db: Session) -> tuple[HealthCounts, list[NeedsAttentionItem
                 )
             )
     flagged.sort(key=lambda row: (row[0], row[1]))
-    safe_record_health(db, health_map, performed_by=SYSTEM_ACTOR)
     return counts, [row[2] for row in flagged[:NEEDS_ATTENTION_LIMIT]]
 
 

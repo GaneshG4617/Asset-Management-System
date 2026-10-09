@@ -12,6 +12,7 @@ from app.schemas.asset import (
     FoundRequest,
     LostRequest,
     ReassignRequest,
+    RepairCancel,
     RepairComplete,
     RepairCreate,
     RepairOut,
@@ -183,6 +184,7 @@ def _repair_out(repair: AssetRepair) -> RepairOut:
         repair_cost=repair.repair_cost,
         returned_date=repair.returned_date,
         status=repair.status,
+        previous_status=repair.previous_status,
         remarks=repair.remarks,
     )
 
@@ -238,6 +240,18 @@ def complete_repair(
     current_user: User = Depends(require_write("repairs")),
 ):
     repair = lifecycle_service.complete_repair(db, repair_id, body, current_user.full_name)
+    sync_asset_health(db, [repair.asset_id], performed_by=current_user.full_name)
+    return _repair_out(_repair_with_asset(db, repair.id))
+
+
+@router.post("/repairs/{repair_id}/cancel", response_model=RepairOut)
+def cancel_repair(
+    repair_id: int,
+    body: RepairCancel,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_write("repairs")),
+):
+    repair = lifecycle_service.cancel_repair(db, repair_id, body, current_user.full_name)
     sync_asset_health(db, [repair.asset_id], performed_by=current_user.full_name)
     return _repair_out(_repair_with_asset(db, repair.id))
 

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { assetSelectLabel, formatDisplayDate, todayIsoDate } from '../format';
@@ -10,6 +9,7 @@ import SearchableSelect from '../components/SearchableSelect';
 import { matchesSearch } from '../search';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, AssetReturn } from '../types';
+import ModuleLink from '../components/ModuleLink';
 
 export default function Returns() {
   const { canRead, canWrite } = useAuth();
@@ -24,7 +24,7 @@ export default function Returns() {
   async function load() {
     const [returns, assets] = await Promise.all([
       api<AssetReturn[]>('/api/returns'),
-      canRead('assets')
+      canRead('assets') || canWrite('returns')
         ? api<AssetListItem[]>('/api/assets?status=ASSIGNED')
         : Promise.resolve([] as AssetListItem[]),
     ]);
@@ -171,7 +171,7 @@ export default function Returns() {
               visible.map((r) => (
                 <tr key={r.id}>
                   <td>
-                    <Link to={`/assets/${r.asset_id}`}>{r.asset_code}</Link>
+                    <ModuleLink module="assets" to={`/assets/${r.asset_id}`}>{r.asset_code}</ModuleLink>
                   </td>
                   <td>{r.employee_name}</td>
                   <td>{formatDisplayDate(r.return_date)}</td>

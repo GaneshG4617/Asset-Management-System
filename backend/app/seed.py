@@ -1,3 +1,4 @@
+import secrets
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -138,22 +139,43 @@ def _merge_retired_asset_types(db: Session) -> None:
     db.flush()
 
 
+def _ensure_first_admin(db: Session, email: str, password: str) -> None:
+    """Create the bootstrap Admin only on a database that has no Admin at all.
+
+    A deleted or renamed bootstrap account is never recreated, so ADMIN_EMAIL and
+    ADMIN_PASSWORD cannot reopen a way in later. Without ADMIN_PASSWORD a random
+    temporary password is printed once.
+    """
+    if db.query(User).filter(User.role == "Admin").first():
+        return
+    if db.query(User).filter(User.email == email).first():
+        return
+    temporary = not password
+    if temporary:
+        password = secrets.token_urlsafe(12)
+    db.add(
+        User(
+            email=email,
+            full_name="IT Admin",
+            hashed_password=hash_password(password),
+            role="Admin",
+            permissions={},
+            is_active=True,
+        )
+    )
+    if temporary:
+        print(
+            f"[seed] Created Admin {email} with temporary password: {password}\n"
+            "[seed] Sign in and change it in Settings. It is not shown again."
+        )
+
+
 def run_seed(db: Session, with_demo: bool | None = None) -> None:
     settings = get_settings()
     if with_demo is None:
         with_demo = settings.seed_demo_data
 
-    if not db.query(User).filter(User.email == settings.admin_email).first():
-        db.add(
-            User(
-                email=settings.admin_email,
-                full_name="IT Admin",
-                hashed_password=hash_password(settings.admin_password),
-                role="Admin",
-                permissions={},
-                is_active=True,
-            )
-        )
+    _ensure_first_admin(db, settings.admin_email, settings.admin_password)
 
     for code, name in ASSET_TYPES:
         if not db.query(AssetType).filter(AssetType.code == code).first():

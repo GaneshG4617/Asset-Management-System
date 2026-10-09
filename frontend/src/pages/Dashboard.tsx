@@ -93,6 +93,7 @@ const ACTIVITY_LABELS: Record<string, string> = {
   REASSIGNED: 'Reassigned',
   SENT_FOR_REPAIR: 'Sent for repair',
   RECEIVED_FROM_REPAIR: 'Back from repair',
+  REPAIR_CANCELLED: 'Repair cancelled',
   DUMPED: 'Dumped',
   LOST: 'Lost',
   FOUND: 'Found',
@@ -262,20 +263,21 @@ export default function Dashboard() {
         <ul className="dash-health-counts" aria-label="Health counts">
           {HEALTH_LINKS.map((item) => {
             const count = data?.health_counts ? data.health_counts[item.key] : null;
+            const className = `dash-health-count is-${item.key}`;
             const inner = (
               <>
-                <StatusBadge status={item.status} label={item.label} />
+                <span className="dash-health-count-label">{item.label}</span>
                 <strong>{count ?? '—'}</strong>
               </>
             );
             return (
               <li key={item.key}>
                 {canOpenAssets ? (
-                  <Link className="dash-health-count" to={`/assets?health=${item.status}`}>
+                  <Link className={className} to={`/assets?health=${item.status}`}>
                     {inner}
                   </Link>
                 ) : (
-                  <span className="dash-health-count">{inner}</span>
+                  <span className={className}>{inner}</span>
                 )}
               </li>
             );
@@ -288,13 +290,14 @@ export default function Dashboard() {
         ) : (
           <ul className="dash-health-list">
             {(data.needs_attention ?? []).map((item) => {
+              const className = `dash-health-item is-${item.health_status.toLowerCase()}`;
               const body = (
                 <>
                   <span className="dash-health-asset">
-                    <code>{item.asset_code}</code>
-                    <span>
+                    <strong>
                       {item.brand} {item.model}
-                    </span>
+                    </strong>
+                    <code>{item.asset_code}</code>
                   </span>
                   <span className="dash-health-reason">{item.reason || '—'}</span>
                   <StatusBadge status={item.health_status} />
@@ -303,11 +306,11 @@ export default function Dashboard() {
               return (
                 <li key={item.asset_id}>
                   {canOpenAssets ? (
-                    <Link className="dash-health-item" to={`/assets/${item.asset_id}`}>
+                    <Link className={className} to={`/assets/${item.asset_id}`}>
                       {body}
                     </Link>
                   ) : (
-                    <div className="dash-health-item">{body}</div>
+                    <div className={className}>{body}</div>
                   )}
                 </li>
               );

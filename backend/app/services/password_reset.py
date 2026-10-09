@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import logging
 import secrets
 
 from fastapi import HTTPException, status
@@ -10,20 +11,36 @@ from app.core.security import (
     create_reset_token,
     decode_access_token,
     hash_password,
+    revoke_user_tokens,
     verify_password,
 )
 from app.models.password_reset import PasswordResetOtp
 from app.models.user import User
-from app.services.mail import MailError, send_password_reset_otp
+from app.services.mail import MailError, mail_configured, send_password_reset_otp
+from app.services.rate_limit import AttemptLimiter
 
-NOT_REGISTERED = "This email is not a registered login. Enter a valid login email."
+logger = logging.getLogger(__name__)
+
 INVALID_CODE = "Invalid or expired code."
 EXPIRED_CODE = "This code has expired. Request a new one."
 TOO_MANY_ATTEMPTS = "Too many incorrect attempts. Request a new code."
 INVALID_TOKEN = "Invalid or expired reset token."
 RESEND_WAIT = "Please wait before requesting another code."
-MAIL_UNAVAILABLE = "Unable to send reset email. Check SMTP settings."
+MAIL_UNAVAILABLE = "Password reset by email is not available right now. Contact an Admin."
 MAX_ATTEMPTS = 5
+
+
+def code_sent_message() -> str:
+    """The same answer for every address, so the form never reveals who has an account."""
+    minutes = get_settings().otp_expire_minutes
+    return (
+        "If this email belongs to an active account, a 6-digit code has been sent to it. "
+        f"The code expires in {minutes} minutes."
+    )
+
+
+# One code request per address per resend window, applied to every address alike.
+RESEND_PER_EMAIL = AttemptLimiter(max_attempts=1, window_seconds=get_settings().otp_resend_seconds)
 
 
 def _utcnow() -> datetime:
@@ -36,25 +53,9 @@ def _as_utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
-def get_active_user(db: Session, email: str) -> User:
+def _active_user(db: Session, email: str) -> User | None:
     user = db.query(User).filter(User.email == email).first()
-    if not user or not user.is_active:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_REGISTERED)
-    return user
-
-
-def check_email(db: Session, email: str) -> dict[str, bool]:
-    get_active_user(db, email)
-    return {"exists": True}
-
-
-def _latest_otp(db: Session, email: str) -> PasswordResetOtp | None:
-    return (
-        db.query(PasswordResetOtp)
-        .filter(PasswordResetOtp.email == email)
-        .order_by(PasswordResetOtp.created_at.desc(), PasswordResetOtp.id.desc())
-        .first()
-    )
+    return user if user and user.is_active else None
 
 
 def _latest_unused_otp(db: Session, email: str) -> PasswordResetOtp | None:
@@ -66,17 +67,24 @@ def _latest_unused_otp(db: Session, email: str) -> PasswordResetOtp | None:
     )
 
 
-def send_otp(db: Session, email: str) -> dict[str, str]:
+def request_otp(db: Session, email: str) -> str | None:
+    """Create a reset code for an active account and return it for delivery.
+
+    Unknown and inactive addresses get no code, but the caller answers them exactly
+    like a real one: same message, same wait between requests, no email sent.
+    """
+    if not mail_configured():
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=MAIL_UNAVAILABLE)
+    key = email.strip().casefold()
+    if RESEND_PER_EMAIL.retry_after(key):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=RESEND_WAIT)
+    RESEND_PER_EMAIL.hit(key)
+
+    if _active_user(db, email) is None:
+        return None
+
     settings = get_settings()
-    get_active_user(db, email)
     now = _utcnow()
-
-    latest = _latest_otp(db, email)
-    if latest is not None:
-        elapsed = (now - _as_utc(latest.created_at)).total_seconds()
-        if elapsed < settings.otp_resend_seconds:
-            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=RESEND_WAIT)
-
     unused = (
         db.query(PasswordResetOtp)
         .filter(PasswordResetOtp.email == email, PasswordResetOtp.used_at.is_(None))
@@ -86,24 +94,24 @@ def send_otp(db: Session, email: str) -> dict[str, str]:
         row.used_at = now
 
     otp = f"{secrets.randbelow(1_000_000):06d}"
-    record = PasswordResetOtp(
-        email=email,
-        otp_hash=hash_password(otp),
-        expires_at=now + timedelta(minutes=settings.otp_expire_minutes),
-        attempts=0,
+    db.add(
+        PasswordResetOtp(
+            email=email,
+            otp_hash=hash_password(otp),
+            expires_at=now + timedelta(minutes=settings.otp_expire_minutes),
+            attempts=0,
+        )
     )
-    db.add(record)
-    db.flush()
+    db.commit()
+    return otp
+
+
+def deliver_otp(email: str, otp: str) -> None:
+    """Send the code after the response, so a real account answers no slower than an unknown one."""
     try:
         send_password_reset_otp(email, otp)
-    except MailError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=MAIL_UNAVAILABLE,
-        ) from exc
-    db.commit()
-    return {"message": "OTP sent"}
+    except MailError:
+        logger.exception("Could not send the password reset code to %s", email)
 
 
 def verify_otp(db: Session, email: str, otp: str) -> dict[str, str]:
@@ -144,8 +152,12 @@ def reset_password(db: Session, reset_token: str, new_password: str) -> dict[str
     if _as_utc(record.expires_at) < now:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=EXPIRED_CODE)
 
-    user = get_active_user(db, email)
+    user = _active_user(db, email)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=INVALID_TOKEN)
     user.hashed_password = hash_password(new_password)
+    # Anyone holding an old session (for example the person who knew the old password) is signed out.
+    revoke_user_tokens(user)
     record.used_at = now
     db.commit()
     return {"message": "Password updated"}

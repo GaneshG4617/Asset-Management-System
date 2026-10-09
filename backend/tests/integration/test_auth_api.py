@@ -13,7 +13,6 @@ from app.core.security import hash_password
 from app.models.password_reset import PasswordResetOtp
 from app.models.user import User
 from app.services.mail import MailError
-from app.services.password_reset import NOT_REGISTERED
 
 
 @pytest.mark.integration
@@ -123,34 +122,56 @@ def test_change_password_rejects_wrong_current(
     assert "Current password is incorrect" in response.json()["detail"]
 
 
-@pytest.mark.integration
-def test_forgot_password_check_unknown_email(client: TestClient):
-    response = client.post(
-        "/api/auth/forgot-password/check",
-        json={"email": "missing@test.com"},
-    )
-    assert response.status_code == 404
-    assert NOT_REGISTERED in response.json()["detail"]
+def _send_code(client: TestClient, email: str, sent: list[tuple[str, str]]):
+    with patch(
+        "app.services.password_reset.send_password_reset_otp",
+        side_effect=lambda to, otp: sent.append((to, otp)),
+    ):
+        return client.post("/api/auth/forgot-password/send-otp", json={"email": email})
 
 
 @pytest.mark.integration
-def test_forgot_password_check_inactive_email(client: TestClient, inactive_user: User):
-    response = client.post(
-        "/api/auth/forgot-password/check",
-        json={"email": inactive_user.email},
-    )
-    assert response.status_code == 404
-    assert NOT_REGISTERED in response.json()["detail"]
+def test_send_code_answers_the_same_for_known_unknown_and_inactive_emails(
+    client: TestClient, admin_user: User, inactive_user: User, db
+):
+    sent: list[tuple[str, str]] = []
+    known = _send_code(client, admin_user.email, sent)
+    unknown = _send_code(client, "missing@test.com", sent)
+    inactive = _send_code(client, inactive_user.email, sent)
+
+    assert known.status_code == unknown.status_code == inactive.status_code == 200
+    assert known.json() == unknown.json() == inactive.json()
+    assert "If this email belongs to an active account" in known.json()["message"]
+
+    # Only the active account received a code; nothing was stored for the others.
+    assert [to for to, _ in sent] == [admin_user.email]
+    emails = {row.email for row in db.query(PasswordResetOtp).all()}
+    assert emails == {admin_user.email}
 
 
 @pytest.mark.integration
-def test_forgot_password_check_known_email(client: TestClient, admin_user: User):
+def test_code_check_endpoint_is_gone(client: TestClient, admin_user: User):
+    response = client.post("/api/auth/forgot-password/check", json={"email": admin_user.email})
+    assert response.status_code in (404, 405)
+
+
+@pytest.mark.integration
+def test_unknown_email_gets_the_same_wait_between_requests(client: TestClient):
+    sent: list[tuple[str, str]] = []
+    assert _send_code(client, "missing@test.com", sent).status_code == 200
+    again = _send_code(client, "missing@test.com", sent)
+    assert again.status_code == 429
+    assert "wait" in again.json()["detail"].lower()
+
+
+@pytest.mark.integration
+def test_code_for_unknown_email_never_verifies(client: TestClient):
     response = client.post(
-        "/api/auth/forgot-password/check",
-        json={"email": admin_user.email},
+        "/api/auth/forgot-password/verify-otp",
+        json={"email": "missing@test.com", "otp": "123456"},
     )
-    assert response.status_code == 200
-    assert response.json()["exists"] is True
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid or expired code."
 
 
 @pytest.mark.integration
@@ -251,7 +272,18 @@ def test_forgot_password_resend_cooldown(client: TestClient, admin_user: User):
 
 
 @pytest.mark.integration
-def test_forgot_password_send_otp_mail_failure(client: TestClient, admin_user: User):
+def test_send_code_reports_missing_mail_settings_for_every_email(
+    client: TestClient, admin_user: User, monkeypatch
+):
+    monkeypatch.setattr("app.services.password_reset.mail_configured", lambda: False)
+    for email in (admin_user.email, "missing@test.com"):
+        response = client.post("/api/auth/forgot-password/send-otp", json={"email": email})
+        assert response.status_code == 503
+        assert "not available right now" in response.json()["detail"]
+
+
+@pytest.mark.integration
+def test_mail_delivery_failure_is_logged_not_revealed(client: TestClient, admin_user: User, caplog):
     with patch(
         "app.services.password_reset.send_password_reset_otp",
         side_effect=MailError("SMTP down"),
@@ -260,8 +292,8 @@ def test_forgot_password_send_otp_mail_failure(client: TestClient, admin_user: U
             "/api/auth/forgot-password/send-otp",
             json={"email": admin_user.email},
         )
-    assert response.status_code == 503
-    assert "Unable to send reset email" in response.json()["detail"]
+    assert response.status_code == 200
+    assert "Could not send the password reset code" in caplog.text
 
 
 @pytest.mark.integration
