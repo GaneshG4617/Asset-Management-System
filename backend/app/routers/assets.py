@@ -69,7 +69,11 @@ def _open_assignments(db: Session, asset_ids: list[int]) -> dict[int, AssetAssig
 
 
 def _serialize_list_item(
-    asset: Asset, asn: AssetAssignment | None, health: AssetHealthOut | None = None
+    asset: Asset,
+    asn: AssetAssignment | None,
+    health: AssetHealthOut | None = None,
+    *,
+    can_delete: bool = False,
 ) -> AssetListItem:
     return AssetListItem(
         id=asset.id,
@@ -90,6 +94,7 @@ def _serialize_list_item(
         current_employee_code=holder_code(asn) if asn else None,
         health_status=health.status if health else None,
         health_reason=primary_reason(health) if health else None,
+        can_delete=can_delete,
     )
 
 
@@ -305,7 +310,11 @@ def list_assets(
     if health_filter:
         assets = [a for a in assets if health_map[a.id].status == health_filter]
     current = _open_assignments(db, [a.id for a in assets])
-    return [_serialize_list_item(a, current.get(a.id), health_map[a.id]) for a in assets]
+    in_use = _assets_in_use(db, assets)
+    return [
+        _serialize_list_item(a, current.get(a.id), health_map[a.id], can_delete=a.id not in in_use)
+        for a in assets
+    ]
 
 
 @router.post("", response_model=AssetDetail, status_code=201)
@@ -582,17 +591,25 @@ ASSET_HAS_HISTORY = (
 SETUP_HISTORY_ACTIONS = ("PURCHASED", "RECEIVED", "ADDED_TO_INVENTORY", "UPDATED", "HEALTH_CHANGED")
 
 
-def _has_lifecycle_activity(db: Session, asset_id: int) -> bool:
-    checks = (
-        db.query(AssetAssignment.id).filter(AssetAssignment.asset_id == asset_id),
-        db.query(AssetReturn.id).filter(AssetReturn.asset_id == asset_id),
-        db.query(AssetRepair.id).filter(AssetRepair.asset_id == asset_id),
-        db.query(AssetHistory.id).filter(
-            AssetHistory.asset_id == asset_id,
-            AssetHistory.action.notin_(SETUP_HISTORY_ACTIONS),
-        ),
-    )
-    return any(query.first() is not None for query in checks)
+def _assets_in_use(db: Session, assets: list[Asset]) -> set[int]:
+    """Ids of assets that have been used, so they must be dumped rather than deleted.
+
+    An asset is in use when it is not AVAILABLE, or has any assignment, return, repair
+    or lifecycle history. Four grouped queries cover any number of assets.
+    """
+    ids = [a.id for a in assets]
+    if not ids:
+        return set()
+    used = {a.id for a in assets if a.status != "AVAILABLE"}
+    for column, extra in (
+        (AssetAssignment.asset_id, ()),
+        (AssetReturn.asset_id, ()),
+        (AssetRepair.asset_id, ()),
+        (AssetHistory.asset_id, (AssetHistory.action.notin_(SETUP_HISTORY_ACTIONS),)),
+    ):
+        rows = db.query(column).filter(column.in_(ids), *extra).distinct().all()
+        used.update(row[0] for row in rows)
+    return used
 
 
 @router.delete("/{asset_id}", status_code=204)
@@ -605,7 +622,7 @@ def delete_asset(
 
     # Delete is for a record added by mistake. Once an asset has been used its
     # history is kept: retire it with Dump instead.
-    if asset.status != "AVAILABLE" or _has_lifecycle_activity(db, asset_id):
+    if asset.id in _assets_in_use(db, [asset]):
         raise HTTPException(status_code=400, detail=ASSET_HAS_HISTORY)
 
     db.query(AssetHistory).filter(AssetHistory.asset_id == asset_id).delete(synchronize_session=False)

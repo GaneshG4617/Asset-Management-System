@@ -221,6 +221,8 @@ class AssetListItem(BaseModel):
     current_employee_code: str | None = None
     health_status: str | None = None
     health_reason: str | None = None
+    # True only for a record that was never used, which may be deleted; otherwise dump it.
+    can_delete: bool = False
 
     model_config = {"from_attributes": True}
 

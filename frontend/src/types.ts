@@ -180,6 +180,8 @@ export interface AssetListItem {
   current_employee_code: string | null;
   health_status?: AssetHealthStatus | null;
   health_reason?: string | null;
+  /** Only a record that was never used may be deleted; a used asset is dumped instead. */
+  can_delete?: boolean;
 }
 
 export interface AssignmentMember {

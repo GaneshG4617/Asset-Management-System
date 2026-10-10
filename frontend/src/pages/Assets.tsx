@@ -41,6 +41,8 @@ export default function Assets() {
   const [assetTypeId, setAssetTypeId] = useState('');
   const [vendorId, setVendorId] = useState('');
   const [error, setError] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<AssetListItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [manageTypes, setManageTypes] = useState(false);
   const [typeError, setTypeError] = useState('');
   const [removingTypeId, setRemovingTypeId] = useState<number | null>(null);
@@ -89,17 +91,19 @@ export default function Assets() {
       .catch(() => undefined),
   );
 
-  async function onDelete(asset: AssetListItem) {
-    const ok = window.confirm(
-      `Delete asset ${asset.asset_code} (${formatBrandModel(asset.brand, asset.model)})? Only for a record added by mistake; an asset that has been used must be dumped instead. This cannot be undone.`,
-    );
-    if (!ok) return;
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
     setError('');
     try {
-      await api(`/api/assets/${asset.id}`, { method: 'DELETE' });
+      await api(`/api/assets/${pendingDelete.id}`, { method: 'DELETE' });
+      setPendingDelete(null);
       await loadAssets();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete asset');
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -347,9 +351,15 @@ export default function Assets() {
                           <button
                             type="button"
                             className="icon-btn delete"
-                            title="Delete"
+                            title={
+                              a.can_delete === false
+                                ? 'This asset has been used, so its history is kept. Open it and use Dump to retire it.'
+                                : 'Delete'
+                            }
                             aria-label={`Delete ${a.asset_code}`}
-                            onClick={() => void onDelete(a)}
+                            // Only a definite "no" from the server greys this out; the server checks again on delete.
+                            disabled={a.can_delete === false}
+                            onClick={() => setPendingDelete(a)}
                           >
                             <IconTrash />
                           </button>
@@ -363,6 +373,37 @@ export default function Assets() {
           </table>
         </div>
       </section>
+
+      {pendingDelete ? (
+        <div className="modal-backdrop" onClick={() => !deleting && setPendingDelete(null)}>
+          <div
+            className="modal confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="asset-delete-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="confirm-kicker">Asset Management</p>
+            <h3 id="asset-delete-title">Delete asset</h3>
+            <p>
+              Delete <strong>{pendingDelete.asset_code}</strong>
+              {formatBrandModel(pendingDelete.brand, pendingDelete.model)
+                ? ` (${formatBrandModel(pendingDelete.brand, pendingDelete.model)})`
+                : ''}
+              ? This asset has never been assigned, repaired or retired, so it can be removed as a record
+              added by mistake. This cannot be undone.
+            </p>
+            <div className="form-actions">
+              <button type="button" className="btn" disabled={deleting} onClick={() => setPendingDelete(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn danger" disabled={deleting} onClick={() => void confirmDelete()}>
+                {deleting ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {manageTypes ? (
         <div className="modal-backdrop" onClick={() => setManageTypes(false)}>

@@ -524,3 +524,14 @@ def test_dumped_or_cancelled_repair_asset_cannot_be_deleted(
 
     response = client.delete(f"/api/assets/{available_asset.id}", headers=auth_headers)
     assert response.status_code == 400
+
+
+@pytest.mark.integration
+def test_asset_list_says_which_assets_can_be_deleted(
+    client: TestClient, auth_headers: dict, laptop_asset: Asset, assigned_asset: Asset
+):
+    # assigned_asset is the available_asset fixture after it has been assigned.
+    rows = {row["id"]: row for row in client.get("/api/assets", headers=auth_headers).json()}
+    assert rows[laptop_asset.id]["can_delete"] is True
+    assert rows[assigned_asset.id]["can_delete"] is False
+

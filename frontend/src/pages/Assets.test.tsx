@@ -59,6 +59,7 @@ function mockApi(rows: AssetListItem[]) {
       return Promise.resolve(rows);
     }
     if (path.startsWith('/api/assets/types/')) return Promise.resolve({});
+    if (/^\/api\/assets\/\d+$/.test(path)) return Promise.resolve(undefined);
     return Promise.reject(new Error(`unexpected ${path}`));
   });
 }
@@ -109,13 +110,13 @@ describe('Assets page health', () => {
   });
 
   it('hides the edit action for a lost asset', async () => {
-    mockApi([item({ status: 'LOST', health_status: 'OUT_OF_SERVICE' })]);
+    mockApi([item({ status: 'LOST', health_status: 'OUT_OF_SERVICE', can_delete: false })]);
 
     renderAt('/assets');
 
     expect(await screen.findByText('Out of service')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Edit AST-LAP-00001' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Delete AST-LAP-00001' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete AST-LAP-00001' })).toBeDisabled();
   });
 
   it('switches lifecycle tracking for a type from Manage types', async () => {
@@ -138,5 +139,60 @@ describe('Assets page health', () => {
         body: JSON.stringify({ track_lifecycle: true }),
       }),
     );
+  });
+});
+
+describe('Assets page delete', () => {
+  beforeEach(() => {
+    mockedApi.mockReset();
+  });
+
+  it('disables delete for a used asset and explains why', async () => {
+    mockApi([item({ can_delete: false })]);
+
+    renderAt('/assets');
+
+    const button = await screen.findByRole('button', { name: 'Delete AST-LAP-00001' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', expect.stringContaining('use Dump to retire it'));
+  });
+
+  it('asks in an app dialog before deleting an unused asset', async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    mockApi([item({ can_delete: true })]);
+
+    renderAt('/assets');
+    await user.click(await screen.findByRole('button', { name: 'Delete AST-LAP-00001' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Delete asset' });
+    expect(within(dialog).getByText('AST-LAP-00001')).toBeInTheDocument();
+    expect(confirmSpy).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(mockedApi).toHaveBeenCalledWith('/api/assets/1', { method: 'DELETE' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    confirmSpy.mockRestore();
+  });
+
+  it('keeps delete available when the server does not say either way', async () => {
+    mockApi([item()]);
+
+    renderAt('/assets');
+
+    expect(await screen.findByRole('button', { name: 'Delete AST-LAP-00001' })).toBeEnabled();
+  });
+
+  it('cancelling the dialog deletes nothing', async () => {
+    const user = userEvent.setup();
+    mockApi([item({ can_delete: true })]);
+
+    renderAt('/assets');
+    await user.click(await screen.findByRole('button', { name: 'Delete AST-LAP-00001' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mockedApi).not.toHaveBeenCalledWith('/api/assets/1', { method: 'DELETE' });
   });
 });
