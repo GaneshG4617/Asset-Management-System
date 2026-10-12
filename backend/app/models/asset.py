@@ -34,6 +34,10 @@ class AssetType(Base):
     code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
     useful_life_years: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    # False for consumables: age, expected life and current value are not assessed.
+    track_lifecycle: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true", nullable=False
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -64,6 +68,10 @@ class Asset(Base):
     warranty_expiry_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     dumped_at: Mapped[date | None] = mapped_column(Date, nullable=True)
     dump_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    lost_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    lost_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Last recorded health level, used only to detect changes for the history timeline.
+    health_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -83,7 +91,9 @@ class Asset(Base):
         cascade="all, delete-orphan",
         order_by="AssetAttachment.created_at",
     )
-    history = relationship("AssetHistory", back_populates="asset", order_by="AssetHistory.created_at")
+    history = relationship(
+        "AssetHistory", back_populates="asset", order_by="[AssetHistory.created_at, AssetHistory.id]"
+    )
 
 
 class AssetAttachment(Base):

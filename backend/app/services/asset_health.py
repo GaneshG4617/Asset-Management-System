@@ -1,12 +1,21 @@
 """Rule-based asset health from condition, open repair, completed repairs, and age.
 
-Warranty coverage is reported beside the result and does not change the level.
-Age affects health only when the asset type has a useful life configured.
-Health is calculated on read and is not written back to the asset.
+Warranty never affects health; it is shown in the asset snapshot.
+Age affects health only when the asset type tracks lifecycle and has a useful life.
+With a useful life, purchase cost and age date, a straight-line current value is
+calculated and repair cost is also compared with it.
+Dumped and lost assets are OUT_OF_SERVICE: the health rules are not applied to them.
+Checks that cannot run because a source value is missing are listed in missing_data,
+so a HEALTHY result never hides that part of the assessment was skipped.
+
+Health is calculated on read. assets.health_status keeps only the last recorded
+level so that a change can be written to the asset history (record_health).
 """
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 
@@ -15,18 +24,32 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.models.asset import Asset
 from app.schemas.asset import AssetHealthIndicatorOut, AssetHealthOut
-from app.services.repairs import COMPLETED_REPAIR_STATUS, summarize_repairs
-from app.services.warranty import warranty_days_remaining, warranty_status
+from app.services.history import append_history
+from app.services.repairs import RepairTotals, repair_totals_by_asset
+
+logger = logging.getLogger(__name__)
 
 # Thresholds live here so later calibration changes one place.
-# The 30-day warranty window stays in app.services.warranty.EXPIRING_SOON_DAYS
-# and is informational only. It does not change the health level.
 ATTENTION_REPAIR_COUNT = 3
 CRITICAL_REPAIR_COUNT = 5
 ATTENTION_COST_RATIO = Decimal("0.25")
 CRITICAL_COST_RATIO = Decimal("0.50")
 ATTENTION_LIFE_RATIO = Decimal("0.80")
+# Repair frequency: completed repairs sent for repair within the recent window.
+RECENT_REPAIR_WINDOW_DAYS = 365
+RECENT_ATTENTION_REPAIR_COUNT = 2
+RECENT_CRITICAL_REPAIR_COUNT = 3
+# Straight-line depreciation over the asset type's useful life, keeping a residual
+# value at the end (Companies Act Schedule II style). Repair cost is compared with
+# this current value in addition to the purchase-cost rule.
+RESIDUAL_VALUE_RATIO = Decimal("0.05")
+ATTENTION_VALUE_RATIO = Decimal("0.50")
+CRITICAL_VALUE_RATIO = Decimal("1.00")
 UNDER_REPAIR_STATUS = "UNDER_REPAIR"
+OUT_OF_SERVICE_REASONS = {
+    "DUMPED": "Asset has been dumped",
+    "LOST": "Asset is marked Lost",
+}
 LAPTOP_DESKTOP_CODES = frozenset({"LAPTOP", "DESKTOP"})
 AGE_SOURCE_FIRST_ACTIVE = "FIRST_ACTIVE_DATE"
 AGE_SOURCE_IN_SERVICE = "IN_SERVICE_DATE"
@@ -36,30 +59,26 @@ _SUMMARIES = {
     "HEALTHY": "No significant health issues detected.",
     "ATTENTION": "This asset has conditions that should be reviewed.",
     "CRITICAL": "This asset has a significant health problem.",
+    "OUT_OF_SERVICE": "This asset is no longer in service. Health checks do not apply.",
 }
+HEALTHY_WITH_GAPS_SUMMARY = "No issues found, but some checks could not run."
+LEVEL_LABELS = {
+    "HEALTHY": "Healthy",
+    "ATTENTION": "Attention",
+    "CRITICAL": "Critical",
+    "OUT_OF_SERVICE": "Out of service",
+}
+HEALTH_CHANGED_ACTION = "HEALTH_CHANGED"
+SYSTEM_ACTOR = "System"
 
 
-def _cost_message(repair_cost: Decimal, purchase_cost: Decimal) -> str:
-    percent = (repair_cost / purchase_cost) * Decimal(100)
+def _cost_message(repair_cost: Decimal, base: Decimal, label: str = "purchase cost") -> str:
+    percent = (repair_cost / base) * Decimal(100)
     shown = percent.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
     text = format(shown, "f")
     if text.endswith(".0"):
         text = text[:-2]
-    return f"Repair cost is {text}% of purchase cost"
-
-
-def _warranty_note(expiry: date | None, today: date | None) -> str | None:
-    """Supporting warranty text. Never used as a health reason."""
-    if warranty_status(expiry, today) != "EXPIRING_SOON":
-        return None
-    days = warranty_days_remaining(expiry, today)
-    if days == 0:
-        return "Expires today"
-    if days == 1:
-        return "Expires in 1 day"
-    if days is not None and days > 0:
-        return f"Expires in {days} days"
-    return "Expires within 30 days"
+    return f"Repair cost is {text}% of {label}"
 
 
 def _condition_indicator(condition: str | None) -> AssetHealthIndicatorOut | None:
@@ -105,6 +124,20 @@ def _repair_count_indicator(repair_count: int) -> AssetHealthIndicatorOut | None
         rule="repair_count",
         level=level,
         message=f"{repair_count} completed repairs recorded",
+    )
+
+
+def _recent_repair_indicator(recent_count: int) -> AssetHealthIndicatorOut | None:
+    if recent_count >= RECENT_CRITICAL_REPAIR_COUNT:
+        level = "CRITICAL"
+    elif recent_count >= RECENT_ATTENTION_REPAIR_COUNT:
+        level = "ATTENTION"
+    else:
+        return None
+    return AssetHealthIndicatorOut(
+        rule="recent_repairs",
+        level=level,
+        message=f"{recent_count} completed repairs in the last 12 months",
     )
 
 
@@ -207,6 +240,72 @@ def _repair_cost_indicator(
     )
 
 
+def _current_value(
+    purchase_cost: Decimal | None,
+    asset_age_years: Decimal | None,
+    useful_life_years: Decimal | None,
+) -> Decimal | None:
+    """Straight-line value today. Never falls below the residual value.
+
+    None when purchase cost, a usable age date, or the useful life is missing.
+    """
+    if purchase_cost is None or purchase_cost <= 0:
+        return None
+    if asset_age_years is None or useful_life_years is None or useful_life_years <= 0:
+        return None
+    used = min(asset_age_years / useful_life_years, Decimal(1))
+    depreciable = purchase_cost * (Decimal(1) - RESIDUAL_VALUE_RATIO)
+    value = purchase_cost - depreciable * used
+    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _repair_value_indicator(
+    repair_cost: Decimal | None,
+    current_value: Decimal | None,
+) -> AssetHealthIndicatorOut | None:
+    if current_value is None or current_value <= 0 or repair_cost is None:
+        return None
+    ratio = repair_cost / current_value
+    if ratio > CRITICAL_VALUE_RATIO:
+        level = "CRITICAL"
+    elif ratio > ATTENTION_VALUE_RATIO:
+        level = "ATTENTION"
+    else:
+        return None
+    return AssetHealthIndicatorOut(
+        rule="repair_value",
+        level=level,
+        message=_cost_message(repair_cost, current_value, "current value"),
+    )
+
+
+def _missing_data(
+    *,
+    asset_type_code: str | None,
+    repair_count: int,
+    purchase_cost: Decimal | None,
+    age_date: date | None,
+    useful_life_years: Decimal | None,
+    track_lifecycle: bool,
+) -> list[str]:
+    """Checks that could not run because a source value is not recorded.
+
+    Age and expected life are not reported for types that do not track lifecycle.
+    """
+    gaps: list[str] = []
+    if repair_count > 0 and (purchase_cost is None or purchase_cost <= 0):
+        gaps.append("Purchase cost is not recorded, so repair cost could not be compared")
+    if not track_lifecycle:
+        return gaps
+    if age_date is None:
+        code = (asset_type_code or "").strip().upper()
+        preferred = "first active" if code in LAPTOP_DESKTOP_CODES else "in-service"
+        gaps.append(f"Asset age is unknown: no {preferred} or purchase date is recorded")
+    if useful_life_years is None:
+        gaps.append("Expected useful life is not set for this asset type (Assets > Manage types)")
+    return gaps
+
+
 def _overall(indicators: list[AssetHealthIndicatorOut]) -> str:
     levels = {item.level for item in indicators}
     if "CRITICAL" in levels:
@@ -220,7 +319,6 @@ def assess_asset_health(
     *,
     asset_id: int,
     purchase_cost: Decimal | None,
-    warranty_expiry: date | None,
     repair_count: int,
     repair_cost: Decimal | None,
     condition: str | None = None,
@@ -231,15 +329,25 @@ def assess_asset_health(
     in_service_date: date | None = None,
     purchase_date: date | None = None,
     useful_life_years: Decimal | None = None,
+    recent_repair_count: int = 0,
+    repairs_without_cost: int = 0,
+    track_lifecycle: bool = True,
+    open_repair_cost: Decimal | None = None,
 ) -> AssetHealthOut:
     """Explain the current health level from already-loaded source values.
 
     manufacturing_date is intentionally not accepted. It is not an age source.
+    recent_repair_count is the completed repairs sent within RECENT_REPAIR_WINDOW_DAYS.
+    repairs_without_cost is the completed repairs that have no recorded cost.
+    track_lifecycle False skips the lifecycle and current-value rules.
+    open_repair_cost is reported for display and never used by a rule.
     """
     if repair_count <= 0:
         repair_count = 0
         if repair_cost is None:
             repair_cost = Decimal("0.00")
+    recent_repair_count = min(max(recent_repair_count, 0), repair_count)
+    repairs_without_cost = min(max(repairs_without_cost, 0), repair_count)
 
     reference_day = today or date.today()
     age_date, age_source = _select_age_date(
@@ -251,36 +359,65 @@ def assess_asset_health(
     )
     asset_age = _elapsed_years(age_date, reference_day) if age_date is not None else None
     configured_life = useful_life_years if useful_life_years is not None and useful_life_years > 0 else None
-    lifecycle = (
-        _lifecycle_indicator(age_date, configured_life, reference_day)
-        if age_date is not None and configured_life is not None
-        else None
-    )
-
-    indicators = [
-        item
-        for item in (
-            _condition_indicator(condition),
-            _open_repair_indicator(status),
-            _repair_count_indicator(repair_count),
-            _repair_cost_indicator(repair_cost, purchase_cost),
-            lifecycle,
+    if track_lifecycle:
+        lifecycle = (
+            _lifecycle_indicator(age_date, configured_life, reference_day)
+            if age_date is not None and configured_life is not None
+            else None
         )
-        if item is not None
-    ]
-    level = _overall(indicators)
+        current_value = _current_value(purchase_cost, asset_age, configured_life)
+    else:
+        lifecycle = None
+        current_value = None
+
+    out_of_service = OUT_OF_SERVICE_REASONS.get((status or "").strip().upper())
+    if out_of_service is not None:
+        indicators: list[AssetHealthIndicatorOut] = []
+        reasons = [out_of_service]
+        missing: list[str] = []
+        current_value = None
+        level = "OUT_OF_SERVICE"
+        summary = _SUMMARIES[level]
+    else:
+        indicators = [
+            item
+            for item in (
+                _condition_indicator(condition),
+                _open_repair_indicator(status),
+                _repair_count_indicator(repair_count),
+                _recent_repair_indicator(recent_repair_count),
+                _repair_cost_indicator(repair_cost, purchase_cost),
+                _repair_value_indicator(repair_cost, current_value),
+                lifecycle,
+            )
+            if item is not None
+        ]
+        reasons = [item.message for item in indicators]
+        missing = _missing_data(
+            asset_type_code=asset_type_code,
+            repair_count=repair_count,
+            purchase_cost=purchase_cost,
+            age_date=age_date,
+            useful_life_years=configured_life,
+            track_lifecycle=track_lifecycle,
+        )
+        level = _overall(indicators)
+        summary = HEALTHY_WITH_GAPS_SUMMARY if level == "HEALTHY" and missing else _SUMMARIES[level]
     return AssetHealthOut(
         asset_id=asset_id,
         status=level,
-        summary=_SUMMARIES[level],
-        reasons=[item.message for item in indicators],
+        summary=summary,
+        reasons=reasons,
         indicators=indicators,
+        missing_data=missing,
         repair_count=repair_count,
+        recent_repair_count=recent_repair_count,
+        repairs_without_cost=repairs_without_cost,
         repair_cost=repair_cost,
         purchase_cost=purchase_cost,
-        warranty_status=warranty_status(warranty_expiry, reference_day),
-        warranty_days_remaining=warranty_days_remaining(warranty_expiry, reference_day),
-        warranty_note=_warranty_note(warranty_expiry, reference_day),
+        current_value=current_value,
+        open_repair_cost=open_repair_cost,
+        lifecycle_tracked=track_lifecycle,
         asset_age_years=asset_age,
         age_source=age_source,
         age_date=age_date,
@@ -288,12 +425,60 @@ def assess_asset_health(
     )
 
 
-def build_asset_health(db: Session, asset_id: int, today: date | None = None) -> AssetHealthOut | None:
-    """Load one asset and its completed-repair totals, then assess health.
+def primary_reason(health: AssetHealthOut) -> str | None:
+    """The reason that sets the level: the first one at the overall level, else the first reason."""
+    for item in health.indicators:
+        if item.level == health.status:
+            return item.message
+    return health.reasons[0] if health.reasons else None
 
-    In-progress and cancelled repairs are excluded. Returns None when the asset
-    does not exist. Uses one asset lookup and one aggregate query.
+
+def _assess_loaded(asset: Asset, repairs: RepairTotals, today: date) -> AssetHealthOut:
+    asset_type = asset.asset_type
+    return assess_asset_health(
+        asset_id=asset.id,
+        purchase_cost=asset.purchase_cost,
+        repair_count=repairs.count,
+        repair_cost=repairs.cost,
+        condition=asset.condition,
+        status=asset.status,
+        today=today,
+        asset_type_code=asset_type.code if asset_type else None,
+        first_active_date=asset.first_active_date,
+        in_service_date=asset.in_service_date,
+        purchase_date=asset.purchase_date,
+        useful_life_years=asset_type.useful_life_years if asset_type else None,
+        recent_repair_count=repairs.recent,
+        repairs_without_cost=repairs.uncosted,
+        track_lifecycle=asset_type.track_lifecycle if asset_type else True,
+        open_repair_cost=repairs.open_cost,
+    )
+
+
+def build_health_map(
+    db: Session,
+    assets: Iterable[Asset],
+    today: date | None = None,
+) -> dict[int, AssetHealthOut]:
+    """Assess many already-loaded assets with one grouped repair query.
+
+    Load assets with joinedload(Asset.asset_type) to avoid one type query per asset.
     """
+    reference_day = today or date.today()
+    loaded = list(assets)
+    totals = repair_totals_by_asset(
+        db,
+        (asset.id for asset in loaded),
+        recent_since=reference_day - timedelta(days=RECENT_REPAIR_WINDOW_DAYS),
+    )
+    return {
+        asset.id: _assess_loaded(asset, totals[asset.id], reference_day)
+        for asset in loaded
+    }
+
+
+def build_asset_health(db: Session, asset_id: int, today: date | None = None) -> AssetHealthOut | None:
+    """Load one asset and assess it. Returns None when the asset does not exist."""
     asset = (
         db.query(Asset)
         .options(joinedload(Asset.asset_type))
@@ -302,24 +487,108 @@ def build_asset_health(db: Session, asset_id: int, today: date | None = None) ->
     )
     if asset is None:
         return None
-    repair_count, repair_cost = summarize_repairs(
-        db,
-        asset.id,
-        status=COMPLETED_REPAIR_STATUS,
+    return build_health_map(db, [asset], today)[asset.id]
+
+
+def _change_description(old: str, new: str, reasons: list[str]) -> str:
+    text = f"Health changed from {LEVEL_LABELS.get(old, old)} to {LEVEL_LABELS.get(new, new)}"
+    if new in ("ATTENTION", "CRITICAL") and reasons:
+        text += ": " + "; ".join(reasons)
+    return text
+
+
+def record_health(
+    db: Session,
+    health_map: Mapping[int, AssetHealthOut],
+    *,
+    performed_by: str,
+    today: date | None = None,
+) -> int:
+    """Store each asset's current level and log real changes to its history.
+
+    The stored value is re-read under a row lock before it changes, so two processes
+    recording the same change write one history entry. The first recording is a
+    silent baseline, and moves into or out of OUT_OF_SERVICE are not logged because
+    dumping, losing and finding an asset already have their own history entries.
+    Commits and returns the number of history entries written.
+    """
+    if not health_map:
+        return 0
+    stored = dict(
+        db.query(Asset.id, Asset.health_status).filter(Asset.id.in_(list(health_map))).all()
     )
-    useful_life = asset.asset_type.useful_life_years if asset.asset_type else None
-    return assess_asset_health(
-        asset_id=asset.id,
-        purchase_cost=asset.purchase_cost,
-        warranty_expiry=asset.warranty_expiry_date,
-        repair_count=repair_count,
-        repair_cost=repair_cost,
-        condition=asset.condition,
-        status=asset.status,
-        today=today,
-        asset_type_code=asset.asset_type.code if asset.asset_type else None,
-        first_active_date=asset.first_active_date,
-        in_service_date=asset.in_service_date,
-        purchase_date=asset.purchase_date,
-        useful_life_years=useful_life,
-    )
+    candidates = [
+        asset_id
+        for asset_id, health in health_map.items()
+        if asset_id in stored and stored[asset_id] != health.status
+    ]
+    written = 0
+    for asset_id in sorted(candidates):
+        health = health_map[asset_id]
+        old = (
+            db.query(Asset.health_status)
+            .filter(Asset.id == asset_id)
+            .with_for_update()
+            .scalar()
+        )
+        if old == health.status:
+            continue
+        db.query(Asset).filter(Asset.id == asset_id).update(
+            {Asset.health_status: health.status},
+            synchronize_session=False,
+        )
+        if old is None or "OUT_OF_SERVICE" in (old, health.status):
+            continue
+        append_history(
+            db,
+            asset_id=asset_id,
+            action=HEALTH_CHANGED_ACTION,
+            description=_change_description(old, health.status, health.reasons),
+            performed_by=performed_by,
+            event_date=today or date.today(),
+            metadata={"from": old, "to": health.status, "reasons": health.reasons},
+        )
+        written += 1
+    db.commit()
+    return written
+
+
+def safe_record_health(
+    db: Session,
+    health_map: Mapping[int, AssetHealthOut],
+    *,
+    performed_by: str,
+) -> int:
+    """record_health that never raises. Health history must not break an action or a page."""
+    try:
+        return record_health(db, health_map, performed_by=performed_by)
+    except Exception:  # noqa: BLE001 - bookkeeping only; the next recording retries
+        db.rollback()
+        logger.exception("Could not record asset health")
+        return 0
+
+
+def sync_asset_health(
+    db: Session,
+    asset_ids: Iterable[int] | None = None,
+    *,
+    performed_by: str = SYSTEM_ACTOR,
+) -> int:
+    """Recalculate and record health for the given assets, or for every asset when None.
+
+    Called after an asset-changing action, after an asset type change, from the
+    dashboard and health endpoints, and at startup. Never raises.
+    """
+    try:
+        query = db.query(Asset).options(joinedload(Asset.asset_type))
+        if asset_ids is not None:
+            ids = sorted(set(asset_ids))
+            if not ids:
+                return 0
+            query = query.filter(Asset.id.in_(ids))
+        health_map = build_health_map(db, query.all())
+    except Exception:  # noqa: BLE001 - bookkeeping only; the next recording retries
+        db.rollback()
+        logger.exception("Could not calculate asset health")
+        return 0
+    return safe_record_health(db, health_map, performed_by=performed_by)

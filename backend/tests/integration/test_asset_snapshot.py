@@ -252,3 +252,28 @@ def test_snapshot_under_repair_and_dumped_assets(
 def test_asset_detail_still_requires_authentication(client: TestClient, available_asset: Asset):
     response = client.get(f"/api/assets/{available_asset.id}")
     assert response.status_code == 401
+
+
+@pytest.mark.integration
+def test_detail_includes_dump_date_and_reason(
+    client: TestClient, auth_headers: dict, available_asset: Asset
+):
+    before = _detail(client, auth_headers, available_asset.id)
+    assert before["dumped_at"] is None
+    assert before["dump_reason"] is None
+
+    response = client.post(
+        "/api/dump",
+        headers=auth_headers,
+        json={
+            "asset_id": available_asset.id,
+            "dump_date": "2026-01-15",
+            "reason": "Motherboard failed",
+        },
+    )
+    assert response.status_code in (200, 201), response.text
+
+    data = _detail(client, auth_headers, available_asset.id)
+    assert data["status"] == "DUMPED"
+    assert data["dumped_at"] == "2026-01-15"
+    assert data["dump_reason"] == "Motherboard failed"

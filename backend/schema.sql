@@ -8,12 +8,16 @@
 -- Design rules encoded here:
 --   1. Current status lives on assets.status (AVAILABLE, ASSIGNED, ...)
 --   2. Lifecycle events live only in asset_history (append-only)
---   3. Assets are NEVER hard-deleted (DUMPED status + dump fields)
+--   3. A used asset is retired with DUMPED, never deleted. Only a record added by
+--      mistake (no assignment, repair, return or lifecycle event) may be deleted.
 --   4. At most ONE active assignment per asset (returned_date IS NULL)
 --
--- Usage:
+-- Usage (fresh database only):
 --   CREATE DATABASE asset_tracking;
 --   psql -U postgres -d asset_tracking -f backend/schema.sql
+-- This snapshot already includes lifecycle columns. It does not write
+-- alembic_version. Do not replay historical Alembic revisions on top of it.
+-- An existing database is upgraded only with `alembic upgrade head`.
 -- =============================================================================
 
 BEGIN;
@@ -52,6 +56,7 @@ CREATE TABLE users (
     role            VARCHAR(50)  NOT NULL DEFAULT 'Admin',
     permissions     JSONB        NOT NULL DEFAULT '{}'::jsonb,
     is_active       BOOLEAN      NOT NULL DEFAULT TRUE,
+    token_version   INTEGER      NOT NULL DEFAULT 0,
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
 
@@ -158,6 +163,7 @@ CREATE TABLE asset_types (
     code               VARCHAR(20)  NOT NULL,
     name               VARCHAR(100) NOT NULL,
     useful_life_years  NUMERIC(5, 2) NULL,
+    track_lifecycle    BOOLEAN      NOT NULL DEFAULT TRUE,
     is_active          BOOLEAN      NOT NULL DEFAULT TRUE,
     created_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
 
@@ -250,6 +256,9 @@ CREATE TABLE assets (
     warranty_expiry_date DATE      NULL,
     dumped_at       DATE           NULL,
     dump_reason     TEXT           NULL,
+    lost_at         DATE           NULL,
+    lost_reason     TEXT           NULL,
+    health_status   VARCHAR(20)    NULL,
     created_at      TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
 
@@ -277,6 +286,10 @@ CREATE TABLE assets (
         (status = 'DUMPED' AND dumped_at IS NOT NULL AND dump_reason IS NOT NULL)
         OR (status <> 'DUMPED' AND dumped_at IS NULL)
     ),
+    CONSTRAINT ck_assets_lost_fields CHECK (
+        (status = 'LOST' AND lost_at IS NOT NULL AND lost_reason IS NOT NULL)
+        OR (status <> 'LOST' AND lost_at IS NULL AND lost_reason IS NULL)
+    ),
     CONSTRAINT ck_assets_warranty_months CHECK (
         warranty_months IS NULL OR warranty_months IN (3, 6, 12, 24, 36, 60)
     )
@@ -295,7 +308,7 @@ CREATE TRIGGER trg_assets_updated_at
 BEFORE UPDATE ON assets
 FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
 
-COMMENT ON TABLE assets IS 'Physical assets. Never hard-delete; dump with status=DUMPED.';
+COMMENT ON TABLE assets IS 'Physical assets. Retire with status=DUMPED; delete only records added by mistake.';
 COMMENT ON COLUMN assets.status IS 'Current state only. Lifecycle detail is in asset_history.';
 COMMENT ON COLUMN assets.dumped_at IS 'Set when status becomes DUMPED; retained forever.';
 COMMENT ON COLUMN assets.dump_reason IS 'Why the asset was disposed.';
@@ -566,9 +579,12 @@ CREATE TABLE asset_history (
             'REASSIGNED',
             'SENT_FOR_REPAIR',
             'RECEIVED_FROM_REPAIR',
+            'REPAIR_CANCELLED',
             'DUMPED',
             'LOST',
-            'UPDATED'
+            'FOUND',
+            'UPDATED',
+            'HEALTH_CHANGED'
         )
     )
 );

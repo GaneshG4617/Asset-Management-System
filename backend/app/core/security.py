@@ -20,6 +20,19 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 RESET_TOKEN_PURPOSE = "password_reset"
 
 
+def issue_user_token(user: Any) -> str:
+    """Access token for a user, tied to the current token_version."""
+    return create_access_token(
+        subject=user.email,
+        extra={"role": user.role, "tv": int(user.token_version or 0)},
+    )
+
+
+def revoke_user_tokens(user: Any) -> None:
+    """Make every token issued to this user before now invalid."""
+    user.token_version = int(user.token_version or 0) + 1
+
+
 def create_access_token(subject: str, extra: dict[str, Any] | None = None) -> str:
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
     payload: dict[str, Any] = {"sub": subject, "exp": expire}

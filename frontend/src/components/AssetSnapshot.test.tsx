@@ -169,4 +169,58 @@ describe('AssetSnapshot', () => {
     expect(screen.getByText('Expiring soon')).toBeInTheDocument();
     expect(screen.getByText('Expires today')).toBeInTheDocument();
   });
+
+  it('shows the asset type and serial number', () => {
+    render(<AssetSnapshot asset={asset({ asset_type: { id: 2, code: 'MONITOR', name: 'monitor' } })} />);
+
+    expect(screen.getByText('Asset type').closest('div')).toHaveTextContent('Monitor');
+    expect(screen.getByText('Serial number').closest('div')).toHaveTextContent('SN-1');
+  });
+
+  it('shows the dump date and reason only for a dumped asset', () => {
+    const { rerender } = render(
+      <AssetSnapshot asset={asset({ dumped_at: '2026-01-15', dump_reason: 'Motherboard failed' })} />,
+    );
+    expect(screen.queryByText('Dumped on')).not.toBeInTheDocument();
+    expect(screen.queryByText('Dump reason')).not.toBeInTheDocument();
+
+    rerender(
+      <AssetSnapshot
+        asset={asset({
+          status: 'DUMPED',
+          current_assignment: null,
+          dumped_at: '2026-01-15',
+          dump_reason: 'Motherboard failed',
+        })}
+      />,
+    );
+    expect(screen.getByText('Dumped on').closest('div')).not.toHaveTextContent('Not available');
+    expect(screen.getByText('Dump reason').closest('div')).toHaveTextContent('Motherboard failed');
+
+    rerender(<AssetSnapshot asset={asset({ status: 'DUMPED', dumped_at: null, dump_reason: null })} />);
+    expect(screen.getByText('Dumped on').closest('div')).toHaveTextContent('Not available');
+    expect(screen.getByText('Dump reason').closest('div')).toHaveTextContent('Not specified');
+  });
+
+  it('shows the lost date and reason only for a lost asset', () => {
+    const { rerender } = render(<AssetSnapshot asset={asset()} />);
+    expect(screen.queryByText('Lost on')).not.toBeInTheDocument();
+
+    rerender(
+      <AssetSnapshot
+        asset={asset({
+          status: 'LOST',
+          current_assignment: null,
+          lost_at: '2026-02-03',
+          lost_reason: 'Left in a taxi',
+        })}
+      />,
+    );
+    expect(screen.getByText('Lost on').closest('div')).not.toHaveTextContent('Not available');
+    expect(screen.getByText('Lost reason').closest('div')).toHaveTextContent('Left in a taxi');
+
+    rerender(<AssetSnapshot asset={asset({ status: 'LOST', lost_at: null, lost_reason: null })} />);
+    expect(screen.getByText('Lost on').closest('div')).toHaveTextContent('Not available');
+    expect(screen.getByText('Lost reason').closest('div')).toHaveTextContent('Not specified');
+  });
 });

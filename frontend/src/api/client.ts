@@ -14,6 +14,37 @@ function getToken(): string | null {
   return localStorage.getItem('token');
 }
 
+const SESSION_ENDED_KEY = 'ams.sessionEnded';
+
+/**
+ * The server no longer accepts this sign-in (it expired, or the password was changed
+ * elsewhere). Sign out and leave a note so the login page can say why.
+ */
+function endSession(hadToken: boolean) {
+  localStorage.removeItem('token');
+  if (hadToken) {
+    try {
+      sessionStorage.setItem(SESSION_ENDED_KEY, '1');
+    } catch {
+      /* storage unavailable: the login page simply shows no note */
+    }
+  }
+  if (!window.location.pathname.includes('/login')) {
+    window.location.href = '/login';
+  }
+}
+
+/** True once after a session ended on its own; reading it clears it. */
+export function takeSessionEndedNote(): boolean {
+  try {
+    const ended = sessionStorage.getItem(SESSION_ENDED_KEY) === '1';
+    sessionStorage.removeItem(SESSION_ENDED_KEY);
+    return ended;
+  } catch {
+    return false;
+  }
+}
+
 function readDetail(data: unknown, fallback: string): string {
   if (!data || typeof data !== 'object') return fallback;
   const detail = (data as { detail?: unknown }).detail;
@@ -53,10 +84,7 @@ export async function api<T>(
     );
   }
   if (res.status === 401) {
-    localStorage.removeItem('token');
-    if (!window.location.pathname.includes('/login')) {
-      window.location.href = '/login';
-    }
+    endSession(Boolean(token));
     throw new ApiError('Unauthorized', 401);
   }
   if (!res.ok) {
@@ -142,6 +170,15 @@ export function logout() {
   localStorage.removeItem('token');
 }
 
+/** Changing the password signs out every session, so keep this one going with the new token. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  const data = await api<{ access_token: string }>('/api/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  });
+  localStorage.setItem('token', data.access_token);
+}
+
 async function publicJson<T>(path: string, body: unknown): Promise<T> {
   let res: Response;
   try {
@@ -167,10 +204,6 @@ async function publicJson<T>(path: string, body: unknown): Promise<T> {
   }
   if (res.status === 204) return undefined as T;
   return res.json();
-}
-
-export function checkResetEmail(email: string) {
-  return publicJson<{ exists: boolean }>('/api/auth/forgot-password/check', { email });
 }
 
 export function sendResetOtp(email: string) {
@@ -206,10 +239,7 @@ export async function fetchAuthorizedBlob(path: string): Promise<Blob> {
     );
   }
   if (res.status === 401) {
-    localStorage.removeItem('token');
-    if (!window.location.pathname.includes('/login')) {
-      window.location.href = '/login';
-    }
+    endSession(Boolean(token));
     throw new ApiError('Unauthorized', 401);
   }
   if (!res.ok) {

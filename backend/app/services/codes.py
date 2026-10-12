@@ -1,6 +1,6 @@
 import re
 
-from sqlalchemy import func
+from sqlalchemy import Integer, cast, func
 from sqlalchemy.orm import Session
 
 from app.models.asset import Asset, AssetAssignment, AssetType
@@ -9,14 +9,23 @@ from app.models.vendor import Vendor
 from app.services.labels import is_other_asset_type
 
 
+def _highest_number(db: Session, column, prefix: str) -> int:
+    """Largest trailing number among codes that start with prefix.
+
+    Count-based codes collide once a row is deleted, so the next code always
+    follows the highest one in use. PostgreSQL substring(text, pattern) returns
+    the regex match.
+    """
+    trailing_number = cast(func.substring(column, r"([0-9]+)$"), Integer)
+    return db.query(func.max(trailing_number)).filter(column.like(f"{prefix}%")).scalar() or 0
+
+
 def next_employee_code(db: Session) -> str:
-    count = db.query(func.count(Employee.id)).scalar() or 0
-    return f"EMP{count + 1:05d}"
+    return f"EMP{_highest_number(db, Employee.employee_code, 'EMP') + 1:05d}"
 
 
 def next_vendor_code(db: Session) -> str:
-    count = db.query(func.count(Vendor.id)).scalar() or 0
-    return f"VEN-{count + 1:03d}"
+    return f"VEN-{_highest_number(db, Vendor.vendor_code, 'VEN-') + 1:03d}"
 
 
 def next_asset_code(db: Session, asset_type: AssetType) -> str:
@@ -42,15 +51,7 @@ def next_assignment_code(db: Session) -> str:
 
     Count-based codes collide after assignment rows are deleted.
     """
-    max_n = 0
-    for (code,) in db.query(AssetAssignment.assignment_code).all():
-        if not code:
-            continue
-        try:
-            max_n = max(max_n, int(str(code).rsplit("-", 1)[-1]))
-        except ValueError:
-            continue
-    return f"ASN-{max_n + 1:05d}"
+    return f"ASN-{_highest_number(db, AssetAssignment.assignment_code, '') + 1:05d}"
 
 
 def code_from_type_name(name: str) -> str:

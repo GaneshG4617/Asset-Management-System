@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class StatusCount(BaseModel):
@@ -30,8 +30,27 @@ class RecentActivity(BaseModel):
     timestamp: datetime
 
 
+class HealthCounts(BaseModel):
+    healthy: int = 0
+    attention: int = 0
+    critical: int = 0
+    out_of_service: int = 0
+
+
+class NeedsAttentionItem(BaseModel):
+    asset_id: int
+    asset_code: str
+    brand: str
+    model: str
+    status: str
+    health_status: str
+    reason: str | None = None
+
+
 class DashboardOut(BaseModel):
     total_assets: int
     by_status: list[StatusCount]
     by_type: list[TypeCount]
     recent_activity: list[RecentActivity]
+    health_counts: HealthCounts = Field(default_factory=HealthCounts)
+    needs_attention: list[NeedsAttentionItem] = Field(default_factory=list)

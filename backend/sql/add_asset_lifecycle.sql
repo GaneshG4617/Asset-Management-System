@@ -1,6 +1,7 @@
--- Optional lifecycle dates and per-type useful life.
--- Safe to run on a database created from schema.sql before these columns existed.
--- Does not rewrite existing asset rows.
+-- Superseded by Alembic revision e8c1a4f2b7d9.
+-- Startup no longer executes this file. Existing databases must use
+-- `alembic upgrade head`, which validates these objects before creating
+-- anything that is still missing. Do not add this script back to PATCH_FILES.
 
 ALTER TABLE asset_types ADD COLUMN IF NOT EXISTS useful_life_years NUMERIC(5, 2) NULL;
 

@@ -3,9 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import {
   ApiError,
   checkHealth,
-  checkResetEmail,
   resetPasswordWithToken,
   sendResetOtp,
+  takeSessionEndedNote,
   verifyResetOtp,
 } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
@@ -45,6 +45,13 @@ export default function LoginForm() {
     if (saved) {
       setEmail(saved);
       setRemember(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (takeSessionEndedNote()) {
+      setError('Your session has ended, for example because it timed out or the password was changed. Please sign in again.');
+      setErrorStatus(null);
     }
   }, []);
 
@@ -109,27 +116,22 @@ export default function LoginForm() {
       setErrorStatus(400);
       return;
     }
-    setSubmitting(true);
-    try {
-      await checkResetEmail(trimmed);
-      setEmail(trimmed);
-      setStep('sendOtp');
-    } catch (err) {
-      setCaughtError(err, 'Could not check that email.');
-    } finally {
-      setSubmitting(false);
-    }
+    // The server never says whether an email has an account, so there is nothing to check here.
+    setEmail(trimmed);
+    setStep('sendOtp');
   }
 
   async function onSendOtp() {
     setError('');
     setErrorStatus(null);
     setSuccess('');
+    const resending = step === 'enterOtp';
     setSubmitting(true);
     try {
       await sendResetOtp(email.trim());
       setOtp('');
       setStep('enterOtp');
+      if (resending) setSuccess('A new code was requested. Use the latest code only.');
     } catch (err) {
       setCaughtError(err, 'Could not send the reset code.');
     } finally {
@@ -203,12 +205,12 @@ export default function LoginForm() {
     sendOtp: {
       kicker: 'Password reset',
       heading: 'Send a reset code',
-      copy: 'We will email a one-time code to this login address.',
+      copy: 'If this email belongs to an active account, we will send it a one-time code.',
     },
     enterOtp: {
       kicker: 'Password reset',
       heading: 'Enter the code',
-      copy: `We sent a 6-digit code to ${email}.`,
+      copy: `If ${email} belongs to an active account, a 6-digit code is on its way. Check your inbox and spam folder.`,
     },
     newPassword: {
       kicker: 'Password reset',
@@ -370,6 +372,12 @@ export default function LoginForm() {
 
       {step === 'enterOtp' ? (
         <form className="login-form" onSubmit={onVerifyOtp} noValidate>
+          {success ? (
+            <div className="login-alert is-success" role="status">
+              <IconAlert />
+              <span>{success}</span>
+            </div>
+          ) : null}
           {error ? (
             <div className="login-alert is-status" role="alert">
               <IconAlert />

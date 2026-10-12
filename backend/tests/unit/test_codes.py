@@ -83,3 +83,19 @@ def test_resolve_or_create_asset_type_creates_new(db: Session):
 def test_code_from_type_name():
     assert code_from_type_name("Hard Disk") == "HARDDISK"
     assert code_from_type_name("A") == "AX"
+
+
+@pytest.mark.unit
+def test_next_vendor_code_follows_highest_after_a_delete(db: Session):
+    from app.models.vendor import Vendor
+
+    db.add_all(
+        [
+            Vendor(vendor_code="VEN-001", name="Alpha", status="Active"),
+            Vendor(vendor_code="VEN-002", name="Beta", status="Active"),
+        ]
+    )
+    db.commit()
+    db.delete(db.query(Vendor).filter(Vendor.vendor_code == "VEN-001").one())
+    db.commit()
+    assert next_vendor_code(db) == "VEN-003"
