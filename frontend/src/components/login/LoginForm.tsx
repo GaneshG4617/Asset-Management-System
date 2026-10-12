@@ -5,6 +5,7 @@ import {
   checkHealth,
   resetPasswordWithToken,
   sendResetOtp,
+  takeSessionEndedNote,
   verifyResetOtp,
 } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
@@ -44,6 +45,13 @@ export default function LoginForm() {
     if (saved) {
       setEmail(saved);
       setRemember(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (takeSessionEndedNote()) {
+      setError('Your session has ended, for example because it timed out or the password was changed. Please sign in again.');
+      setErrorStatus(null);
     }
   }, []);
 

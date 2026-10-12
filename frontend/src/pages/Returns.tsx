@@ -10,9 +10,11 @@ import { matchesSearch } from '../search';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, AssetReturn } from '../types';
 import ModuleLink from '../components/ModuleLink';
+import { useNotice } from '../notice/NoticeContext';
 
 export default function Returns() {
   const { canRead, canWrite } = useAuth();
+  const { notify } = useNotice();
   const canEdit = canWrite('returns');
   const [items, setItems] = useState<AssetReturn[]>([]);
   const [assigned, setAssigned] = useState<AssetListItem[]>([]);
@@ -52,7 +54,7 @@ export default function Returns() {
     const fd = new FormData(e.currentTarget);
     setError('');
     try {
-      await api('/api/returns', {
+      const saved = await api<AssetReturn>('/api/returns', {
         method: 'POST',
         body: JSON.stringify({
           asset_id: Number(fd.get('asset_id')),
@@ -69,6 +71,7 @@ export default function Returns() {
       setShowForm(false);
       setAssetId('');
       await load();
+      notify(`${saved.asset_code} returned by ${saved.employee_name}. It is now available.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     }

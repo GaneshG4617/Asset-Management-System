@@ -10,6 +10,7 @@ import TableRowLink from '../components/TableRowLink';
 import { matchesSearch } from '../search';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { Vendor } from '../types';
+import { useNotice } from '../notice/NoticeContext';
 
 const emptyForm = {
   name: '',
@@ -35,6 +36,7 @@ function toForm(vendor: Vendor) {
 
 export default function Vendors() {
   const { canWrite } = useAuth();
+  const { notify } = useNotice();
   const canEdit = canWrite('vendors');
   const [items, setItems] = useState<Vendor[]>([]);
   const [q, setQ] = useState('');
@@ -104,6 +106,8 @@ export default function Vendors() {
       ...form,
       email: form.email || null,
     };
+    const label = form.name.trim();
+    const wasEditing = Boolean(editingId);
     try {
       if (editingId) {
         await api(`/api/vendors/${editingId}`, {
@@ -118,6 +122,7 @@ export default function Vendors() {
       }
       closeForm();
       await load();
+      notify(wasEditing ? `Changes to ${label} saved.` : `Vendor ${label} added.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     }
@@ -145,8 +150,10 @@ export default function Vendors() {
     try {
       await api(`/api/vendors/${pendingDelete.id}`, { method: 'DELETE' });
       if (editingId === pendingDelete.id) closeForm();
+      const removed = pendingDelete.name;
       setPendingDelete(null);
       await load();
+      notify(`Vendor ${removed} removed.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
       setPendingDelete(null);

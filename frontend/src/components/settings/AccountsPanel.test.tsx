@@ -1,0 +1,97 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../../api/client';
+import type { User } from '../../types';
+import AccountsPanel from './AccountsPanel';
+
+vi.mock('../../api/client', () => ({
+  api: vi.fn(),
+}));
+
+const me: User = {
+  id: 1,
+  email: 'admin@test.com',
+  full_name: 'Admin One',
+  role: 'Admin',
+  is_active: true,
+  permissions: {},
+};
+
+vi.mock('../../auth/AuthContext', () => ({
+  useAuth: () => ({ user: me, refresh: vi.fn().mockResolvedValue(undefined) }),
+}));
+
+const asha: User = {
+  id: 2,
+  email: 'asha@test.com',
+  full_name: 'Asha Rao',
+  role: 'User',
+  is_active: true,
+  permissions: { assets: 'read' },
+};
+
+const mockedApi = vi.mocked(api);
+
+describe('AccountsPanel confirmations', () => {
+  let confirmSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    mockedApi.mockReset();
+    mockedApi.mockImplementation((path: string) => {
+      if (path === '/api/users') return Promise.resolve([me, asha]);
+      return Promise.resolve(undefined);
+    });
+    confirmSpy = vi.spyOn(window, 'confirm');
+  });
+
+  afterEach(() => {
+    expect(confirmSpy).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  it('asks in an app dialog before deleting an account', async () => {
+    const user = userEvent.setup();
+    render(<AccountsPanel />);
+
+    await user.click(await screen.findByRole('button', { name: 'Delete Asha Rao' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete account' });
+    expect(dialog).toHaveTextContent('asha@test.com');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete account' }));
+    await waitFor(() => expect(mockedApi).toHaveBeenCalledWith('/api/users/2', { method: 'DELETE' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('deletes nothing when the dialog is cancelled', async () => {
+    const user = userEvent.setup();
+    render(<AccountsPanel />);
+
+    await user.click(await screen.findByRole('button', { name: 'Delete Asha Rao' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mockedApi).not.toHaveBeenCalledWith('/api/users/2', { method: 'DELETE' });
+  });
+
+  it('confirms in an app dialog before making someone an Admin', async () => {
+    const user = userEvent.setup();
+    render(<AccountsPanel />);
+
+    await user.click(await screen.findByRole('button', { name: 'Edit Asha Rao' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Role' }), 'Admin');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Make this account an Admin?' });
+    expect(dialog).toHaveTextContent('Asha Rao');
+    expect(mockedApi).not.toHaveBeenCalledWith('/api/users/2', expect.anything());
+
+    await user.click(within(dialog).getByRole('button', { name: 'Make Admin' }));
+    await waitFor(() =>
+      expect(mockedApi).toHaveBeenCalledWith('/api/users/2', {
+        method: 'PUT',
+        body: JSON.stringify({ is_active: true, role: 'Admin' }),
+      }),
+    );
+  });
+});

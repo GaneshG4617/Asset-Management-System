@@ -18,6 +18,8 @@ import AttachmentDropzone, {
 import PageHeader from '../components/PageHeader';
 import SearchableSelect from '../components/SearchableSelect';
 import type { AssetAttachment, AssetDetail, AssetSpec, AssetType, AttachmentKind, Vendor } from '../types';
+import ConfirmDialog from '../components/ConfirmDialog';
+import { useNotice } from '../notice/NoticeContext';
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const ALLOWED_ATTACHMENT_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
@@ -466,6 +468,7 @@ export default function AssetForm() {
   const { id } = useParams();
   const editingId = id ? Number(id) : null;
   const { canRead } = useAuth();
+  const { notify } = useNotice();
   const [types, setTypes] = useState<AssetType[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [existing, setExisting] = useState<AssetDetail | null>(null);
@@ -478,6 +481,7 @@ export default function AssetForm() {
   const [pendingBills, setPendingBills] = useState<File[]>([]);
   const [pendingCards, setPendingCards] = useState<File[]>([]);
   const [removingId, setRemovingId] = useState<number | null>(null);
+  const [pendingRemoval, setPendingRemoval] = useState<AssetAttachment | null>(null);
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [form, setForm] = useState({
     asset_type_id: '',
@@ -673,7 +677,7 @@ export default function AssetForm() {
           downloadFile(`/api/assets/${editingId}/attachments/${row.id}`, row.original_filename).catch((err) =>
             setError(err instanceof Error ? err.message : 'Download failed'),
           ),
-        onRemove: () => removeExisting(row),
+        onRemove: () => setPendingRemoval(row),
       }));
   }
 
@@ -704,10 +708,12 @@ export default function AssetForm() {
           ? { ...current, attachments: current.attachments.filter((row) => row.id !== attachment.id) }
           : current,
       );
+      notify(`${attachment.original_filename} removed.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to remove file');
     } finally {
       setRemovingId(null);
+      setPendingRemoval(null);
     }
   }
 
@@ -757,6 +763,7 @@ export default function AssetForm() {
       try {
         await uploadPending(saved.id, pendingBills, 'BILL');
         await uploadPending(saved.id, pendingCards, 'WARRANTY_CARD');
+        notify(editingId ? `Changes to ${saved.asset_code} saved.` : `Asset ${saved.asset_code} added.`);
         navigate(`/assets/${saved.id}`);
       } catch (uploadErr) {
         const message =
@@ -1046,6 +1053,21 @@ export default function AssetForm() {
             .then((blob) => triggerBlobDownload(blob, preview.name));
         }}
       />
+      {pendingRemoval ? (
+        <ConfirmDialog
+          title="Remove file"
+          confirmLabel="Remove file"
+          busyLabel="Removing…"
+          busy={removingId === pendingRemoval.id}
+          onConfirm={() => void removeExisting(pendingRemoval)}
+          onCancel={() => setPendingRemoval(null)}
+        >
+          <p>
+            Remove <strong>{pendingRemoval.original_filename}</strong> from this asset? The file is deleted
+            straight away, even if you leave this form without saving. This cannot be undone.
+          </p>
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }

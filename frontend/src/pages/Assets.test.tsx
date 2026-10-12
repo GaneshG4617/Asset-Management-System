@@ -196,3 +196,47 @@ describe('Assets page delete', () => {
     expect(mockedApi).not.toHaveBeenCalledWith('/api/assets/1', { method: 'DELETE' });
   });
 });
+
+describe('Assets page type removal', () => {
+  beforeEach(() => {
+    mockedApi.mockReset();
+  });
+
+  it('confirms in an app dialog shown above Manage types before removing a type', async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    mockApi([item()]);
+
+    renderAt('/assets');
+    await user.click(await screen.findByRole('button', { name: 'Manage types' }));
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Remove asset type' });
+    expect(dialog).toHaveTextContent('VGA Cable');
+    expect(confirmSpy).not.toHaveBeenCalled();
+    // The confirmation comes after the Manage types window, so it is drawn on top of it.
+    const backdrops = document.querySelectorAll('.modal-backdrop');
+    expect(backdrops[backdrops.length - 1]).toContainElement(dialog);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Remove type' }));
+
+    await waitFor(() =>
+      expect(mockedApi).toHaveBeenCalledWith('/api/assets/types/3', { method: 'DELETE' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Remove asset type' })).not.toBeInTheDocument());
+    confirmSpy.mockRestore();
+  });
+
+  it('keeps the type when the removal is cancelled', async () => {
+    const user = userEvent.setup();
+    mockApi([item()]);
+
+    renderAt('/assets');
+    await user.click(await screen.findByRole('button', { name: 'Manage types' }));
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Remove asset type' })).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog', { name: 'Remove asset type' })).not.toBeInTheDocument();
+    expect(mockedApi).not.toHaveBeenCalledWith('/api/assets/types/3', { method: 'DELETE' });
+  });
+});

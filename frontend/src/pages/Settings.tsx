@@ -5,22 +5,24 @@ import AccountsPanel from '../components/settings/AccountsPanel';
 import { IconEye, IconEyeOff } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
+import { useNotice } from '../notice/NoticeContext';
 
 type Tab = 'profile' | 'users';
 
 export default function Settings() {
   const { user, isAdmin } = useAuth();
+  const { notify } = useNotice();
   const [tab, setTab] = useState<Tab>('profile');
-  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setMessage('');
     setError('');
-    const fd = new FormData(e.currentTarget);
+    // React clears currentTarget once the handler yields, so keep the form for after the request.
+    const formEl = e.currentTarget;
+    const fd = new FormData(formEl);
     const currentPassword = String(fd.get('current_password') || '');
     const newPassword = String(fd.get('new_password') || '');
     if (newPassword === currentPassword) {
@@ -29,10 +31,10 @@ export default function Settings() {
     }
     try {
       await changePassword(currentPassword, newPassword);
-      setMessage('Password updated successfully.');
       setShowCurrent(false);
       setShowNew(false);
-      e.currentTarget.reset();
+      formEl.reset();
+      notify('Password changed. You stay signed in here; other sessions were signed out.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     }
@@ -92,7 +94,6 @@ export default function Settings() {
 
           <form className="panel form-grid" onSubmit={onSubmit}>
             <h2 className="full">Password</h2>
-            {message ? <div className="alert success full">{message}</div> : null}
             {error ? <div className="alert error full">{error}</div> : null}
             <label>
               Current password

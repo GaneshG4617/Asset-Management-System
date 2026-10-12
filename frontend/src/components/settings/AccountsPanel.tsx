@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { api } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { ACCESS_OPTIONS, MODULES } from '../../auth/access';
+import ConfirmDialog from '../ConfirmDialog';
 import SearchBar from '../SearchBar';
 import { IconEdit, IconEye, IconEyeOff, IconTrash } from '../icons';
 import StatusBadge from '../StatusBadge';
 import { matchesSearch } from '../../search';
 import { useSilentRefresh } from '../../refresh/useSilentRefresh';
 import type { AccessLevel, ModuleKey, User } from '../../types';
+import { useNotice } from '../../notice/NoticeContext';
 
 type AccessMap = Record<ModuleKey, AccessLevel | 'none'>;
 
@@ -99,9 +101,9 @@ function AccessFields({
 
 export default function AccountsPanel() {
   const { user: me, refresh } = useAuth();
+  const { notify } = useNotice();
   const [accounts, setAccounts] = useState<User[]>([]);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
   const [name, setName] = useState('');
@@ -112,6 +114,9 @@ export default function AccountsPanel() {
   const [role, setRole] = useState<'Admin' | 'User'>('User');
   const [access, setAccess] = useState<AccessMap>(emptyAccess);
   const [saving, setSaving] = useState(false);
+  const [confirmAdmin, setConfirmAdmin] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<User | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [q, setQ] = useState('');
 
   async function load() {
@@ -161,7 +166,6 @@ export default function AccountsPanel() {
       return;
     }
     setError('');
-    setMessage('');
     setEditing(null);
     setName('');
     setEmail('');
@@ -174,7 +178,6 @@ export default function AccountsPanel() {
 
   function startEdit(user: User) {
     setError('');
-    setMessage('');
     setEditing(user);
     setName(user.full_name);
     setEmail(user.email);
@@ -186,19 +189,24 @@ export default function AccountsPanel() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  async function onSubmit(e: FormEvent) {
+  const makingAdmin = role === 'Admin' && (!editing || editing.role !== 'Admin');
+  const adminCandidate = editing ? editing.full_name : name.trim() || 'This account';
+
+  function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
-    setMessage('');
-    const makingAdmin = role === 'Admin' && (!editing || editing.role !== 'Admin');
+    // Giving someone Admin is confirmed first; everything else saves straight away.
     if (makingAdmin) {
-      const who = editing ? editing.full_name : name.trim() || 'This account';
-      const ok = window.confirm(
-        `${who} will be an Admin: full read and write access to every module, and can manage all accounts.\n\nContinue?`,
-      );
-      if (!ok) return;
+      setConfirmAdmin(true);
+      return;
     }
+    void save();
+  }
+
+  async function save() {
+    setConfirmAdmin(false);
     setSaving(true);
+    const who = editing ? editing.full_name : name.trim();
     try {
       if (editing) {
         await api(`/api/users/${editing.id}`, {
@@ -213,7 +221,7 @@ export default function AccountsPanel() {
                 },
           ),
         });
-        setMessage('Account updated.');
+        notify(`Changes to ${who}'s account saved.`);
       } else {
         await api('/api/users', {
           method: 'POST',
@@ -225,7 +233,7 @@ export default function AccountsPanel() {
             permissions: role === 'Admin' ? {} : compact(access),
           }),
         });
-        setMessage('Account created.');
+        notify(`Account for ${who} created. They can sign in with the password you set.`);
       }
       closeForm();
       await load();
@@ -237,27 +245,34 @@ export default function AccountsPanel() {
     }
   }
 
-  async function onDelete(account: User) {
+  function onDelete(account: User) {
     if (account.id === me?.id) {
       setError('You cannot delete your own account.');
       return;
     }
-    if (!window.confirm(`Delete ${account.full_name}? This cannot be undone.`)) return;
     setError('');
-    setMessage('');
+    setPendingDelete(account);
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    const account = pendingDelete;
+    setDeleting(true);
     try {
       await api(`/api/users/${account.id}`, { method: 'DELETE' });
       if (editing?.id === account.id) closeForm();
-      setMessage('Account deleted.');
+      notify(`Account for ${account.full_name} deleted.`);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not delete account');
+    } finally {
+      setDeleting(false);
+      setPendingDelete(null);
     }
   }
 
   return (
     <>
-      {message ? <div className="alert success">{message}</div> : null}
       {error ? <div className="alert error">{error}</div> : null}
 
       <div className="panel-toolbar">
@@ -444,7 +459,7 @@ export default function AccountsPanel() {
                         title={account.id === me?.id ? 'You cannot delete your own account' : 'Delete'}
                         aria-label={`Delete ${account.full_name}`}
                         disabled={account.id === me?.id}
-                        onClick={() => void onDelete(account)}
+                        onClick={() => onDelete(account)}
                       >
                         <IconTrash />
                       </button>
@@ -457,6 +472,37 @@ export default function AccountsPanel() {
         </table>
         </div>
       </section>
+
+      {confirmAdmin ? (
+        <ConfirmDialog
+          title="Make this account an Admin?"
+          confirmLabel={editing ? 'Make Admin' : 'Create Admin'}
+          tone="primary"
+          onConfirm={() => void save()}
+          onCancel={() => setConfirmAdmin(false)}
+        >
+          <p>
+            <strong>{adminCandidate}</strong> will have full read and write access to every module, and can add,
+            change and delete accounts, including other Admins.
+          </p>
+        </ConfirmDialog>
+      ) : null}
+
+      {pendingDelete ? (
+        <ConfirmDialog
+          title="Delete account"
+          confirmLabel="Delete account"
+          busyLabel="Deleting…"
+          busy={deleting}
+          onConfirm={() => void confirmDelete()}
+          onCancel={() => setPendingDelete(null)}
+        >
+          <p>
+            Delete the login for <strong>{pendingDelete.full_name}</strong> ({pendingDelete.email})? They will no
+            longer be able to sign in. Asset history they recorded keeps their name. This cannot be undone.
+          </p>
+        </ConfirmDialog>
+      ) : null}
     </>
   );
 }

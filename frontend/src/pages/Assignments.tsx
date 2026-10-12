@@ -13,9 +13,11 @@ import { matchesSearch } from '../search';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, Assignment, Employee } from '../types';
 import ModuleLink from '../components/ModuleLink';
+import { useNotice } from '../notice/NoticeContext';
 
 export default function Assignments() {
   const { canRead, canWrite } = useAuth();
+  const { notify } = useNotice();
   const canEdit = canWrite('assignments');
   const [params] = useSearchParams();
   const [items, setItems] = useState<Assignment[]>([]);
@@ -130,7 +132,7 @@ export default function Assignments() {
               condition: form.condition,
               remarks: form.remarks || null,
             };
-      await api('/api/assignments', {
+      const created = await api<Assignment>('/api/assignments', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
@@ -146,6 +148,7 @@ export default function Assignments() {
         remarks: '',
       });
       await load();
+      notify(`${created.asset_code} assigned to ${created.employee_name || 'the selected holder'}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     }

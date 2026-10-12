@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { formatAssetTypeName, formatBrandModel, isOtherAssetType } from '../format';
 import { IconEdit, IconTrash } from '../components/icons';
+import ConfirmDialog from '../components/ConfirmDialog';
 import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
@@ -12,6 +13,7 @@ import TableRowLink from '../components/TableRowLink';
 import { matchesSearch } from '../search';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, AssetType, Vendor } from '../types';
+import { useNotice } from '../notice/NoticeContext';
 
 const HEALTH_OPTIONS = [
   { value: '', label: 'All' },
@@ -30,6 +32,7 @@ function sortAssetTypes(types: AssetType[]) {
 
 export default function Assets() {
   const { canRead, canWrite } = useAuth();
+  const { notify } = useNotice();
   const canEdit = canWrite('assets');
   const [params] = useSearchParams();
   const [items, setItems] = useState<AssetListItem[]>([]);
@@ -46,6 +49,7 @@ export default function Assets() {
   const [manageTypes, setManageTypes] = useState(false);
   const [typeError, setTypeError] = useState('');
   const [removingTypeId, setRemovingTypeId] = useState<number | null>(null);
+  const [pendingTypeRemoval, setPendingTypeRemoval] = useState<AssetType | null>(null);
   const [savingLifeId, setSavingLifeId] = useState<number | null>(null);
   const [savingTrackId, setSavingTrackId] = useState<number | null>(null);
   const [lifeDrafts, setLifeDrafts] = useState<Record<number, string>>({});
@@ -97,8 +101,10 @@ export default function Assets() {
     setError('');
     try {
       await api(`/api/assets/${pendingDelete.id}`, { method: 'DELETE' });
+      const removed = pendingDelete.asset_code;
       setPendingDelete(null);
       await loadAssets();
+      notify(`Asset ${removed} deleted.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete asset');
       setPendingDelete(null);
@@ -175,6 +181,11 @@ export default function Assets() {
         return next;
       });
       await loadTypes();
+      notify(
+        raw === ''
+          ? `Useful life cleared for ${formatAssetTypeName(type.name)}.`
+          : `Useful life for ${formatAssetTypeName(type.name)} set to ${raw} years.`,
+      );
     } catch (err) {
       setTypeError(err instanceof Error ? err.message : 'Failed to save useful life');
     } finally {
@@ -199,18 +210,18 @@ export default function Assets() {
   }
 
   async function removeType(type: AssetType) {
-    const name = formatAssetTypeName(type.name);
-    if (!window.confirm(`Remove ${name} from the type list?`)) return;
     setTypeError('');
     setRemovingTypeId(type.id);
     try {
       await api(`/api/assets/types/${type.id}`, { method: 'DELETE' });
       if (assetTypeId === String(type.id)) setAssetTypeId('');
       await loadTypes();
+      notify(`${formatAssetTypeName(type.name)} removed from the type list.`);
     } catch (err) {
       setTypeError(err instanceof Error ? err.message : 'Failed to remove type');
     } finally {
       setRemovingTypeId(null);
+      setPendingTypeRemoval(null);
     }
   }
 
@@ -481,7 +492,7 @@ export default function Assets() {
                                 type="button"
                                 className="btn danger compact"
                                 disabled={removingTypeId === t.id}
-                                onClick={() => void removeType(t)}
+                                onClick={() => setPendingTypeRemoval(t)}
                               >
                                 {removingTypeId === t.id ? 'Removing…' : 'Remove'}
                               </button>
@@ -501,6 +512,23 @@ export default function Assets() {
             </div>
           </div>
         </div>
+      ) : null}
+
+      {pendingTypeRemoval ? (
+        <ConfirmDialog
+          title="Remove asset type"
+          confirmLabel="Remove type"
+          busyLabel="Removing…"
+          busy={removingTypeId === pendingTypeRemoval.id}
+          onConfirm={() => void removeType(pendingTypeRemoval)}
+          onCancel={() => setPendingTypeRemoval(null)}
+        >
+          <p>
+            Remove <strong>{formatAssetTypeName(pendingTypeRemoval.name)}</strong> from the type list? No asset
+            uses it, so nothing else changes. It stops appearing as a choice when adding assets; entering the same
+            name as a custom type later brings it back.
+          </p>
+        </ConfirmDialog>
       ) : null}
     </div>
   );

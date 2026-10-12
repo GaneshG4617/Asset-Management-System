@@ -12,6 +12,7 @@ import TableRowLink from '../components/TableRowLink';
 import { matchesSearch } from '../search';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { Employee } from '../types';
+import { useNotice } from '../notice/NoticeContext';
 
 function IconPeople() {
   return (
@@ -96,6 +97,7 @@ type BlockDialog =
 
 export default function Employees() {
   const { canWrite } = useAuth();
+  const { notify } = useNotice();
   const canEdit = canWrite('employees');
   const [items, setItems] = useState<Employee[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -244,6 +246,8 @@ export default function Employees() {
       ...form,
       joining_date: form.joining_date || null,
     };
+    const label = form.name.trim();
+    const wasEditing = Boolean(editingId);
     try {
       if (editingId) {
         await api(`/api/employees/${editingId}`, {
@@ -258,6 +262,7 @@ export default function Employees() {
       }
       closeForm();
       await load();
+      notify(wasEditing ? `Changes to ${label} saved.` : `Employee ${label} added.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     }
@@ -283,8 +288,10 @@ export default function Employees() {
     try {
       await api(`/api/employees/${pendingDelete.id}`, { method: 'DELETE' });
       if (editingId === pendingDelete.id) closeForm();
+      const removed = pendingDelete.name;
       setPendingDelete(null);
       await load();
+      notify(`Employee ${removed} removed.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
       setPendingDelete(null);

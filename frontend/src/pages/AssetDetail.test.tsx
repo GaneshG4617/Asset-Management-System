@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
 import type { AssetDetail as AssetDetailType, AssetHealth } from '../types';
+import { NoticeProvider } from '../notice/NoticeContext';
 import AssetDetail from './AssetDetail';
 
 vi.mock('../api/client', () => ({
@@ -320,5 +321,55 @@ describe('AssetDetail page', () => {
 
     expect(await screen.findByText('Under Repair')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mark as lost' })).not.toBeInTheDocument();
+  });
+});
+
+describe('AssetDetail action feedback', () => {
+  beforeEach(() => {
+    mockedApi.mockReset();
+  });
+
+  function mockAction(path: string, result: () => Promise<unknown>) {
+    const asset = detail();
+    mockedApi.mockImplementation((requested: string) => {
+      if (requested === '/api/assets/7') return Promise.resolve(asset);
+      if (requested === '/api/assets/7/health') return Promise.resolve(healthyHealth());
+      if (requested === '/api/employees') return Promise.resolve([]);
+      if (requested === path) return result();
+      return Promise.reject(new Error(`unexpected ${requested}`));
+    });
+  }
+
+  async function markLost() {
+    const user = userEvent.setup();
+    render(
+      <NoticeProvider>
+        <MemoryRouter initialEntries={['/assets/7']}>
+          <Routes>
+            <Route path="/assets/:id" element={<AssetDetail />} />
+          </Routes>
+        </MemoryRouter>
+      </NoticeProvider>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Mark as lost' }));
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'Left in a taxi');
+    await user.click(screen.getByRole('button', { name: 'Confirm lost' }));
+  }
+
+  it('shows a failed action error inside the open window, not behind it', async () => {
+    mockAction('/api/lost', () => Promise.reject(new Error('Lost date cannot be before the current assignment date')));
+    await markLost();
+
+    const message = await screen.findByText('Lost date cannot be before the current assignment date');
+    expect(message.closest('.modal')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Confirm lost' })).toBeInTheDocument();
+  });
+
+  it('confirms a successful action with a notice', async () => {
+    mockAction('/api/lost', () => Promise.resolve({ id: 7, asset_code: 'AST-CPU-00001', status: 'LOST' }));
+    await markLost();
+
+    expect(await screen.findByText('AST-CPU-00001 marked as lost.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm lost' })).not.toBeInTheDocument();
   });
 });

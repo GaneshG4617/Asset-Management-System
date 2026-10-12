@@ -16,6 +16,7 @@ import StatusBadge from '../components/StatusBadge';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetAttachment, AssetDetail as AssetDetailType, AssetHealth as AssetHealthType, AssetSpec, Employee } from '../types';
 import ModuleLink from '../components/ModuleLink';
+import { useNotice } from '../notice/NoticeContext';
 
 type Modal = 'return' | 'reassign' | 'repair' | 'dump' | 'lost' | 'found' | null;
 
@@ -145,6 +146,7 @@ function groupedSpecifications(spec: AssetSpec | null) {
 export default function AssetDetail() {
   const { id } = useParams();
   const { canRead, canWrite } = useAuth();
+  const { notify } = useNotice();
   const [asset, setAsset] = useState<AssetDetailType | null>(null);
   const [health, setHealth] = useState<AssetHealthType | null>(null);
   const [healthLoading, setHealthLoading] = useState(true);
@@ -163,6 +165,11 @@ export default function AssetDetail() {
   const [editMembers, setEditMembers] = useState(false);
   const [savingMembers, setSavingMembers] = useState(false);
   const [showAllHistory, setShowAllHistory] = useState(false);
+
+  // An error belongs to the action window that caused it; opening or closing one starts clean.
+  useEffect(() => {
+    setError('');
+  }, [modal]);
 
   const teamEmployees = useMemo(
     () =>
@@ -286,6 +293,7 @@ export default function AssetDetail() {
       setModal(null);
       await load();
       void loadHealth();
+      notify(`${asset.asset_code} returned. It is now available.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -308,7 +316,7 @@ export default function AssetDetail() {
     setBusy(true);
     setError('');
     try {
-      await api('/api/reassign', {
+      const result = await api<{ employee_name: string | null }>('/api/reassign', {
         method: 'POST',
         body: JSON.stringify(
           kind === 'team'
@@ -334,6 +342,7 @@ export default function AssetDetail() {
       setModal(null);
       await load();
       void loadHealth();
+      notify(`${asset.asset_code} reassigned to ${result.employee_name || 'the new holder'}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -359,6 +368,7 @@ export default function AssetDetail() {
       setEditMembers(false);
       await load();
       void loadHealth();
+      notify(`Team members for ${asset.asset_code} updated.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -387,6 +397,7 @@ export default function AssetDetail() {
       setModal(null);
       await load();
       void loadHealth();
+      notify(`${asset.asset_code} sent for repair.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -414,6 +425,7 @@ export default function AssetDetail() {
       setModal(null);
       await load();
       void loadHealth();
+      notify(`${asset.asset_code} dumped. It is retired and its history is kept.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -440,6 +452,7 @@ export default function AssetDetail() {
       setModal(null);
       await load();
       void loadHealth();
+      notify(`${asset.asset_code} marked as lost.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -466,6 +479,7 @@ export default function AssetDetail() {
       setModal(null);
       await load();
       void loadHealth();
+      notify(`${asset.asset_code} marked as found and is available again.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -537,7 +551,7 @@ export default function AssetDetail() {
           </>
         }
       />
-      {error ? <div className="alert error">{error}</div> : null}
+      {error && !modal ? <div className="alert error">{error}</div> : null}
 
       <AssetSnapshot asset={asset} />
       <AssetHealth
@@ -889,6 +903,7 @@ export default function AssetDetail() {
       {modal ? (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
+            {error ? <div className="alert error">{error}</div> : null}
             {modal === 'return' ? (
               <form onSubmit={submitReturn}>
                 <h3>Return asset</h3>
@@ -924,7 +939,7 @@ export default function AssetDetail() {
                     Cancel
                   </button>
                   <button className="btn primary" disabled={busy}>
-                    Confirm return
+                    {busy ? 'Saving…' : 'Confirm return'}
                   </button>
                 </div>
               </form>
@@ -963,14 +978,18 @@ export default function AssetDetail() {
                 </label>
                 <label>
                   Condition
-                  <input name="condition" defaultValue={asset.condition} />
+                  <select name="condition" defaultValue={asset.condition}>
+                    {['New', 'Refurbished', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete'].map((value) => (
+                      <option key={value}>{value}</option>
+                    ))}
+                  </select>
                 </label>
                 <div className="form-actions">
                   <button type="button" className="btn" onClick={() => setModal(null)}>
                     Cancel
                   </button>
                   <button className="btn primary" disabled={busy}>
-                    Confirm reassign
+                    {busy ? 'Saving…' : 'Confirm reassign'}
                   </button>
                 </div>
               </form>
@@ -993,7 +1012,7 @@ export default function AssetDetail() {
                 </label>
                 <label>
                   Estimated cost
-                  <input name="repair_cost" type="number" step="0.01" />
+                  <input name="repair_cost" type="number" step="0.01" min="0" />
                 </label>
                 <label>
                   Remarks
@@ -1004,7 +1023,7 @@ export default function AssetDetail() {
                     Cancel
                   </button>
                   <button className="btn primary" disabled={busy}>
-                    Send to repair
+                    {busy ? 'Saving…' : 'Send to repair'}
                   </button>
                 </div>
               </form>
@@ -1013,7 +1032,11 @@ export default function AssetDetail() {
             {modal === 'dump' ? (
               <form onSubmit={submitDump}>
                 <h3>Dump asset</h3>
-                <p className="alert warning">Asset will remain in the database permanently.</p>
+                <p className="alert warning">
+                  Dumping retires this asset for good: it can no longer be assigned, repaired or edited, and this
+                  cannot be undone. Its record and history are kept.
+                  {asset.current_assignment ? ' The current assignment will be closed.' : ''}
+                </p>
                 <label>
                   Dump date
                   <DateField name="dump_date" defaultValue={today} required />
@@ -1039,7 +1062,7 @@ export default function AssetDetail() {
                     Cancel
                   </button>
                   <button className="btn danger" disabled={busy}>
-                    Confirm dump
+                    {busy ? 'Saving…' : 'Confirm dump'}
                   </button>
                 </div>
               </form>
@@ -1070,7 +1093,7 @@ export default function AssetDetail() {
                     Cancel
                   </button>
                   <button className="btn danger" disabled={busy}>
-                    Confirm lost
+                    {busy ? 'Saving…' : 'Confirm lost'}
                   </button>
                 </div>
               </form>
@@ -1105,7 +1128,7 @@ export default function AssetDetail() {
                     Cancel
                   </button>
                   <button className="btn primary" disabled={busy}>
-                    Confirm found
+                    {busy ? 'Saving…' : 'Confirm found'}
                   </button>
                 </div>
               </form>

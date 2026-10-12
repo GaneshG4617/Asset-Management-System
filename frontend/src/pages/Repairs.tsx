@@ -12,9 +12,11 @@ import { matchesSearch } from '../search';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, Repair, Vendor } from '../types';
 import ModuleLink from '../components/ModuleLink';
+import { useNotice } from '../notice/NoticeContext';
 
 export default function Repairs() {
   const { canRead, canWrite } = useAuth();
+  const { notify } = useNotice();
   const canEdit = canWrite('repairs');
   const [items, setItems] = useState<Repair[]>([]);
   const [assets, setAssets] = useState<AssetListItem[]>([]);
@@ -75,7 +77,7 @@ export default function Repairs() {
     const fd = new FormData(e.currentTarget);
     setError('');
     try {
-      await api('/api/repairs', {
+      const created = await api<Repair>('/api/repairs', {
         method: 'POST',
         body: JSON.stringify({
           asset_id: Number(fd.get('asset_id')),
@@ -90,12 +92,14 @@ export default function Repairs() {
       setAssetId('');
       setRepairVendor('');
       await load();
+      notify(`${created.asset_code} sent for repair.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     }
   }
 
   function openEdit(repair: Repair) {
+    setModalError('');
     setEditRepair(repair);
     setEditVendor(repair.repair_vendor || '');
   }
@@ -104,7 +108,7 @@ export default function Repairs() {
     e.preventDefault();
     if (editRepair == null) return;
     const fd = new FormData(e.currentTarget);
-    setError('');
+    setModalError('');
     try {
       await api(`/api/repairs/${editRepair.id}`, {
         method: 'PUT',
@@ -118,8 +122,9 @@ export default function Repairs() {
       });
       setEditRepair(null);
       await load();
+      notify(`Repair details for ${editRepair.asset_code} saved.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed');
+      setModalError(err instanceof Error ? err.message : 'Failed');
     }
   }
 
@@ -133,6 +138,10 @@ export default function Repairs() {
 
   function restoreChoice(fd: FormData, repair: Repair) {
     return hadHolder(repair) ? fd.get('restore_to_employee') === 'on' : null;
+  }
+
+  function whereItWent(restore: boolean | null) {
+    return restore === false || restore === null ? 'It is now available.' : 'It is back with its holder.';
   }
 
   function openComplete(id: number) {
@@ -170,6 +179,7 @@ export default function Repairs() {
       });
       closeModals();
       await load();
+      notify(`Repair for ${completing.asset_code} completed. ${whereItWent(restoreChoice(fd, completing))}`);
     } catch (err) {
       setModalError(err instanceof Error ? err.message : 'Failed');
     }
@@ -191,6 +201,7 @@ export default function Repairs() {
       });
       closeModals();
       await load();
+      notify(`Repair for ${cancelling.asset_code} cancelled. ${whereItWent(restoreChoice(fd, cancelling))}`);
     } catch (err) {
       setModalError(err instanceof Error ? err.message : 'Failed');
     }
@@ -336,6 +347,7 @@ export default function Repairs() {
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <form onSubmit={onEdit}>
               <h3>Edit repair — {editRepair.asset_code}</h3>
+              {modalError ? <div className="alert error">{modalError}</div> : null}
               <label>
                 Repair date
                 <DateField name="repair_date" defaultValue={editRepair.repair_date} required />
