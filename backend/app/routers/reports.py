@@ -20,11 +20,13 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.database import get_db
 from app.core.deps import require_read
 from app.models.asset import Asset, AssetAssignment, AssetRepair, AssignmentMember
+from app.models.employee import Employee
 from app.models.user import User
 from app.models.vendor import Vendor
 from app.services.asset_health import LEVEL_LABELS, build_health_map
 from app.services.assignment_support import holder_name, team_label
 from app.services.labels import format_asset_type_name
+from app.services.locations import holder_place
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -130,6 +132,28 @@ def _generation_cell(spec: Any) -> str:
     if spec is None:
         return ""
     return (spec.generation or "").strip()
+
+
+def _location_cell(value: str | None) -> str:
+    return (value or "").strip()
+
+
+def _assignment_people(asn: AssetAssignment | None) -> list[Employee]:
+    if asn is None:
+        return []
+    if asn.assignment_kind == "team":
+        return [member.employee for member in asn.members if member.employee]
+    if asn.employee:
+        return [asn.employee]
+    return []
+
+
+def _report_location(asset: Asset | None, *people: Employee | None) -> str:
+    """Where the employee is. An asset with no employee keeps its own location."""
+    place = holder_place([person for person in people if person is not None])
+    if place:
+        return place
+    return _location_cell(asset.location if asset is not None else None)
 
 
 def _spec_report_fields(asset: Asset) -> dict[str, str]:
@@ -418,7 +442,10 @@ def complete_asset_report(
         health = health_map[a.id]
         asn = (
             db.query(AssetAssignment)
-            .options(joinedload(AssetAssignment.employee))
+            .options(
+                joinedload(AssetAssignment.employee),
+                joinedload(AssetAssignment.members).joinedload(AssignmentMember.employee),
+            )
             .filter(AssetAssignment.asset_id == a.id, AssetAssignment.returned_date.is_(None))
             .first()
         )
@@ -437,6 +464,7 @@ def complete_asset_report(
                 "status": a.status,
                 "health": LEVEL_LABELS.get(health.status, health.status),
                 "employee": holder_name(asn) or "",
+                "location": _report_location(a, *_assignment_people(asn)),
             }
         )
     headers = [
@@ -455,6 +483,7 @@ def complete_asset_report(
         "Status",
         "Health",
         "Employee",
+        "Location",
     ]
     table_rows = [
         [
@@ -473,6 +502,7 @@ def complete_asset_report(
             r["status"],
             r["health"],
             r["employee"],
+            r["location"],
         ]
         for r in rows_data
     ]
@@ -524,6 +554,7 @@ def employee_asset_report(
                         "employee_code": emp.employee_code,
                         "employee_name": emp.name,
                         "department": emp.department,
+                        "location": _report_location(a.asset, emp),
                         "asset_code": a.asset.asset_code,
                         "asset_type": format_asset_type_name(a.asset.asset_type.name),
                         **_spec_report_fields(a.asset),
@@ -537,6 +568,7 @@ def employee_asset_report(
                     "employee_code": a.employee.employee_code,
                     "employee_name": a.employee.name,
                     "department": a.employee.department,
+                    "location": _report_location(a.asset, a.employee),
                     "asset_code": a.asset.asset_code,
                     "asset_type": format_asset_type_name(a.asset.asset_type.name),
                     **_spec_report_fields(a.asset),
@@ -549,6 +581,7 @@ def employee_asset_report(
         "Employee Code",
         "Employee Name",
         "Department",
+        "Location",
         "Asset ID",
         "Asset Type",
         "RAM",
@@ -562,6 +595,7 @@ def employee_asset_report(
             r["employee_code"],
             r["employee_name"],
             r["department"],
+            r["location"],
             r["asset_code"],
             r["asset_type"],
             r["ram"],
@@ -622,6 +656,9 @@ def team_asset_report(
                 "asset_type": format_asset_type_name(a.asset.asset_type.name),
                 **_spec_report_fields(a.asset),
                 "members": ", ".join(members),
+                "location": _report_location(
+                    a.asset, *[member.employee for member in a.members if member.employee]
+                ),
                 "member_count": len(members),
                 "assigned_date": _display_date(a.assigned_date),
             }
@@ -635,6 +672,7 @@ def team_asset_report(
         "SSD",
         "Generation",
         "Members",
+        "Location",
         "Member Count",
         "Assigned Date",
     ]
@@ -647,6 +685,7 @@ def team_asset_report(
             r["ssd"],
             r["generation"],
             r["members"],
+            r["location"],
             r["member_count"],
             r["assigned_date"],
         ]
@@ -688,15 +727,23 @@ def vendor_asset_report(
         {
             "vendor": a.vendor.name if a.vendor else "",
             "asset_code": a.asset_code,
-                "asset_type": format_asset_type_name(a.asset_type.name),
+            "asset_type": format_asset_type_name(a.asset_type.name),
+            "location": _report_location(a),
             "purchase_date": _display_date(a.purchase_date),
             "purchase_cost": str(a.purchase_cost) if a.purchase_cost is not None else "",
         }
         for a in assets
     ]
-    headers = ["Vendor", "Asset ID", "Asset Type", "Purchase Date", "Purchase Cost"]
+    headers = ["Vendor", "Asset ID", "Asset Type", "Location", "Purchase Date", "Purchase Cost"]
     table_rows = [
-        [r["vendor"], r["asset_code"], r["asset_type"], r["purchase_date"], r["purchase_cost"]]
+        [
+            r["vendor"],
+            r["asset_code"],
+            r["asset_type"],
+            r["location"],
+            r["purchase_date"],
+            r["purchase_cost"],
+        ]
         for r in rows_data
     ]
     exported = _export(
@@ -732,13 +779,17 @@ def repair_report(
     for r in repairs:
         asn = (
             db.query(AssetAssignment)
-            .options(joinedload(AssetAssignment.employee))
+            .options(
+                joinedload(AssetAssignment.employee),
+                joinedload(AssetAssignment.members).joinedload(AssignmentMember.employee),
+            )
             .filter(AssetAssignment.asset_id == r.asset_id, AssetAssignment.returned_date.is_(None))
             .first()
         )
         rows_data.append(
             {
                 "asset_code": r.asset.asset_code,
+                "location": _report_location(r.asset, *_assignment_people(asn)),
                 "employee": holder_name(asn) or "",
                 "problem": r.problem,
                 "repair_date": _display_date(r.repair_date),
@@ -746,10 +797,11 @@ def repair_report(
                 "status": r.status,
             }
         )
-    headers = ["Asset", "Employee", "Problem", "Repair Date", "Repair Cost", "Status"]
+    headers = ["Asset", "Location", "Employee", "Problem", "Repair Date", "Repair Cost", "Status"]
     table_rows = [
         [
             r["asset_code"],
+            r["location"],
             r["employee"],
             r["problem"],
             r["repair_date"],
@@ -795,6 +847,7 @@ def dumped_report(
             {
                 "asset_code": a.asset_code,
                 "asset_type": format_asset_type_name(a.asset_type.name),
+                "location": _report_location(a),
                 **_spec_report_fields(a),
                 "purchase_date": _display_date(a.purchase_date),
                 "purchase_cost": str(a.purchase_cost) if a.purchase_cost is not None else "",
@@ -805,6 +858,7 @@ def dumped_report(
     headers = [
         "Asset",
         "Type",
+        "Location",
         "RAM",
         "SSD",
         "Generation",
@@ -817,6 +871,7 @@ def dumped_report(
         [
             r["asset_code"],
             r["asset_type"],
+            r["location"],
             r["ram"],
             r["ssd"],
             r["generation"],

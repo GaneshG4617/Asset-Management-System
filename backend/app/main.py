@@ -14,6 +14,7 @@ from app.schema_upgrade import apply_pending_schema
 from app.seed import run_seed
 from app.services.asset_health import sync_asset_health
 from app.services.health_scheduler import run_daily_health_sync
+from app.services.locations import sync_open_assignment_locations
 
 settings = get_settings()
 
@@ -37,6 +38,7 @@ async def lifespan(_: FastAPI):
             run_seed(db)
             # Silent baseline on first run, then records changes caused by time passing.
             sync_asset_health(db)
+            sync_open_assignment_locations(db)
         except OperationalError:
             print(
                 f"[startup] Cannot reach PostgreSQL at {settings.db_host}:{settings.db_port}. "

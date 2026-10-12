@@ -31,19 +31,19 @@ const REPORTS = [
     key: 'complete-assets',
     tab: 'All assets',
     title: 'Complete Asset Report',
-    description: 'All assets with type, vendor, status, and current employee',
+    description: 'All assets with type, location, vendor, status, and current employee',
   },
   {
     key: 'employee-assets',
     tab: 'By employee',
     title: 'Employee Asset Report',
-    description: 'Currently assigned assets by employee',
+    description: 'Currently assigned assets by employee and location',
   },
   {
     key: 'team-assets',
     tab: 'By Team',
     title: 'Team Asset Report',
-    description: 'Currently assigned assets by team',
+    description: 'Currently assigned assets by team and location',
   },
   {
     key: 'vendor-assets',

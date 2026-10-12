@@ -29,6 +29,7 @@ from app.services.assignment_support import (
 )
 from app.services.codes import next_assignment_code
 from app.services.history import append_history
+from app.services.locations import apply_holder_location
 from app.services.repairs import (
     CANCELLED_REPAIR_STATUS as REPAIR_CANCELLED,
     COMPLETED_REPAIR_STATUS as REPAIR_COMPLETED,
@@ -169,6 +170,7 @@ def _build_assignment(
             remarks=remarks,
         )
         attach_members(db, asn, members)
+        apply_holder_location(asset, members)
         description = f"Assigned to team {asn.team_department} ({len(members)} members)"
         metadata = {"team_department": asn.team_department, "member_ids": [m.id for m in members]}
         return asn, description, metadata, None
@@ -185,6 +187,7 @@ def _build_assignment(
         condition=condition,
         remarks=remarks,
     )
+    apply_holder_location(asset, [employee])
     description = f"Assigned to {employee.name} ({employee.employee_code})"
     return asn, description, None, employee.id
 
@@ -348,6 +351,8 @@ def update_assignment_members(
 
     members = validate_team_members(db, asn.team_department, body.member_ids)
     attach_members(db, asn, members)
+    if asn.asset is not None:
+        apply_holder_location(asn.asset, members)
     append_history(
         db,
         asset_id=asn.asset_id,

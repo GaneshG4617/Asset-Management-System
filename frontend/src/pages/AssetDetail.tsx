@@ -118,14 +118,8 @@ function groupedSpecifications(spec: AssetSpec | null) {
         value: values[key],
       }));
     if (!items.length) continue;
-    const isCpuWithoutComputer =
-      group.heading === 'CPU' &&
-      !values.processor &&
-      !values.generation &&
-      !values.gpu &&
-      !values.operating_system &&
-      !values.storage;
-    if (isCpuWithoutComputer) continue;
+    const isComputer = Boolean(values.processor || values.generation || values.gpu);
+    if (group.heading === 'CPU' && !isComputer) continue;
     groups.push({ heading: group.heading, items });
     items.forEach((item) => used.add(item.key));
   }
