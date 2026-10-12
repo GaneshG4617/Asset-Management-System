@@ -544,7 +544,7 @@ textarea {
 
 .dash-stats {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0.85rem;
 }
 
@@ -824,6 +824,185 @@ article.dash-stat.is-selected:hover {
   height: 18px;
 }
 
+.dash-health {
+  margin-bottom: 0.85rem;
+  padding: 1.2rem 1.25rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: var(--shadow);
+}
+
+.dash-health-counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0 0 0.9rem;
+  padding: 0;
+  list-style: none;
+}
+
+.dash-health-count {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.45rem;
+  min-height: 92px;
+  padding: 0.85rem 1rem 0.8rem;
+  border: 0;
+  border-radius: 16px;
+  color: var(--ink);
+  text-decoration: none;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.dash-health-count.is-critical {
+  background: var(--red-soft);
+  color: #8f2d2d;
+}
+
+.dash-health-count.is-attention {
+  background: var(--amber-soft);
+  color: #8a560c;
+}
+
+.dash-health-count.is-healthy {
+  background: #e5f6ee;
+  color: #1d6b44;
+}
+
+.dash-health-count.is-out_of_service {
+  background: #e8eef3;
+  color: #3d4f5f;
+}
+
+a.dash-health-count:hover,
+a.dash-health-count:focus-visible {
+  text-decoration: none;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 20px rgba(31, 63, 84, 0.1);
+}
+
+a.dash-health-count.is-critical:hover,
+a.dash-health-count.is-critical:focus-visible {
+  color: #8f2d2d;
+}
+
+a.dash-health-count.is-attention:hover,
+a.dash-health-count.is-attention:focus-visible {
+  color: #8a560c;
+}
+
+a.dash-health-count.is-healthy:hover,
+a.dash-health-count.is-healthy:focus-visible {
+  color: #1d6b44;
+}
+
+a.dash-health-count.is-out_of_service:hover,
+a.dash-health-count.is-out_of_service:focus-visible {
+  color: #3d4f5f;
+}
+
+.dash-health-count-label {
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.dash-health-count strong {
+  font-size: 1.85rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+}
+
+.dash-health-list {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0.35rem;
+  list-style: none;
+  background: #f3f8fb;
+  border-radius: 16px;
+}
+
+.dash-health-item {
+  display: grid;
+  grid-template-columns: minmax(210px, 0.9fr) minmax(0, 1.5fr) auto;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: #fff;
+  color: inherit;
+  text-decoration: none;
+}
+
+a.dash-health-item:hover,
+a.dash-health-item:focus-visible {
+  border-color: var(--brand-strong);
+  text-decoration: none;
+  color: inherit;
+}
+
+.dash-health-asset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.dash-health-asset strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.dash-health-asset code {
+  align-self: flex-start;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.dash-health-reason {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 0.9rem;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dash-health-item .badge {
+  justify-self: end;
+}
+
+@media (max-width: 760px) {
+  .dash-health-counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dash-health-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .dash-health-reason {
+    grid-column: 1 / -1;
+  }
+}
+
 .dash-panels {
   display: grid;
   grid-template-columns: minmax(280px, 0.92fr) minmax(360px, 1.08fr);
@@ -980,45 +1159,91 @@ article.dash-stat.is-selected:hover {
 .dash-feed {
   display: grid;
   gap: 0.65rem;
+  /* Room for the hover lift and shadow so the first card is not clipped by the header. */
+  padding: 16px 12px 22px;
 }
 
 .dash-feed li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.85rem;
-  align-items: start;
-  padding: 0.9rem 1rem;
+  margin: 0;
+}
+
+.dash-feed-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+  padding: 0.85rem 0.95rem 0.8rem;
   border-radius: 16px;
   background: #eef7fb;
   border: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
 }
 
-.dash-feed-top {
+.dash-feed-head {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem 0.5rem;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.dash-feed-head strong {
+  min-width: 0;
+  font-size: 0.98rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+a.dash-feed-item {
+  cursor: pointer;
+  transition: border-color 0.2s ease, transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+a.dash-feed-item:hover,
+a.dash-feed-item:focus-visible {
+  color: inherit;
+  text-decoration: none;
+  border-color: var(--brand-strong);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px rgba(31, 63, 84, 0.1);
+}
+
+a.dash-feed-item:focus-visible {
+  outline: 2px solid var(--brand-strong);
+  outline-offset: 2px;
+}
+
+.dash-feed code {
+  align-self: flex-start;
+  margin-top: 0.05rem;
 }
 
 .dash-feed p {
-  margin: 0.28rem 0 0;
+  margin: 0.15rem 0 0;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .dash-feed time {
   display: inline-block;
-  margin-top: 0.4rem;
+  margin-top: 0.15rem;
   color: var(--slate);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
 .dash-feed .badge {
-  white-space: nowrap;
-  margin-top: 0.15rem;
+  flex: 0 0 auto;
+  max-width: 9.5rem;
+  margin-top: 0.05rem;
+  white-space: normal;
+  text-align: right;
+  line-height: 1.25;
 }
 
 .two-col {
@@ -1129,6 +1354,8 @@ table {
 
 .assets-table {
   width: 100%;
+  /* Nine columns need this much room; narrower screens scroll the table sideways. */
+  min-width: 1120px;
   table-layout: fixed;
   font-size: 0.85rem;
 }
@@ -1150,43 +1377,56 @@ table {
   padding: 0.16rem 0.45rem;
 }
 
+/* Columns: Asset, Type, Status, Health, Condition, Warranty, Assigned to, Location, Actions.
+   Every data column has a width so the fixed layout never squeezes one to nothing. */
 .assets-table th:nth-child(1),
 .assets-table td:nth-child(1) {
-  width: 18%;
+  width: 16%;
 }
 
 .assets-table th:nth-child(2),
 .assets-table td:nth-child(2) {
   width: 9%;
-  white-space: nowrap;
 }
 
 .assets-table th:nth-child(3),
 .assets-table td:nth-child(3) {
-  width: 14%;
+  width: 12%;
   white-space: nowrap;
 }
 
 .assets-table th:nth-child(4),
 .assets-table td:nth-child(4) {
-  width: 12%;
+  width: 10%;
   white-space: nowrap;
 }
 
 .assets-table th:nth-child(5),
 .assets-table td:nth-child(5) {
-  width: 12%;
+  width: 11%;
   white-space: nowrap;
 }
 
 .assets-table th:nth-child(6),
 .assets-table td:nth-child(6) {
-  width: 15%;
+  width: 10%;
+  white-space: nowrap;
 }
 
 .assets-table th:nth-child(7),
 .assets-table td:nth-child(7) {
+  width: 13%;
+}
+
+.assets-table th:nth-child(8),
+.assets-table td:nth-child(8) {
   width: 11%;
+}
+
+.assets-table td:nth-child(2),
+.assets-table td:nth-child(7),
+.assets-table td:nth-child(8) {
+  overflow-wrap: anywhere;
 }
 
 .assets-table .col-actions {
@@ -2437,6 +2677,42 @@ a.member-chip:hover {
   background: var(--red);
 }
 
+.health-gaps {
+  padding: 0.7rem 0.85rem;
+  background: #f6f8fa;
+  border: 1px dashed #c9d6df;
+  border-radius: 12px;
+}
+
+.health-gaps-title {
+  margin: 0 0 0.35rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.health-gaps ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.2rem;
+}
+
+.health-gaps li {
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
+.health-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
 .health-fallback {
   display: flex;
   align-items: center;
@@ -3314,5 +3590,66 @@ label.checkbox {
   .report-table th,
   .report-table td {
     white-space: nowrap;
+  }
+}
+
+/* Success notice after an action (see notice/NoticeContext.tsx). Above modals. */
+.notice-region {
+  position: fixed;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  z-index: 90;
+  max-width: min(420px, calc(100vw - 2rem));
+  pointer-events: none;
+}
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-sm);
+  border-left: 4px solid var(--brand-strong);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 12px 28px rgba(31, 63, 84, 0.18);
+  pointer-events: auto;
+  animation: notice-in 160ms ease-out;
+}
+
+.notice span {
+  flex: 1;
+  line-height: 1.4;
+}
+
+.notice-close {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.15rem;
+}
+
+.notice-close:hover,
+.notice-close:focus-visible {
+  color: var(--ink);
+}
+
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice {
+    animation: none;
   }
 }

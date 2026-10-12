@@ -1,3 +1,4 @@
+import secrets
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -19,6 +20,11 @@ ASSET_TYPES = [
     ("HDMITV", "HDMI CABLE TV"),
     ("R45", "R45 CABLE"),
     ("TEL", "TELEPHONE"),
+    ("MOBILE", "Mobile Phone"),
+    ("PRINTER", "Printer"),
+    ("CAMERA", "Camera"),
+    ("TV", "TV"),
+    ("SERVER", "Server"),
     ("DLINKCAT", "D LINK CABLE CAT"),
     ("NETCABLE", "NET CABLE"),
     ("RAM", "RAM"),
@@ -55,6 +61,49 @@ ASSET_TYPES = [
     ("OTHER", "Other"),
 ]
 
+# Default expected useful life (years) for hardware types. Applied only when the
+# seed creates a type, so an admin's later change or clearing is never overwritten.
+# Existing databases receive the same values once via sql/default_useful_life.sql.
+# Keep both lists in step.
+DEFAULT_USEFUL_LIFE_YEARS = {
+    "LAPTOP": Decimal("5.00"),
+    "DESKTOP": Decimal("5.00"),
+    "CPU": Decimal("5.00"),
+    "MONITOR": Decimal("7.00"),
+    "KEYBD": Decimal("3.00"),
+    "MOUSE": Decimal("3.00"),
+    "ROUTER": Decimal("5.00"),
+    "HDD": Decimal("5.00"),
+    "SSD": Decimal("5.00"),
+    "LAPBATT": Decimal("2.00"),
+}
+
+# Consumables start with lifecycle tracking off: no age, expected life or value checks.
+# Applied only when the seed creates a type. Existing databases receive the same
+# list once via sql/health_tracking.sql. Keep both lists in step.
+DEFAULT_UNTRACKED_TYPES = frozenset(
+    {
+        "PWRCABLE",
+        "HDMITV",
+        "R45",
+        "DLINKCAT",
+        "NETCABLE",
+        "VGA",
+        "ADAPTER",
+        "CHARGE",
+        "PS2PIN",
+        "PS3PIN",
+        "PSUGEN",
+        "PSU",
+        "MSOFFPP",
+        "WIN10PRO",
+        "DOORLOCK",
+        "CART2PK",
+        "TVFITBOX",
+        "POPESW",
+    }
+)
+
 RETIRED_TYPE_MERGES = (
     ("ADAPTER", "Adapter", ("ADAC5V", "ADAC12")),
     ("CHARGE", "CHARGE", ("LENVCHG",)),
@@ -62,11 +111,21 @@ RETIRED_TYPE_MERGES = (
 )
 
 
+def _new_asset_type(code: str, name: str) -> AssetType:
+    return AssetType(
+        code=code,
+        name=name,
+        is_active=True,
+        useful_life_years=DEFAULT_USEFUL_LIFE_YEARS.get(code),
+        track_lifecycle=code not in DEFAULT_UNTRACKED_TYPES,
+    )
+
+
 def _merge_retired_asset_types(db: Session) -> None:
     for keep_code, keep_name, old_codes in RETIRED_TYPE_MERGES:
         keep = db.query(AssetType).filter(AssetType.code == keep_code).first()
         if keep is None:
-            keep = AssetType(code=keep_code, name=keep_name, is_active=True)
+            keep = _new_asset_type(keep_code, keep_name)
             db.add(keep)
             db.flush()
         else:
@@ -85,26 +144,47 @@ def _merge_retired_asset_types(db: Session) -> None:
     db.flush()
 
 
+def _ensure_first_admin(db: Session, email: str, password: str) -> None:
+    """Create the bootstrap Admin only on a database that has no Admin at all.
+
+    A deleted or renamed bootstrap account is never recreated, so ADMIN_EMAIL and
+    ADMIN_PASSWORD cannot reopen a way in later. Without ADMIN_PASSWORD a random
+    temporary password is printed once.
+    """
+    if db.query(User).filter(User.role == "Admin").first():
+        return
+    if db.query(User).filter(User.email == email).first():
+        return
+    temporary = not password
+    if temporary:
+        password = secrets.token_urlsafe(12)
+    db.add(
+        User(
+            email=email,
+            full_name="IT Admin",
+            hashed_password=hash_password(password),
+            role="Admin",
+            permissions={},
+            is_active=True,
+        )
+    )
+    if temporary:
+        print(
+            f"[seed] Created Admin {email} with temporary password: {password}\n"
+            "[seed] Sign in and change it in Settings. It is not shown again."
+        )
+
+
 def run_seed(db: Session, with_demo: bool | None = None) -> None:
     settings = get_settings()
     if with_demo is None:
         with_demo = settings.seed_demo_data
 
-    if not db.query(User).filter(User.email == settings.admin_email).first():
-        db.add(
-            User(
-                email=settings.admin_email,
-                full_name="IT Admin",
-                hashed_password=hash_password(settings.admin_password),
-                role="Admin",
-                permissions={},
-                is_active=True,
-            )
-        )
+    _ensure_first_admin(db, settings.admin_email, settings.admin_password)
 
     for code, name in ASSET_TYPES:
         if not db.query(AssetType).filter(AssetType.code == code).first():
-            db.add(AssetType(code=code, name=name, is_active=True))
+            db.add(_new_asset_type(code, name))
 
     _merge_retired_asset_types(db)
     db.commit()

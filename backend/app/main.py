@@ -1,4 +1,5 @@
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,6 +12,9 @@ from app.core.database import SessionLocal, engine
 from app.routers import assets, auth, dashboard, employees, lifecycle, reports, users, vendors
 from app.schema_upgrade import apply_pending_schema
 from app.seed import run_seed
+from app.services.asset_health import sync_asset_health
+from app.services.health_scheduler import run_daily_health_sync
+from app.services.locations import sync_open_assignment_locations
 
 settings = get_settings()
 
@@ -19,8 +23,9 @@ DB_UNAVAILABLE_DETAIL = "Database is unavailable (503). PostgreSQL is not reacha
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # schema.sql creates a new database. Existing databases receive the SQL
-    # patches in backend/sql before seed, so new columns exist before any ORM query.
+    # schema.sql creates a new database. Existing databases receive SQL patches
+    # that do not yet have an Alembic revision. Lifecycle columns are owned by
+    # revision e8c1a4f2b7d9 and are not added here.
     try:
         apply_pending_schema(engine)
     except OperationalError:
@@ -32,6 +37,9 @@ async def lifespan(_: FastAPI):
         db = SessionLocal()
         try:
             run_seed(db)
+            # Silent baseline on first run, then records changes caused by time passing.
+            sync_asset_health(db)
+            sync_open_assignment_locations(db)
         except OperationalError:
             print(
                 f"[startup] Cannot reach PostgreSQL at {settings.db_host}:{settings.db_port}. "
@@ -39,7 +47,14 @@ async def lifespan(_: FastAPI):
             )
         finally:
             db.close()
-    yield
+    # Health changes caused only by time passing are recorded once a day.
+    health_task = asyncio.create_task(run_daily_health_sync(SessionLocal))
+    try:
+        yield
+    finally:
+        health_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await health_task
 
 
 app = FastAPI(title="Asset Tracking System", version="1.0.0", lifespan=lifespan)

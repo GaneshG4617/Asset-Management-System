@@ -1,0 +1,31 @@
+-- Allow REPAIR_CANCELLED history entries, written when an open repair is cancelled.
+-- A database whose history table never had this constraint is left without it.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'ck_asset_history_action'
+          AND pg_get_constraintdef(oid) NOT LIKE '%REPAIR_CANCELLED%'
+    ) THEN
+        ALTER TABLE asset_history DROP CONSTRAINT ck_asset_history_action;
+        ALTER TABLE asset_history ADD CONSTRAINT ck_asset_history_action CHECK (
+            action IN (
+                'PURCHASED',
+                'RECEIVED',
+                'ADDED_TO_INVENTORY',
+                'ASSIGNED',
+                'RETURNED',
+                'REASSIGNED',
+                'SENT_FOR_REPAIR',
+                'RECEIVED_FROM_REPAIR',
+                'REPAIR_CANCELLED',
+                'DUMPED',
+                'LOST',
+                'FOUND',
+                'UPDATED',
+                'HEALTH_CHANGED'
+            )
+        );
+    END IF;
+END
+$$;

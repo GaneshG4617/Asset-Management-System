@@ -1,3 +1,4 @@
+import secrets
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote_plus
@@ -6,6 +7,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _ENV_FILE = _BACKEND_DIR / ".env"
+_SECRET_FILE = _BACKEND_DIR / "data" / "secret_key"
+# Values shipped in code or .env.example. Anyone can read them, so they never sign tokens.
+_PLACEHOLDER_SECRETS = frozenset({"", "dev-secret-key", "change-me-to-a-long-random-string"})
 
 
 class Settings(BaseSettings):
@@ -22,10 +26,11 @@ class Settings(BaseSettings):
     db_user: str = "postgres"
     db_password: str = "postgres"
 
-    secret_key: str = "dev-secret-key"
+    secret_key: str = ""
     access_token_expire_minutes: int = 480
     admin_email: str = "admin@company.com"
-    admin_password: str = "admin123"
+    # Empty: the first admin gets a random temporary password printed at startup.
+    admin_password: str = ""
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     algorithm: str = "HS256"
     # When true, inserts sample employees/assets on first empty DB
@@ -59,6 +64,31 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
 
+def resolve_secret_key(configured: str, secret_file: Path = _SECRET_FILE) -> str:
+    """Use SECRET_KEY from .env, or a random key kept in backend/data when it is a placeholder.
+
+    The generated key is saved so tokens stay valid across restarts.
+    """
+    value = (configured or "").strip()
+    if value not in _PLACEHOLDER_SECRETS:
+        if len(value) < 32:
+            print("[config] SECRET_KEY is shorter than 32 characters. Use a long random value.")
+        return value
+    try:
+        saved = secret_file.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        saved = ""
+    if len(saved) >= 32:
+        return saved
+    generated = secrets.token_urlsafe(48)
+    secret_file.parent.mkdir(parents=True, exist_ok=True)
+    secret_file.write_text(generated, encoding="utf-8")
+    print(f"[config] SECRET_KEY is not set. Generated one and saved it to {secret_file}.")
+    return generated
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    settings = Settings()
+    settings.secret_key = resolve_secret_key(settings.secret_key)
+    return settings

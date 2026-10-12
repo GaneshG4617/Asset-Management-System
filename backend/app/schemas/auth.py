@@ -36,10 +36,6 @@ class PasswordReset(BaseModel):
     new_password: str = Field(min_length=6)
 
 
-class EmailExistsOut(BaseModel):
-    exists: bool = True
-
-
 class MessageOut(BaseModel):
     message: str
 
@@ -47,3 +43,10 @@ class MessageOut(BaseModel):
 class ResetTokenOut(BaseModel):
     reset_token: str
     message: str = "OTP verified"
+
+
+class PasswordChangedOut(BaseModel):
+    message: str
+    # Earlier tokens stop working after a password change; the caller keeps going with this one.
+    access_token: str
+    token_type: str = "bearer"

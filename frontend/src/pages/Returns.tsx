@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { assetSelectLabel, formatDisplayDate, todayIsoDate } from '../format';
@@ -10,9 +9,12 @@ import SearchableSelect from '../components/SearchableSelect';
 import { matchesSearch } from '../search';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, AssetReturn } from '../types';
+import ModuleLink from '../components/ModuleLink';
+import { useNotice } from '../notice/NoticeContext';
 
 export default function Returns() {
   const { canRead, canWrite } = useAuth();
+  const { notify } = useNotice();
   const canEdit = canWrite('returns');
   const [items, setItems] = useState<AssetReturn[]>([]);
   const [assigned, setAssigned] = useState<AssetListItem[]>([]);
@@ -24,7 +26,7 @@ export default function Returns() {
   async function load() {
     const [returns, assets] = await Promise.all([
       api<AssetReturn[]>('/api/returns'),
-      canRead('assets')
+      canRead('assets') || canWrite('returns')
         ? api<AssetListItem[]>('/api/assets?status=ASSIGNED')
         : Promise.resolve([] as AssetListItem[]),
     ]);
@@ -52,7 +54,7 @@ export default function Returns() {
     const fd = new FormData(e.currentTarget);
     setError('');
     try {
-      await api('/api/returns', {
+      const saved = await api<AssetReturn>('/api/returns', {
         method: 'POST',
         body: JSON.stringify({
           asset_id: Number(fd.get('asset_id')),
@@ -69,6 +71,7 @@ export default function Returns() {
       setShowForm(false);
       setAssetId('');
       await load();
+      notify(`${saved.asset_code} returned by ${saved.employee_name}. It is now available.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     }
@@ -171,7 +174,7 @@ export default function Returns() {
               visible.map((r) => (
                 <tr key={r.id}>
                   <td>
-                    <Link to={`/assets/${r.asset_id}`}>{r.asset_code}</Link>
+                    <ModuleLink module="assets" to={`/assets/${r.asset_id}`}>{r.asset_code}</ModuleLink>
                   </td>
                   <td>{r.employee_name}</td>
                   <td>{formatDisplayDate(r.return_date)}</td>

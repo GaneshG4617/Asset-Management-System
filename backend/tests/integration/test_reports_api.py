@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from app.models.asset import Asset, AssetType
+from app.models.employee import Employee
 from app.models.vendor import Vendor
 
 
@@ -31,6 +32,7 @@ def test_complete_assets_period_filters_and_download(
             "brand": "Lenovo",
             "model": "ThinkPad",
             "serial_number": "SN-REPORT-TODAY",
+            "location": "Pune Office",
             "purchase_date": today,
             "purchase_cost": "40000.00",
             "condition": "New",
@@ -53,10 +55,12 @@ def test_complete_assets_period_filters_and_download(
     assert available_asset.asset_code in all_codes
     assert created_code in all_codes
     created_row = next(row for row in all_rows_data if row["asset_code"] == created_code)
+    assert created_row["location"] == "Pune Office"
     assert created_row["ram"] == "16 GB DDR5"
     assert created_row["ssd"] == "512 GB SSD"
     assert created_row["generation"] == "13th Gen"
     available_row = next(row for row in all_rows_data if row["asset_code"] == available_asset.asset_code)
+    assert available_row["location"] == "Mumbai Office"
     assert available_row["ram"] == "16 GB DDR4"
     assert available_row["ssd"] == "512 GB SSD"
     assert available_row["generation"] == "13th Gen"
@@ -78,10 +82,152 @@ def test_complete_assets_period_filters_and_download(
     heading_row = [cell.value for cell in workbook.active[1]]
     assert heading_row[0] == "Asset ID"
     assert heading_row[4:7] == ["RAM", "SSD", "Generation"]
-    assert "Status" in heading_row
-    assert "Employee" in heading_row
+    assert heading_row[-2:] == ["Employee", "Location"]
+    assert list(created_row).index("location") == list(created_row).index("employee") + 1
     header_rgb = (workbook.active["A1"].font.color.rgb or "").upper()
     assert header_rgb.endswith("1F3F54")
+
+
+@pytest.mark.integration
+def test_employee_and_team_reports_place_location_beside_employee(
+    client: TestClient,
+    auth_headers: dict,
+    available_asset: Asset,
+    employee_a: Employee,
+    employee_c: Employee,
+):
+    assigned = client.post(
+        "/api/assignments",
+        headers=auth_headers,
+        json={
+            "asset_id": available_asset.id,
+            "kind": "team",
+            "team_department": "Engineering",
+            "member_ids": [employee_a.id, employee_c.id],
+            "assigned_date": date.today().isoformat(),
+        },
+    )
+    assert assigned.status_code == 201, assigned.text
+
+    by_employee = client.get("/api/reports/employee-assets?period=all", headers=auth_headers)
+    assert by_employee.status_code == 200, by_employee.text
+    employee_rows = [
+        row for row in by_employee.json() if row["asset_code"] == available_asset.asset_code
+    ]
+    assert employee_rows
+    for row in employee_rows:
+        keys = list(row)
+        assert keys[keys.index("department") + 1] == "location"
+        assert row["location"] == "Mumbai"
+
+    employee_download = client.get(
+        "/api/reports/employee-assets?period=all&format=xlsx",
+        headers=auth_headers,
+    )
+    assert employee_download.status_code == 200, employee_download.text
+    employee_headings = [
+        cell.value for cell in load_workbook(BytesIO(employee_download.content)).active[1]
+    ]
+    assert employee_headings[employee_headings.index("Department") + 1] == "Location"
+
+    by_team = client.get("/api/reports/team-assets?period=all", headers=auth_headers)
+    assert by_team.status_code == 200, by_team.text
+    team_row = next(row for row in by_team.json() if row["asset_code"] == available_asset.asset_code)
+    team_keys = list(team_row)
+    assert team_keys[team_keys.index("members") + 1] == "location"
+    assert team_row["location"] == "Mumbai"
+    assert employee_a.name in team_row["members"]
+    assert employee_c.name in team_row["members"]
+
+    team_download = client.get(
+        "/api/reports/team-assets?period=all&format=xlsx",
+        headers=auth_headers,
+    )
+    assert team_download.status_code == 200, team_download.text
+    team_headings = [cell.value for cell in load_workbook(BytesIO(team_download.content)).active[1]]
+    assert team_headings[team_headings.index("Members") + 1] == "Location"
+
+
+def _locations_for(client: TestClient, auth_headers: dict, path: str, asset_code: str) -> list[str]:
+    response = client.get(path, headers=auth_headers)
+    assert response.status_code == 200, response.text
+    return [row["location"] for row in response.json() if row["asset_code"] == asset_code]
+
+
+@pytest.mark.integration
+def test_report_location_follows_later_updates(
+    client: TestClient,
+    auth_headers: dict,
+    available_asset: Asset,
+    laptop_asset: Asset,
+    employee_a: Employee,
+    employee_c: Employee,
+):
+    assigned = client.post(
+        "/api/assignments",
+        headers=auth_headers,
+        json={
+            "asset_id": available_asset.id,
+            "employee_id": employee_a.id,
+            "assigned_date": date.today().isoformat(),
+        },
+    )
+    assert assigned.status_code == 201, assigned.text
+    team = client.post(
+        "/api/assignments",
+        headers=auth_headers,
+        json={
+            "asset_id": laptop_asset.id,
+            "kind": "team",
+            "team_department": "Engineering",
+            "member_ids": [employee_a.id, employee_c.id],
+            "assigned_date": date.today().isoformat(),
+        },
+    )
+    assert team.status_code == 201, team.text
+
+    assert _locations_for(
+        client, auth_headers, "/api/reports/complete-assets?period=all", available_asset.asset_code
+    ) == ["Mumbai"]
+    assert set(
+        _locations_for(
+            client, auth_headers, "/api/reports/employee-assets?period=all", available_asset.asset_code
+        )
+    ) == {"Mumbai"}
+    assert _locations_for(
+        client, auth_headers, "/api/reports/team-assets?period=all", laptop_asset.asset_code
+    ) == ["Mumbai"]
+    assert client.get(f"/api/assets/{available_asset.id}", headers=auth_headers).json()["location"] == "Mumbai"
+
+    kept = client.put(
+        f"/api/assets/{available_asset.id}",
+        headers=auth_headers,
+        json={"location": "Warehouse B"},
+    )
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["location"] == "Mumbai"
+    assert _locations_for(
+        client, auth_headers, "/api/reports/complete-assets?period=all", available_asset.asset_code
+    ) == ["Mumbai"]
+
+    moved_employee = client.put(
+        f"/api/employees/{employee_a.id}",
+        headers=auth_headers,
+        json={"location": "Pune HQ"},
+    )
+    assert moved_employee.status_code == 200, moved_employee.text
+    assert _locations_for(
+        client, auth_headers, "/api/reports/complete-assets?period=all", available_asset.asset_code
+    ) == ["Pune HQ"]
+    assert client.get(f"/api/assets/{available_asset.id}", headers=auth_headers).json()["location"] == "Pune HQ"
+    assert set(
+        _locations_for(
+            client, auth_headers, "/api/reports/employee-assets?period=all", laptop_asset.asset_code
+        )
+    ) == {"Pune HQ", "Mumbai"}
+    assert _locations_for(
+        client, auth_headers, "/api/reports/team-assets?period=all", laptop_asset.asset_code
+    ) == ["Pune HQ, Mumbai"]
 
 
 @pytest.mark.integration

@@ -2,8 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import require_read, require_write
-from app.models.asset import Asset, AssetAssignment, AssetReturn, AssetType, AssignmentMember
+from app.core.deps import require_read, require_read_or_write, require_write
+from app.models.asset import Asset, AssetAssignment, AssetType, AssignmentMember
 from app.models.employee import Employee
 from app.models.user import User
 from app.schemas.employee import (
@@ -14,9 +14,15 @@ from app.schemas.employee import (
     EmployeeOut,
     EmployeeUpdate,
 )
-from app.services.employees import detach_employee_from_history, employee_has_open_assignments
+from app.services.employees import employee_has_asset_history, employee_has_open_assignments
+from app.services.locations import clean_location, sync_assets_held_by
 from app.services.labels import format_asset_type_name
 router = APIRouter(prefix="/api/employees", tags=["employees"])
+
+EMPLOYEE_HAS_HISTORY = (
+    "This employee has asset history, so the record is kept. "
+    "Leave them Inactive: they cannot receive assets and their past assignments stay in reports."
+)
 
 
 @router.get("", response_model=list[EmployeeListOut])
@@ -25,7 +31,7 @@ def list_employees(
     status: str | None = None,
     department: str | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(require_read("employees")),
+    _: User = Depends(require_read_or_write("employees", "assignments")),
 ):
     query = db.query(Employee)
     if q:
@@ -200,8 +206,15 @@ def update_employee(
             status_code=400,
             detail="Return all assigned assets before setting this employee to Inactive.",
         )
+    if "location" in data:
+        data["location"] = clean_location(data["location"])[:100]
+        if not data["location"]:
+            raise HTTPException(status_code=400, detail="Location is required")
+    previous_location = clean_location(emp.location)
     for key, value in data.items():
         setattr(emp, key, value)
+    if "location" in data and clean_location(emp.location) != previous_location:
+        sync_assets_held_by(db, emp.id)
     db.commit()
     db.refresh(emp)
     return emp
@@ -229,9 +242,13 @@ def delete_employee(
             detail="Set this employee to Inactive before deleting them.",
         )
 
-    detach_employee_from_history(db, employee_id)
-    db.query(AssetReturn).filter(AssetReturn.employee_id == employee_id).delete()
-    db.query(AssignmentMember).filter(AssignmentMember.employee_id == employee_id).delete()
-    db.query(AssetAssignment).filter(AssetAssignment.employee_id == employee_id).delete()
+    # Custody records and history are never rewritten. An employee who held assets
+    # stays as Inactive so reports and timelines keep their name.
+    if employee_has_asset_history(db, employee_id):
+        raise HTTPException(
+            status_code=400,
+            detail=EMPLOYEE_HAS_HISTORY,
+        )
+
     db.delete(emp)
     db.commit()

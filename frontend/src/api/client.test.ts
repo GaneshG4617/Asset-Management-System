@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, login, logout } from './client';
+import { api, ApiError, login, logout, takeSessionEndedNote } from './client';
 
 function jsonResponse(body: unknown, init: { status?: number; contentType?: string } = {}) {
   const { status = 200, contentType = 'application/json' } = init;
@@ -71,6 +71,22 @@ describe('api()', () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 401 }));
     await expect(api('/api/assets')).rejects.toMatchObject({ status: 401 });
     expect(localStorage.getItem('token')).toBeNull();
+  });
+
+  it('leaves a one-time note for the login page when a signed-in session ends', async () => {
+    sessionStorage.clear();
+    localStorage.setItem('token', 'stale-token');
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await expect(api('/api/assets')).rejects.toMatchObject({ status: 401 });
+    expect(takeSessionEndedNote()).toBe(true);
+    expect(takeSessionEndedNote()).toBe(false);
+  });
+
+  it('leaves no note when nobody was signed in', async () => {
+    sessionStorage.clear();
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await expect(api('/api/assets')).rejects.toMatchObject({ status: 401 });
+    expect(takeSessionEndedNote()).toBe(false);
   });
 
   it('returns undefined for a 204 No Content response', async () => {

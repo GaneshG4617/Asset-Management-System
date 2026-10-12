@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { formatAssetTypeName, formatBrandModel, isOtherAssetType } from '../format';
 import { IconEdit, IconTrash } from '../components/icons';
+import ConfirmDialog from '../components/ConfirmDialog';
 import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
@@ -12,6 +13,15 @@ import TableRowLink from '../components/TableRowLink';
 import { matchesSearch } from '../search';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, AssetType, Vendor } from '../types';
+import { useNotice } from '../notice/NoticeContext';
+
+const HEALTH_OPTIONS = [
+  { value: '', label: 'All' },
+  { value: 'HEALTHY', label: 'Healthy' },
+  { value: 'ATTENTION', label: 'Attention' },
+  { value: 'CRITICAL', label: 'Critical' },
+  { value: 'OUT_OF_SERVICE', label: 'Out of service' },
+];
 
 function sortAssetTypes(types: AssetType[]) {
   const normal = types.filter((t) => !isOtherAssetType(t));
@@ -22,6 +32,7 @@ function sortAssetTypes(types: AssetType[]) {
 
 export default function Assets() {
   const { canRead, canWrite } = useAuth();
+  const { notify } = useNotice();
   const canEdit = canWrite('assets');
   const [params] = useSearchParams();
   const [items, setItems] = useState<AssetListItem[]>([]);
@@ -29,13 +40,18 @@ export default function Assets() {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [q, setQ] = useState('');
   const [status, setStatus] = useState(params.get('status') || '');
+  const [health, setHealth] = useState(params.get('health') || '');
   const [assetTypeId, setAssetTypeId] = useState('');
   const [vendorId, setVendorId] = useState('');
   const [error, setError] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<AssetListItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [manageTypes, setManageTypes] = useState(false);
   const [typeError, setTypeError] = useState('');
   const [removingTypeId, setRemovingTypeId] = useState<number | null>(null);
+  const [pendingTypeRemoval, setPendingTypeRemoval] = useState<AssetType | null>(null);
   const [savingLifeId, setSavingLifeId] = useState<number | null>(null);
+  const [savingTrackId, setSavingTrackId] = useState<number | null>(null);
   const [lifeDrafts, setLifeDrafts] = useState<Record<number, string>>({});
 
   async function loadTypes() {
@@ -52,11 +68,13 @@ export default function Assets() {
 
   useEffect(() => {
     setStatus(params.get('status') || '');
+    setHealth(params.get('health') || '');
   }, [params]);
 
   async function loadAssets() {
     const query = new URLSearchParams();
     if (status) query.set('status', status);
+    if (health) query.set('health', health);
     if (assetTypeId) query.set('asset_type_id', assetTypeId);
     if (vendorId) query.set('vendor_id', vendorId);
     const next = await api<AssetListItem[]>(`/api/assets?${query}`);
@@ -65,7 +83,7 @@ export default function Assets() {
 
   useEffect(() => {
     void loadAssets().catch((e) => setError(e.message));
-  }, [status, assetTypeId, vendorId]);
+  }, [status, health, assetTypeId, vendorId]);
 
   useSilentRefresh(() =>
     Promise.all([
@@ -77,15 +95,21 @@ export default function Assets() {
       .catch(() => undefined),
   );
 
-  async function onDelete(asset: AssetListItem) {
-    const ok = window.confirm(`Delete asset ${asset.asset_code} (${formatBrandModel(asset.brand, asset.model)})? This cannot be undone.`);
-    if (!ok) return;
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
     setError('');
     try {
-      await api(`/api/assets/${asset.id}`, { method: 'DELETE' });
+      await api(`/api/assets/${pendingDelete.id}`, { method: 'DELETE' });
+      const removed = pendingDelete.asset_code;
+      setPendingDelete(null);
       await loadAssets();
+      notify(`Asset ${removed} deleted.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete asset');
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -157,6 +181,11 @@ export default function Assets() {
         return next;
       });
       await loadTypes();
+      notify(
+        raw === ''
+          ? `Useful life cleared for ${formatAssetTypeName(type.name)}.`
+          : `Useful life for ${formatAssetTypeName(type.name)} set to ${raw} years.`,
+      );
     } catch (err) {
       setTypeError(err instanceof Error ? err.message : 'Failed to save useful life');
     } finally {
@@ -164,19 +193,35 @@ export default function Assets() {
     }
   }
 
+  async function saveTracking(type: AssetType, track: boolean) {
+    setTypeError('');
+    setSavingTrackId(type.id);
+    try {
+      await api(`/api/assets/types/${type.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ track_lifecycle: track }),
+      });
+      await Promise.all([loadTypes(), loadAssets()]);
+    } catch (err) {
+      setTypeError(err instanceof Error ? err.message : 'Failed to save lifecycle tracking');
+    } finally {
+      setSavingTrackId(null);
+    }
+  }
+
   async function removeType(type: AssetType) {
-    const name = formatAssetTypeName(type.name);
-    if (!window.confirm(`Remove ${name} from the type list?`)) return;
     setTypeError('');
     setRemovingTypeId(type.id);
     try {
       await api(`/api/assets/types/${type.id}`, { method: 'DELETE' });
       if (assetTypeId === String(type.id)) setAssetTypeId('');
       await loadTypes();
+      notify(`${formatAssetTypeName(type.name)} removed from the type list.`);
     } catch (err) {
       setTypeError(err instanceof Error ? err.message : 'Failed to remove type');
     } finally {
       setRemovingTypeId(null);
+      setPendingTypeRemoval(null);
     }
   }
 
@@ -224,6 +269,7 @@ export default function Assets() {
           ]}
           onChange={setStatus}
         />
+        <FilterMenu label="Health" value={health} options={HEALTH_OPTIONS} onChange={setHealth} />
         <FilterMenu
           label="Type"
           value={assetTypeId}
@@ -257,6 +303,7 @@ export default function Assets() {
                 <th>Asset</th>
                 <th>Type</th>
                 <th>Status</th>
+                <th>Health</th>
                 <th>Condition</th>
                 <th>Warranty</th>
                 <th>Assigned to</th>
@@ -267,7 +314,7 @@ export default function Assets() {
             <tbody>
               {visible.length === 0 ? (
                 <tr>
-                  <td colSpan={canEdit ? 8 : 7} className="muted">
+                  <td colSpan={canEdit ? 9 : 8} className="muted">
                     No assets found.
                   </td>
                 </tr>
@@ -284,6 +331,9 @@ export default function Assets() {
                     <td>
                       <StatusBadge status={a.status} />
                     </td>
+                    <td title={a.health_reason || undefined}>
+                      {a.health_status ? <StatusBadge status={a.health_status} /> : <span className="muted">—</span>}
+                    </td>
                     <td>
                       {a.condition ? <StatusBadge status={a.condition} /> : <span className="muted">—</span>}
                     </td>
@@ -299,7 +349,7 @@ export default function Assets() {
                     {canEdit ? (
                       <td className="col-actions">
                         <div className="table-actions">
-                          {a.status !== 'DUMPED' ? (
+                          {a.status !== 'DUMPED' && a.status !== 'LOST' ? (
                             <Link
                               className="icon-btn edit"
                               to={`/assets/${a.id}/edit`}
@@ -312,9 +362,15 @@ export default function Assets() {
                           <button
                             type="button"
                             className="icon-btn delete"
-                            title="Delete"
+                            title={
+                              a.can_delete === false
+                                ? 'This asset has been used, so its history is kept. Open it and use Dump to retire it.'
+                                : 'Delete'
+                            }
                             aria-label={`Delete ${a.asset_code}`}
-                            onClick={() => void onDelete(a)}
+                            // Only a definite "no" from the server greys this out; the server checks again on delete.
+                            disabled={a.can_delete === false}
+                            onClick={() => setPendingDelete(a)}
                           >
                             <IconTrash />
                           </button>
@@ -329,12 +385,44 @@ export default function Assets() {
         </div>
       </section>
 
+      {pendingDelete ? (
+        <div className="modal-backdrop" onClick={() => !deleting && setPendingDelete(null)}>
+          <div
+            className="modal confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="asset-delete-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="confirm-kicker">Asset Management</p>
+            <h3 id="asset-delete-title">Delete asset</h3>
+            <p>
+              Delete <strong>{pendingDelete.asset_code}</strong>
+              {formatBrandModel(pendingDelete.brand, pendingDelete.model)
+                ? ` (${formatBrandModel(pendingDelete.brand, pendingDelete.model)})`
+                : ''}
+              ? This asset has never been assigned, repaired or retired, so it can be removed as a record
+              added by mistake. This cannot be undone.
+            </p>
+            <div className="form-actions">
+              <button type="button" className="btn" disabled={deleting} onClick={() => setPendingDelete(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn danger" disabled={deleting} onClick={() => void confirmDelete()}>
+                {deleting ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {manageTypes ? (
         <div className="modal-backdrop" onClick={() => setManageTypes(false)}>
           <div className="modal type-manage-modal" onClick={(e) => e.stopPropagation()}>
             <h3>Asset types</h3>
             <p className="muted type-manage-hint">
               Set an optional useful life in years. Leave it blank when age should stay informational.
+              Switch off lifecycle tracking for consumables such as cables, so age and value are not checked.
               Remove a type only when no assets use it.
             </p>
             {typeError ? <div className="alert error">{typeError}</div> : null}
@@ -344,6 +432,7 @@ export default function Assets() {
                   <tr>
                     <th>Type</th>
                     <th>Useful life</th>
+                    <th>Track lifecycle</th>
                     <th>Assets</th>
                     <th></th>
                   </tr>
@@ -351,7 +440,7 @@ export default function Assets() {
                 <tbody>
                   {removableTypes.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="muted">
+                      <td colSpan={5} className="muted">
                         No types to manage.
                       </td>
                     </tr>
@@ -375,6 +464,15 @@ export default function Assets() {
                               }
                             />
                           </td>
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={`Track lifecycle for ${formatAssetTypeName(t.name)}`}
+                              checked={t.track_lifecycle !== false}
+                              disabled={savingTrackId === t.id}
+                              onChange={(e) => void saveTracking(t, e.target.checked)}
+                            />
+                          </td>
                           <td>{t.asset_count ?? 0}</td>
                           <td>
                             {lifeChanged(t) ? (
@@ -394,7 +492,7 @@ export default function Assets() {
                                 type="button"
                                 className="btn danger compact"
                                 disabled={removingTypeId === t.id}
-                                onClick={() => void removeType(t)}
+                                onClick={() => setPendingTypeRemoval(t)}
                               >
                                 {removingTypeId === t.id ? 'Removing…' : 'Remove'}
                               </button>
@@ -414,6 +512,23 @@ export default function Assets() {
             </div>
           </div>
         </div>
+      ) : null}
+
+      {pendingTypeRemoval ? (
+        <ConfirmDialog
+          title="Remove asset type"
+          confirmLabel="Remove type"
+          busyLabel="Removing…"
+          busy={removingTypeId === pendingTypeRemoval.id}
+          onConfirm={() => void removeType(pendingTypeRemoval)}
+          onCancel={() => setPendingTypeRemoval(null)}
+        >
+          <p>
+            Remove <strong>{formatAssetTypeName(pendingTypeRemoval.name)}</strong> from the type list? No asset
+            uses it, so nothing else changes. It stops appearing as a choice when adding assets; entering the same
+            name as a custom type later brings it back.
+          </p>
+        </ConfirmDialog>
       ) : null}
     </div>
   );

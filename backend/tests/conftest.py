@@ -92,6 +92,23 @@ def _drop_reporting_views() -> None:
         conn.exec_driver_sql("DROP VIEW IF EXISTS v_current_assignments")
 
 
+@pytest.fixture(autouse=True)
+def _reset_attempt_limits() -> Generator[None, None, None]:
+    """Sign-in and reset counters are per process; each test starts with none."""
+    from app.services.password_reset import RESEND_PER_EMAIL
+    from app.services.rate_limit import ALL_LIMITERS
+
+    for limiter in (*ALL_LIMITERS, RESEND_PER_EMAIL):
+        limiter.clear()
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _mail_configured(monkeypatch) -> None:
+    """Reset codes need SMTP settings; tests replace the sender, so never send real mail."""
+    monkeypatch.setattr("app.services.password_reset.mail_configured", lambda: True)
+
+
 @pytest.fixture
 def db() -> Generator[Session, None, None]:
     """SQLAlchemy session bound to the test database (clean slate each test)."""

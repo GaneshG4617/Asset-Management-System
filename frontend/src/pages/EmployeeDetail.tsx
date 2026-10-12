@@ -6,6 +6,7 @@ import StatusBadge from '../components/StatusBadge';
 import { assignedAssetTypeName, formatBrandModel, formatDisplayDate } from '../format';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { EmployeeDetail as EmployeeDetailType } from '../types';
+import ModuleLink from '../components/ModuleLink';
 
 export default function EmployeeDetail() {
   const { id } = useParams();
@@ -83,7 +84,7 @@ export default function EmployeeDetail() {
                 {emp.assigned_assets.map((a) => (
                   <tr key={a.asset_id}>
                     <td>
-                      <Link to={`/assets/${a.asset_id}`}>{a.asset_code}</Link>
+                      <ModuleLink module="assets" to={`/assets/${a.asset_id}`}>{a.asset_code}</ModuleLink>
                       <div className="muted">
                         {[assignedAssetTypeName(a), formatBrandModel(a.brand, a.model)]
                           .filter(Boolean)

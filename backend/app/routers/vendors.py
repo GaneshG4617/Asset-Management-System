@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import require_read, require_write
+from app.core.deps import require_read, require_read_or_write, require_write
 from app.models.asset import Asset, AssetHistory, AssetType
 from app.models.user import User
 from app.models.vendor import Vendor
@@ -27,7 +27,7 @@ def list_vendors(
     q: str | None = Query(None),
     status: str | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(require_read("vendors")),
+    _: User = Depends(require_read_or_write("vendors", "repairs")),
 ):
     query = db.query(Vendor)
     if q:

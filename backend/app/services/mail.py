@@ -8,9 +8,14 @@ class MailError(Exception):
     """Raised when SMTP is missing or the message cannot be sent."""
 
 
+def mail_configured() -> bool:
+    settings = get_settings()
+    return bool(settings.smtp_user and settings.smtp_password)
+
+
 def send_email(to: str, subject: str, body: str) -> None:
     settings = get_settings()
-    if not settings.smtp_user or not settings.smtp_password:
+    if not mail_configured():
         raise MailError("SMTP is not configured")
 
     message = EmailMessage()
