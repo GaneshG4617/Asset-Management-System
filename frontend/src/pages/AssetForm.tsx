@@ -105,7 +105,14 @@ const GPU_OPTIONS = ['Integrated', 'Intel Iris Xe', 'NVIDIA GeForce GTX', 'NVIDI
 const GPU_MEMORY_OPTIONS = ['Shared', '2 GB', '4 GB', '6 GB', '8 GB', '12 GB', '16 GB'];
 const OS_OPTIONS = ['Windows 10', 'Windows 10 Pro', 'Windows 11', 'Windows 11 Pro', 'Ubuntu', 'macOS'];
 const LAPTOP_SCREEN_OPTIONS = ['13 inch', '14 inch', '15.6 inch', '16 inch', '17 inch'];
+const PHONE_SCREEN_OPTIONS = ['5.5 inch', '6.1 inch', '6.5 inch', '6.7 inch', '6.8 inch'];
+const PHONE_RAM_OPTIONS = ['4 GB', '6 GB', '8 GB', '12 GB'];
+const PHONE_OS_OPTIONS = ['Android', 'iOS'];
+const PHONE_NETWORK_OPTIONS = ['4G', '5G', '4G + Wi-Fi', '5G + Wi-Fi'];
 const DESKTOP_SCREEN_OPTIONS = ['19 inch', '21.5 inch', '22 inch', '24 inch', '27 inch', '32 inch'];
+const TV_SCREEN_OPTIONS = ['32 inch', '43 inch', '50 inch', '55 inch', '65 inch', '75 inch'];
+const SERVER_RAM_OPTIONS = ['16 GB', '32 GB', '64 GB', '128 GB', '256 GB'];
+const SERVER_OS_OPTIONS = ['Windows Server 2019', 'Windows Server 2022', 'Ubuntu Server', 'VMware ESXi'];
 const RESOLUTION_OPTIONS = ['1366x768', '1920x1080', '2560x1440', '3840x2160'];
 const PANEL_OPTIONS = ['IPS', 'VA', 'TN', 'OLED'];
 const CONNECTION_OPTIONS = ['Wired', 'Wireless', 'Bluetooth'];
@@ -316,7 +323,117 @@ function profileFor(code: string | undefined): TypeProfile {
           { key: 'length', label: 'Cable length' },
         ],
       };
+    case 'MOBILE':
+      return {
+        heading: 'Mobile phone specifications',
+        brandLabel: 'Brand',
+        modelLabel: 'Model',
+        serialLabel: 'IMEI / serial number',
+        help: 'Use the IMEI as the serial number when the phone has one.',
+        specs: [
+          { key: 'operating_system', label: 'Operating system', options: PHONE_OS_OPTIONS },
+          { key: 'storage', label: 'Storage', options: STORAGE_SIZE_OPTIONS },
+          { key: 'ram', label: 'RAM', options: PHONE_RAM_OPTIONS },
+          { key: 'screen_size', label: 'Screen size', options: PHONE_SCREEN_OPTIONS },
+          { key: 'connection_type', label: 'Network', options: PHONE_NETWORK_OPTIONS },
+        ],
+      };
     case 'TEL':
+      return {
+        heading: 'Telephone specifications',
+        brandLabel: 'Brand',
+        modelLabel: 'Model',
+        serialLabel: 'Serial number',
+        specs: [
+          {
+            key: 'connection_type',
+            label: 'Phone type',
+            options: ['Landline', 'Cordless', 'VoIP', 'IP phone'],
+          },
+          { key: 'interface', label: 'Line type', options: ['Analog', 'Digital', 'SIP', 'DECT'] },
+          { key: 'ports', label: 'Lines', options: ['1 line', '2 lines', '4 lines'] },
+        ],
+      };
+    case 'CAMERA':
+      return {
+        heading: 'Camera specifications',
+        brandLabel: 'Brand',
+        modelLabel: 'Model',
+        serialLabel: 'Serial number',
+        specs: [
+          {
+            key: 'camera_type',
+            label: 'Camera type',
+            options: ['DSLR', 'Mirrorless', 'Webcam', 'CCTV', 'IP camera', 'Action'],
+          },
+          { key: 'resolution', label: 'Resolution', options: ['720p', '1080p', '2K', '4K', '8MP', '12MP'] },
+          {
+            key: 'connection_type',
+            label: 'Connection',
+            options: ['USB', 'Wi-Fi', 'PoE', 'Wired', 'Wireless'],
+          },
+          { key: 'storage_type', label: 'Storage', options: ['SD card', 'Internal', 'NVR', 'None'] },
+        ],
+      };
+    case 'TV':
+      return {
+        heading: 'TV specifications',
+        brandLabel: 'Brand',
+        modelLabel: 'Model',
+        serialLabel: 'Serial number',
+        specs: [
+          { key: 'screen_size', label: 'Screen size', options: TV_SCREEN_OPTIONS },
+          { key: 'resolution', label: 'Resolution', options: ['1366x768', '1920x1080', '3840x2160', '4K'] },
+          { key: 'panel_type', label: 'Panel type', options: ['LED', 'QLED', 'OLED', 'LCD'] },
+          {
+            key: 'smart_platform',
+            label: 'Smart platform',
+            options: ['Android TV', 'Google TV', 'webOS', 'Tizen', 'Non-smart'],
+          },
+        ],
+      };
+    case 'SERVER':
+      return {
+        heading: 'Server specifications',
+        brandLabel: 'Brand',
+        modelLabel: 'Model',
+        serialLabel: 'Service tag / serial number',
+        specs: [
+          { key: 'processor', label: 'Processor', options: PROCESSOR_OPTIONS },
+          { key: 'generation', label: 'Generation', options: GENERATION_OPTIONS },
+          { key: 'ram', label: 'RAM', options: SERVER_RAM_OPTIONS },
+          { key: 'ram_type', label: 'RAM type', options: RAM_TYPE_OPTIONS },
+          { key: 'storage', label: 'Storage', options: ['512 GB', '1 TB', '2 TB', '4 TB', '8 TB'] },
+          { key: 'storage_type', label: 'Storage type', options: ['SSD', 'HDD', 'NVMe', 'RAID'] },
+          { key: 'operating_system', label: 'Operating system', options: SERVER_OS_OPTIONS },
+          {
+            key: 'form_factor',
+            label: 'Form factor',
+            options: ['Rack 1U', 'Rack 2U', 'Rack 4U', 'Tower'],
+          },
+        ],
+      };
+    case 'PRINTER':
+      return {
+        heading: 'Printer specifications',
+        brandLabel: 'Brand',
+        modelLabel: 'Model',
+        serialLabel: 'Serial number',
+        specs: [
+          {
+            key: 'print_type',
+            label: 'Printer type',
+            options: ['Laser', 'Inkjet', 'Thermal', 'Multifunction'],
+          },
+          { key: 'color_mode', label: 'Color', options: ['Color', 'Monochrome'] },
+          { key: 'paper_size', label: 'Paper size', options: ['A4', 'A3', 'A4 / A3', 'Legal'] },
+          {
+            key: 'connection_type',
+            label: 'Connection',
+            options: ['USB', 'Ethernet', 'Wi-Fi', 'USB + Wi-Fi', 'USB + Ethernet'],
+          },
+        ],
+      };
     case 'JIOBOX':
     case 'TVFITBOX':
     case 'SPKTV':
@@ -492,7 +609,7 @@ export default function AssetForm() {
     in_service_date: '',
     manufacturing_date: '',
     location: '',
-    condition: 'Refurbished',
+    condition: '',
   });
   const [specs, setSpecs] = useState<Record<string, string>>({});
 
@@ -531,7 +648,7 @@ export default function AssetForm() {
             in_service_date: asset.in_service_date ? asset.in_service_date.slice(0, 10) : '',
             manufacturing_date: asset.manufacturing_date ? asset.manufacturing_date.slice(0, 10) : '',
             location: asset.location || '',
-            condition: asset.condition || 'Refurbished',
+            condition: asset.condition || '',
           });
           setNotes(asset.notes || '');
           setWarrantyMonths(asset.warranty_months != null ? String(asset.warranty_months) : '');
@@ -720,6 +837,10 @@ export default function AssetForm() {
     }
     if (!editingId && isOtherType && !customTypeName.trim()) {
       setError('Please enter the asset type name');
+      return;
+    }
+    if (!form.condition) {
+      setError('Please select a condition');
       return;
     }
     setSaving(true);
@@ -972,9 +1093,11 @@ export default function AssetForm() {
             <label>
               Condition
               <select
+                required
                 value={form.condition}
                 onChange={(e) => setForm({ ...form, condition: e.target.value })}
               >
+                <option value="">Select condition</option>
                 <option>New</option>
                 <option>Refurbished</option>
                 <option>Fair</option>
