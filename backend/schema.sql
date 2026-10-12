@@ -12,9 +12,12 @@
 --      mistake (no assignment, repair, return or lifecycle event) may be deleted.
 --   4. At most ONE active assignment per asset (returned_date IS NULL)
 --
--- Usage:
+-- Usage (fresh database only):
 --   CREATE DATABASE asset_tracking;
 --   psql -U postgres -d asset_tracking -f backend/schema.sql
+-- This snapshot already includes lifecycle columns. It does not write
+-- alembic_version. Do not replay historical Alembic revisions on top of it.
+-- An existing database is upgraded only with `alembic upgrade head`.
 -- =============================================================================
 
 BEGIN;

@@ -3,6 +3,9 @@
 An existing database created from an older schema.sql does not gain new columns
 until those patches run. Startup applies them so seed and request queries do not
 fail with "column does not exist".
+
+Lifecycle columns are not in this list. Alembic revision e8c1a4f2b7d9 owns
+useful_life_years, the useful-life check, and the three asset date columns.
 """
 
 from __future__ import annotations
@@ -17,7 +20,6 @@ SQL_DIR = Path(__file__).resolve().parent.parent / "sql"
 # reporting views, so it stays a manual patch instead of running on every start.
 PATCH_FILES = (
     "add_warranty_attachments.sql",
-    "add_asset_lifecycle.sql",
     "allow_asset_delete.sql",
     "default_useful_life.sql",
     "health_tracking.sql",

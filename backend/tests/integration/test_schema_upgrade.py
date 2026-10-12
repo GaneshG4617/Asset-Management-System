@@ -14,12 +14,10 @@ from tests.conftest import engine
 
 
 @pytest.mark.integration
-def test_pending_schema_adds_lifecycle_columns_and_can_run_again(db: Session):
-    db.execute(text("ALTER TABLE asset_types DROP COLUMN IF EXISTS useful_life_years"))
-    db.execute(text("ALTER TABLE assets DROP COLUMN IF EXISTS first_active_date"))
-    db.execute(text("ALTER TABLE assets DROP COLUMN IF EXISTS in_service_date"))
-    db.execute(text("ALTER TABLE assets DROP COLUMN IF EXISTS manufacturing_date"))
-    db.commit()
+def test_startup_leaves_lifecycle_columns_to_alembic(db: Session):
+    from app.schema_upgrade import PATCH_FILES
+
+    assert "add_asset_lifecycle.sql" not in PATCH_FILES
 
     first = apply_pending_schema(engine)
     second = apply_pending_schema(engine)
@@ -44,7 +42,7 @@ def test_pending_schema_adds_lifecycle_columns_and_can_run_again(db: Session):
         "manufacturing_date",
     }
     assert first == second
-    assert "add_asset_lifecycle.sql" in second
+    assert "add_asset_lifecycle.sql" not in second
 
 
 @pytest.mark.integration

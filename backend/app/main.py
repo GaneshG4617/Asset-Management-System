@@ -23,8 +23,9 @@ DB_UNAVAILABLE_DETAIL = "Database is unavailable (503). PostgreSQL is not reacha
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # schema.sql creates a new database. Existing databases receive the SQL
-    # patches in backend/sql before seed, so new columns exist before any ORM query.
+    # schema.sql creates a new database. Existing databases receive SQL patches
+    # that do not yet have an Alembic revision. Lifecycle columns are owned by
+    # revision e8c1a4f2b7d9 and are not added here.
     try:
         apply_pending_schema(engine)
     except OperationalError:

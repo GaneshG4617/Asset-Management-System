@@ -1,0 +1,64 @@
+"""Revision graph and useful-life check comparison, without a database."""
+
+from __future__ import annotations
+
+import importlib.util
+import re
+from pathlib import Path
+
+import pytest
+
+BACKEND = Path(__file__).resolve().parents[2]
+VERSIONS = BACKEND / "alembic" / "versions"
+REVISION_RE = re.compile(r"^revision:\s*str\s*=\s*['\"]([^'\"]+)['\"]", re.M)
+DOWN_RE = re.compile(
+    r"^down_revision:\s*Union\[str,\s*None\]\s*=\s*(None|['\"][^'\"]+['\"])",
+    re.M,
+)
+
+
+def _load_revision():
+    path = VERSIONS / "e8c1a4f2b7d9_add_asset_lifecycle_dates.py"
+    spec = importlib.util.spec_from_file_location("lifecycle_revision", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def _graph() -> dict[str, str | None]:
+    graph: dict[str, str | None] = {}
+    for path in sorted(VERSIONS.glob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        revision = REVISION_RE.search(text)
+        parent = DOWN_RE.search(text)
+        assert revision is not None, path.name
+        assert parent is not None, path.name
+        raw_parent = parent.group(1)
+        graph[revision.group(1)] = None if raw_parent == "None" else raw_parent.strip("'\"")
+    return graph
+
+
+@pytest.mark.unit
+def test_migration_chain_has_one_head():
+    graph = _graph()
+    parents = {parent for parent in graph.values() if parent is not None}
+    heads = sorted(revision for revision in graph if revision not in parents)
+    roots = sorted(revision for revision, parent in graph.items() if parent is None)
+
+    assert roots == ["d46e993fafa9"]
+    assert heads == ["e8c1a4f2b7d9"]
+    assert graph["e8c1a4f2b7d9"] == "d3e9a5b2c7f4"
+    assert parents <= set(graph)
+
+
+@pytest.mark.unit
+def test_postgres_check_text_matches_the_required_predicate():
+    normalize = _load_revision().normalize_check_definition
+    stored = "CHECK (((useful_life_years IS NULL) OR (useful_life_years > (0)::numeric)))"
+    written = "CHECK (useful_life_years IS NULL OR useful_life_years > 0)"
+
+    assert normalize(stored) == "useful_life_years is null or useful_life_years > 0"
+    assert normalize(written) == normalize(stored)
+    assert normalize("CHECK (useful_life_years IS NULL OR useful_life_years >= 0)") != normalize(stored)
+    assert normalize("CHECK (useful_life_years > 0)") != normalize(stored)

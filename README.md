@@ -38,7 +38,7 @@ Schema file: [`backend/schema.sql`](backend/schema.sql)
 
 This creates tables, constraints, indexes, triggers (immutable history, `updated_at`), lookup data for asset types, and reporting views.
 
-**Important:** Run `schema.sql` on an empty database before starting the API. Startup does not create the original tables. When the tables already exist, startup applies the idempotent patches in [`backend/sql`](backend/sql) before it seeds data, so an older database picks up new columns such as useful life and lifecycle dates without a manual SQL step.
+**Important:** Run `schema.sql` on an empty database before starting the API. Startup does not create the original tables. When the tables already exist, startup applies the remaining idempotent patches in [`backend/sql`](backend/sql) before it seeds data. Useful life and lifecycle dates are not among those patches. An existing database gets them from Alembic revision `e8c1a4f2b7d9` by running `alembic upgrade head` from the `backend` directory.
 
 ## Quick start
 
@@ -102,7 +102,7 @@ Same app as local Windows: GitHub for the code, PostgreSQL on the VM, `node star
 
 1. Install Node.js, Python 3.11+, and PostgreSQL.
 2. Clone this repo.
-3. Create database `asset_tracking`, then run `schema.sql` once on that empty database (see PostgreSQL setup above). If the database already has data, start the app as usual. Startup applies the patches in `backend/sql` and does not require re-running `schema.sql`.
+3. Create database `asset_tracking`, then run `schema.sql` once on that empty database (see PostgreSQL setup above). If the database already has data and an `alembic_version` row, do not run `schema.sql` again. From `backend`, run `alembic upgrade head` with the virtualenv Alembic before relying on a new release.
 4. Copy `backend/.env.example` to `backend/.env` if needed (or let the start script copy it). Set `DB_*`, a long random `SECRET_KEY`, `ADMIN_PASSWORD` (or use the printed temporary password), and `SEED_DEMO_DATA=false`. If Postgres already runs on another reachable host, set `DB_HOST` to that host instead of installing Postgres on the VM.
 5. From the repo root on the VM:
 
@@ -150,6 +150,9 @@ backend/alembic/      # migrations
 frontend/src/         # React UI
 ```
 
-## Schema source of truth
+## Schema changes
 
-Use [`backend/schema.sql`](backend/schema.sql) for all table creation. Alembic remains available for later incremental migrations if needed.
+- Fresh empty database: [`backend/schema.sql`](backend/schema.sql) once. This file is a snapshot and does not record an Alembic revision. Do not run `alembic upgrade head` from the base revision on that database.
+- Existing database: `alembic upgrade head` from the `backend` directory is the only supported schema upgrade. Do not apply `schema.sql` again.
+- New columns belong in an Alembic revision and, when a fresh install must have them immediately, in `schema.sql` as well. Do not also add them to the startup list in `backend/app/schema_upgrade.py`.
+- Startup still applies older SQL patches that have no Alembic revision, plus one-time seed data such as default useful life. Those patches must stay idempotent.

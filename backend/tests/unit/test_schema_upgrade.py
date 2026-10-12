@@ -35,6 +35,11 @@ def test_transaction_wrappers_are_not_executed_as_statements():
 
 
 @pytest.mark.unit
+def test_lifecycle_columns_are_not_created_by_startup():
+    assert "add_asset_lifecycle.sql" not in PATCH_FILES
+
+
+@pytest.mark.unit
 def test_every_startup_patch_file_exists():
     for name in PATCH_FILES:
         path = Path(SQL_DIR / name)
