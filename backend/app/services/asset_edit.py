@@ -7,6 +7,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from app.models.asset import Asset, AssetSpecification
 from app.schemas.asset import AssetUpdate
 from app.services.history import append_history
+from app.services.locations import holder_place, open_assignment, people_for_assignment
 from app.services.vendors import require_purchasable_vendor
 from app.services.warranty import apply_warranty
 
@@ -83,6 +84,9 @@ def persist_asset_edit(db: Session, asset_id: int, body: AssetUpdate, performed_
     for key in ("location", "notes"):
         if key in data and isinstance(data[key], str):
             data[key] = data[key].strip() or None
+    holder = holder_place(people_for_assignment(open_assignment(db, asset.id)))
+    if holder:
+        data["location"] = holder
 
     changed: list[str] = []
     for key in ASSET_FIELDS:

@@ -955,7 +955,19 @@ export default function AssetForm() {
             </label>
             <label>
               Location
-              <input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
+              <input
+                value={form.location}
+                onChange={(e) => setForm({ ...form, location: e.target.value })}
+                disabled={Boolean(existing?.current_assignment)}
+                title={
+                  existing?.current_assignment
+                    ? "This is the assigned employee's location"
+                    : undefined
+                }
+              />
+              {existing?.current_assignment ? (
+                <span className="muted">Same as the assigned employee's location.</span>
+              ) : null}
             </label>
             <label>
               Condition

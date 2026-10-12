@@ -15,6 +15,7 @@ from app.schemas.employee import (
     EmployeeUpdate,
 )
 from app.services.employees import detach_employee_from_history, employee_has_open_assignments
+from app.services.locations import clean_location, sync_assets_held_by
 from app.services.labels import format_asset_type_name
 router = APIRouter(prefix="/api/employees", tags=["employees"])
 
@@ -200,8 +201,15 @@ def update_employee(
             status_code=400,
             detail="Return all assigned assets before setting this employee to Inactive.",
         )
+    if "location" in data:
+        data["location"] = clean_location(data["location"])[:100]
+        if not data["location"]:
+            raise HTTPException(status_code=400, detail="Location is required")
+    previous_location = clean_location(emp.location)
     for key, value in data.items():
         setattr(emp, key, value)
+    if "location" in data and clean_location(emp.location) != previous_location:
+        sync_assets_held_by(db, emp.id)
     db.commit()
     db.refresh(emp)
     return emp

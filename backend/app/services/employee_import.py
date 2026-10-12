@@ -8,6 +8,7 @@ from openpyxl import load_workbook
 from sqlalchemy.orm import Session
 
 from app.models.employee import Employee
+from app.services.locations import clean_location, sync_assets_held_by
 
 _INVALID_EMAILS = {"", "not yet created", "none", "na", "n/a", "-"}
 _DATE_FORMATS = ("%d %b %Y", "%d %B %Y", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y")
@@ -99,6 +100,7 @@ def import_active_employees(db: Session, path: Path | None = None) -> dict[str, 
     inserted = 0
     updated = 0
     skipped = 0
+    location_changed_ids: list[int] = []
     seen_codes: set[str] = set()
     seen_emails: set[str] = set()
 
@@ -118,8 +120,11 @@ def import_active_employees(db: Session, path: Path | None = None) -> dict[str, 
                 continue
             old_code = match.employee_code.lower()
             old_email = match.email.lower()
+            previous_location = clean_location(match.location)
             for key, value in row.items():
                 setattr(match, key, value)
+            if clean_location(match.location) != previous_location:
+                location_changed_ids.append(match.id)
             existing_by_code.pop(old_code, None)
             existing_by_email.pop(old_email, None)
             existing_by_code[code_key] = match
@@ -136,5 +141,7 @@ def import_active_employees(db: Session, path: Path | None = None) -> dict[str, 
         seen_emails.add(email_key)
 
     if inserted or updated:
+        for employee_id in location_changed_ids:
+            sync_assets_held_by(db, employee_id)
         db.commit()
     return {"inserted": inserted, "updated": updated, "skipped": skipped, "total": len(rows)}

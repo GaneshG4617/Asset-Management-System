@@ -11,6 +11,7 @@ from app.core.database import SessionLocal, engine
 from app.routers import assets, auth, dashboard, employees, lifecycle, reports, users, vendors
 from app.schema_upgrade import apply_pending_schema
 from app.seed import run_seed
+from app.services.locations import sync_open_assignment_locations
 
 settings = get_settings()
 
@@ -32,6 +33,7 @@ async def lifespan(_: FastAPI):
         db = SessionLocal()
         try:
             run_seed(db)
+            sync_open_assignment_locations(db)
         except OperationalError:
             print(
                 f"[startup] Cannot reach PostgreSQL at {settings.db_host}:{settings.db_port}. "
