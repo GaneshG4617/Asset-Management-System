@@ -12,6 +12,8 @@ from app.routers.reports import (
     _pdf_bytes,
     _pdf_col_widths,
     _ram_cell,
+    _report_health,
+    _spec_details,
     _ssd_cell,
     _xlsx_bytes,
     _xlsx_col_width,
@@ -117,3 +119,26 @@ def test_pdf_gives_spec_columns_room_for_one_line():
     assert ram_width >= 62
     assert ssd_width >= 62
     assert abs(sum(widths) - 700) < 1
+
+
+@pytest.mark.unit
+def test_spec_details_keeps_type_specific_fields():
+    spec = SimpleNamespace(
+        connection_type="USB",
+        other_details={"connection_type": "Wi-Fi", "print_type": "Laser", "color_mode": " Color "},
+    )
+    details = _spec_details(SimpleNamespace(specification=spec))
+    assert details["connection_type"] == "USB"
+    assert details["print_type"] == "Laser"
+    assert details["color_mode"] == "Color"
+    assert "ram" not in details
+    assert _spec_details(SimpleNamespace(specification=None)) == {}
+
+
+@pytest.mark.unit
+def test_report_health_follows_track_lifecycle():
+    tracked = SimpleNamespace(asset_type=SimpleNamespace(track_lifecycle=True))
+    untracked = SimpleNamespace(asset_type=SimpleNamespace(track_lifecycle=False))
+    assert _report_health(tracked, "HEALTHY") == "Healthy"
+    assert _report_health(untracked, "HEALTHY") == ""
+    assert _report_health(SimpleNamespace(asset_type=None), "CRITICAL") == ""

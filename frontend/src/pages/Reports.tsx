@@ -5,6 +5,7 @@ import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
 import { formatAssetTypeName, isOtherAssetType } from '../format';
+import { profileFor } from './AssetForm';
 import { matchesSearch } from '../search';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetType } from '../types';
@@ -26,6 +27,111 @@ function columnLabel(name: string) {
     generation: 'Generation',
   };
   return labels[name] ?? name.replaceAll('_', ' ');
+}
+
+type ReportRow = {
+  spec_details?: Record<string, string>;
+  [key: string]: string | Record<string, string> | undefined;
+};
+
+const GENERIC_SPEC_COLUMNS = new Set(['ram', 'ssd', 'generation']);
+
+function profileFields(code: string) {
+  const profile = profileFor(code);
+  const fields: { key: string; label: string; section?: string }[] = [];
+  const seen = new Set<string>();
+  const add = (field: { key: string; label: string }, section?: string) => {
+    if (seen.has(field.key)) return;
+    seen.add(field.key);
+    fields.push({ key: field.key, label: field.label, section });
+  };
+  for (const field of profile.specs) add(field);
+  for (const section of profile.sections ?? []) {
+    for (const field of section.fields) add(field, section.heading);
+  }
+  return fields;
+}
+
+function headerFor(name: string, code?: string) {
+  if (!code) return columnLabel(name);
+  const profile = profileFor(code);
+  if (name === 'brand') return profile.brandLabel;
+  if (name === 'model') return profile.modelLabel;
+  if (name === 'serial_number') return profile.serialLabel;
+  const fields = profileFields(code);
+  const field = fields.find((item) => item.key === name);
+  if (!field) return columnLabel(name);
+  const shared = fields.filter((item) => item.label === field.label);
+  if (shared.length > 1 && field.section) return `${field.section} ${field.label.toLowerCase()}`;
+  return field.label;
+}
+
+/** Columns that stay on a type-specific report. Dates, cost, and calculated value do not. */
+const TYPED_CONTEXT_COLUMNS = new Set([
+  'asset_code',
+  'asset_type',
+  'brand',
+  'model',
+  'serial_number',
+  'vendor',
+  'status',
+  'health',
+  'employee',
+  'employee_code',
+  'employee_name',
+  'department',
+  'location',
+  'team',
+  'members',
+  'member_count',
+  'assignment_type',
+  'dump_reason',
+]);
+
+function columnsForType(base: string[], code?: string) {
+  if (!code) return base;
+  const fields = profileFields(code).map((field) => field.key);
+  const context = base.filter((key) => TYPED_CONTEXT_COLUMNS.has(key));
+  const slot = base.findIndex((key) => GENERIC_SPEC_COLUMNS.has(key));
+  const contextBeforeSlot =
+    slot >= 0 ? base.slice(0, slot).filter((key) => TYPED_CONTEXT_COLUMNS.has(key)).length : -1;
+  const afterModel = context.indexOf('model');
+  const afterType = context.indexOf('asset_type');
+  const insertAt =
+    contextBeforeSlot >= 0
+      ? contextBeforeSlot
+      : afterModel >= 0
+        ? afterModel + 1
+        : afterType >= 0
+          ? afterType + 1
+          : context.length;
+  const seen = new Set<string>();
+  return [...context.slice(0, insertAt), ...fields, ...context.slice(insertAt)].filter((key) => {
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function textValue(row: ReportRow, key: string) {
+  const value = row[key];
+  return typeof value === 'string' ? value : '';
+}
+
+function cellText(row: ReportRow, key: string, preferDetails: boolean) {
+  if (preferDetails) {
+    const detail = row.spec_details?.[key];
+    if (typeof detail === 'string') return detail;
+  }
+  return textValue(row, key);
+}
+
+function rowSearchValues(row: ReportRow) {
+  const values = Object.entries(row)
+    .filter(([key, value]) => key !== 'spec_details' && typeof value === 'string')
+    .map(([, value]) => value as string);
+  if (row.spec_details) values.push(...Object.values(row.spec_details));
+  return values;
 }
 
 const REPORTS = [
@@ -92,7 +198,7 @@ function reportQuery(key: ReportKey, format?: string) {
 
 export default function Reports() {
   const [active, setActive] = useState<ReportKey>('complete-assets');
-  const [rows, setRows] = useState<Record<string, string>[]>([]);
+  const [rows, setRows] = useState<ReportRow[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [downloadOpen, setDownloadOpen] = useState(false);
@@ -102,6 +208,15 @@ export default function Reports() {
   const [types, setTypes] = useState<AssetType[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [expandedMembers, setExpandedMembers] = useState<Set<string>>(new Set());
+
+  async function refreshTypes() {
+    try {
+      const next = await api<AssetType[]>('/api/assets/types');
+      setTypes(sortAssetTypes(next));
+    } catch {
+      // Keep the catalog already loaded so a brief failure does not hide Health.
+    }
+  }
 
   async function load(key: ReportKey, silent = false) {
     if (!silent) {
@@ -114,7 +229,7 @@ export default function Reports() {
       setExpandedMembers(new Set());
     }
     try {
-      const data = await api<Record<string, string>[]>(reportQuery(key));
+      const [data] = await Promise.all([api<ReportRow[]>(reportQuery(key)), refreshTypes()]);
       setRows(data);
       if (silent) setError('');
     } catch (err) {
@@ -137,9 +252,6 @@ export default function Reports() {
 
   useEffect(() => {
     void load('complete-assets');
-    api<AssetType[]>('/api/assets/types')
-      .then((next) => setTypes(sortAssetTypes(next)))
-      .catch(() => setTypes([]));
   }, []);
 
   useSilentRefresh(() => load(active, true));
@@ -164,7 +276,35 @@ export default function Reports() {
   }
 
   const current = REPORTS.find((r) => r.key === active);
-  const columns = useMemo(() => (rows[0] ? Object.keys(rows[0]) : []), [rows]);
+  const columns = useMemo(
+    () => (rows[0] ? Object.keys(rows[0]).filter((key) => key !== 'spec_details') : []),
+    [rows],
+  );
+  const selectedType = useMemo(() => {
+    if (!typeFilter) return undefined;
+    return (
+      types.find((type) => String(type.id) === typeFilter) ??
+      types.find((type) => formatAssetTypeName(type.name) === typeFilter)
+    );
+  }, [types, typeFilter]);
+  const typeByName = useMemo(() => {
+    const map = new Map<string, AssetType>();
+    for (const type of types) map.set(formatAssetTypeName(type.name), type);
+    return map;
+  }, [types]);
+  const showHealthColumn = useMemo(() => {
+    if (!columns.includes('health')) return false;
+    if (selectedType) return selectedType.track_lifecycle !== false;
+    if (types.length === 0) return true;
+    return rows.some((row) => {
+      const type = typeByName.get(formatAssetTypeName(textValue(row, 'asset_type')));
+      return !type || type.track_lifecycle !== false;
+    });
+  }, [columns, selectedType, types.length, rows, typeByName]);
+  const displayColumns = useMemo(() => {
+    const next = columnsForType(columns, selectedType?.code);
+    return showHealthColumn ? next : next.filter((key) => key !== 'health');
+  }, [columns, selectedType, showHealthColumn]);
   const showTypeFilter = REPORTS_WITH_TYPE.has(active);
   const typeColumn = showTypeFilter && columns.includes('asset_type') ? 'asset_type' : '';
   const typeOptions = useMemo(() => {
@@ -174,7 +314,7 @@ export default function Reports() {
     }));
     const source = fromCatalog.length
       ? fromCatalog
-      : [...new Set(rows.map((row) => row.asset_type).filter(Boolean))]
+      : [...new Set(rows.map((row) => textValue(row, 'asset_type')).filter(Boolean))]
           .sort((a, b) => a.localeCompare(b))
           .map((name) => ({ value: name, label: name }));
     return [{ value: '', label: 'All' }, ...source];
@@ -187,18 +327,19 @@ export default function Reports() {
     if (!statusColumn) return [];
     const values = new Set<string>();
     for (const row of rows) {
-      if (row[statusColumn]) values.add(row[statusColumn]);
+      const status = textValue(row, statusColumn);
+      if (status) values.add(status);
     }
     return [...values].sort();
   }, [rows, statusColumn]);
   const visible = useMemo(
     () =>
       rows.filter((row) => {
-        if (typeColumn && typeLabel && formatAssetTypeName(row[typeColumn]) !== typeLabel) return false;
-        if (statusColumn && statusFilter && row[statusColumn] !== statusFilter) return false;
-        return matchesSearch(q, columns.map((c) => row[c]));
+        if (typeColumn && typeLabel && formatAssetTypeName(textValue(row, typeColumn)) !== typeLabel) return false;
+        if (statusColumn && statusFilter && textValue(row, statusColumn) !== statusFilter) return false;
+        return matchesSearch(q, rowSearchValues(row));
       }),
-    [rows, q, columns, typeColumn, typeLabel, statusColumn, statusFilter],
+    [rows, q, typeColumn, typeLabel, statusColumn, statusFilter],
   );
   return (
     <div>
@@ -280,30 +421,38 @@ export default function Reports() {
                 <table className="table-align-center">
                   <thead>
                     <tr>
-                      {columns.map((c) => (
-                        <th key={c}>{columnLabel(c)}</th>
+                      {displayColumns.map((c) => (
+                        <th key={c}>{headerFor(c, selectedType?.code)}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
                     {visible.length === 0 ? (
                       <tr>
-                        <td colSpan={columns.length} className="muted">
+                        <td colSpan={displayColumns.length} className="muted">
                           No rows found.
                         </td>
                       </tr>
                     ) : (
                       visible.map((row, idx) => {
-                        const rowKey = columns.map((c) => row[c]).join('||') || String(idx);
+                        const rowKey =
+                          columns.map((c) => textValue(row, c)).join('||') || String(idx);
+                        const preferDetails = Boolean(selectedType);
                         return (
                           <tr key={rowKey}>
-                            {columns.map((c) => (
+                            {displayColumns.map((c) => {
+                              const rowType = typeByName.get(formatAssetTypeName(textValue(row, 'asset_type')));
+                              const value =
+                                c === 'health' && rowType?.track_lifecycle === false
+                                  ? ''
+                                  : cellText(row, c, preferDetails);
+                              return (
                               <td key={c}>
-                                {isStatusColumn(c) && row[c] ? (
-                                  <StatusBadge status={row[c]} />
-                                ) : isMembersColumn(c) && row[c] ? (
+                                {isStatusColumn(c) && value ? (
+                                  <StatusBadge status={value} />
+                                ) : isMembersColumn(c) && value ? (
                                   (() => {
-                                    const names = row[c]
+                                    const names = value
                                       .split(',')
                                       .map((name) => name.trim())
                                       .filter(Boolean);
@@ -339,10 +488,11 @@ export default function Reports() {
                                     );
                                   })()
                                 ) : (
-                                  row[c] || '—'
+                                  value || '—'
                                 )}
                               </td>
-                            ))}
+                              );
+                            })}
                           </tr>
                         );
                       })

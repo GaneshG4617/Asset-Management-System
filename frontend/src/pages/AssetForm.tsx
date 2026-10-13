@@ -135,7 +135,7 @@ const computerSpecs: SpecField[] = [
   { key: 'operating_system', label: 'Operating system', options: OS_OPTIONS },
 ];
 
-function profileFor(code: string | undefined): TypeProfile {
+export function profileFor(code: string | undefined): TypeProfile {
   const computer: TypeProfile = {
     heading: 'Computer specifications',
     brandLabel: 'Brand',

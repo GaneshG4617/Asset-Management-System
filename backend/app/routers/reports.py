@@ -156,6 +156,29 @@ def _report_location(asset: Asset | None, *people: Employee | None) -> str:
     return _location_cell(asset.location if asset is not None else None)
 
 
+_SPEC_DETAIL_KEYS = (
+    "processor",
+    "generation",
+    "ram",
+    "ram_type",
+    "storage",
+    "storage_type",
+    "gpu",
+    "gpu_memory",
+    "operating_system",
+    "screen_size",
+    "resolution",
+    "panel_type",
+    "ports",
+    "connection_type",
+    "storage_capacity",
+    "interface",
+    "cable_type",
+    "length",
+    "connector",
+)
+
+
 def _spec_report_fields(asset: Asset) -> dict[str, str]:
     spec = asset.specification
     return {
@@ -163,6 +186,38 @@ def _spec_report_fields(asset: Asset) -> dict[str, str]:
         "ssd": _ssd_cell(spec),
         "generation": _generation_cell(spec),
     }
+
+
+def _spec_details(asset: Asset) -> dict[str, str]:
+    """Type-specific values used when a report is filtered to one asset type."""
+    spec = asset.specification
+    if spec is None:
+        return {}
+    details: dict[str, str] = {}
+    for key in _SPEC_DETAIL_KEYS:
+        value = getattr(spec, key, None)
+        text = "" if value is None else str(value).strip()
+        if text:
+            details[key] = text
+    extra = spec.other_details if isinstance(spec.other_details, dict) else {}
+    for key, value in extra.items():
+        text = "" if value is None else str(value).strip()
+        if text and key not in details:
+            details[str(key)] = text
+    return details
+
+
+def _with_spec_details(row: dict, asset: Asset) -> dict:
+    row["spec_details"] = _spec_details(asset)
+    return row
+
+
+def _report_health(asset: Asset, status: str) -> str:
+    """Health is reported only while the type's Track lifecycle box is ticked."""
+    asset_type = asset.asset_type
+    if asset_type is None or not asset_type.track_lifecycle:
+        return ""
+    return LEVEL_LABELS.get(status, status)
 
 
 def _csv_response(filename: str, headers: list[str], rows: list[list[Any]]) -> StreamingResponse:
@@ -450,23 +505,27 @@ def complete_asset_report(
             .first()
         )
         rows_data.append(
-            {
-                "asset_code": a.asset_code,
-                "asset_type": format_asset_type_name(a.asset_type.name),
-                "brand": a.brand,
-                "model": a.model,
-                **_spec_report_fields(a),
-                "serial_number": a.serial_number,
-                "vendor": a.vendor.name if a.vendor else "",
-                "purchase_date": _display_date(a.purchase_date),
-                "purchase_cost": str(a.purchase_cost) if a.purchase_cost is not None else "",
-                "current_value": str(health.current_value) if health.current_value is not None else "",
-                "status": a.status,
-                "health": LEVEL_LABELS.get(health.status, health.status),
-                "employee": holder_name(asn) or "",
-                "location": _report_location(a, *_assignment_people(asn)),
-            }
+            _with_spec_details(
+                {
+                    "asset_code": a.asset_code,
+                    "asset_type": format_asset_type_name(a.asset_type.name),
+                    "brand": a.brand,
+                    "model": a.model,
+                    **_spec_report_fields(a),
+                    "serial_number": a.serial_number,
+                    "vendor": a.vendor.name if a.vendor else "",
+                    "purchase_date": _display_date(a.purchase_date),
+                    "purchase_cost": str(a.purchase_cost) if a.purchase_cost is not None else "",
+                    "current_value": str(health.current_value) if health.current_value is not None else "",
+                    "status": a.status,
+                    "health": _report_health(a, health.status),
+                    "employee": holder_name(asn) or "",
+                    "location": _report_location(a, *_assignment_people(asn)),
+                },
+                a,
+            )
         )
+    include_health = any(r["health"] for r in rows_data)
     headers = [
         "Asset ID",
         "Asset Type",
@@ -481,7 +540,7 @@ def complete_asset_report(
         "Purchase Cost",
         "Current Value",
         "Status",
-        "Health",
+        *(["Health"] if include_health else []),
         "Employee",
         "Location",
     ]
@@ -500,7 +559,7 @@ def complete_asset_report(
             r["purchase_cost"],
             r["current_value"],
             r["status"],
-            r["health"],
+            *([r["health"]] if include_health else []),
             r["employee"],
             r["location"],
         ]
@@ -550,31 +609,37 @@ def employee_asset_report(
                 if not emp:
                     continue
                 rows_data.append(
+                    _with_spec_details(
+                        {
+                            "employee_code": emp.employee_code,
+                            "employee_name": emp.name,
+                            "department": emp.department,
+                            "location": _report_location(a.asset, emp),
+                            "asset_code": a.asset.asset_code,
+                            "asset_type": format_asset_type_name(a.asset.asset_type.name),
+                            **_spec_report_fields(a.asset),
+                            "assigned_date": _display_date(a.assigned_date),
+                            "assignment_type": team_label(a.team_department),
+                        },
+                        a.asset,
+                    )
+                )
+        elif a.employee:
+            rows_data.append(
+                _with_spec_details(
                     {
-                        "employee_code": emp.employee_code,
-                        "employee_name": emp.name,
-                        "department": emp.department,
-                        "location": _report_location(a.asset, emp),
+                        "employee_code": a.employee.employee_code,
+                        "employee_name": a.employee.name,
+                        "department": a.employee.department,
+                        "location": _report_location(a.asset, a.employee),
                         "asset_code": a.asset.asset_code,
                         "asset_type": format_asset_type_name(a.asset.asset_type.name),
                         **_spec_report_fields(a.asset),
                         "assigned_date": _display_date(a.assigned_date),
-                        "assignment_type": team_label(a.team_department),
-                    }
+                        "assignment_type": "Individual",
+                    },
+                    a.asset,
                 )
-        elif a.employee:
-            rows_data.append(
-                {
-                    "employee_code": a.employee.employee_code,
-                    "employee_name": a.employee.name,
-                    "department": a.employee.department,
-                    "location": _report_location(a.asset, a.employee),
-                    "asset_code": a.asset.asset_code,
-                    "asset_type": format_asset_type_name(a.asset.asset_type.name),
-                    **_spec_report_fields(a.asset),
-                    "assigned_date": _display_date(a.assigned_date),
-                    "assignment_type": "Individual",
-                }
             )
     rows_data.sort(key=lambda r: (r["employee_name"], r["asset_code"]))
     headers = [
@@ -650,18 +715,21 @@ def team_asset_report(
             continue
         members = sorted(m.employee.name for m in a.members if m.employee)
         rows_data.append(
-            {
-                "team": a.team_department,
-                "asset_code": a.asset.asset_code,
-                "asset_type": format_asset_type_name(a.asset.asset_type.name),
-                **_spec_report_fields(a.asset),
-                "members": ", ".join(members),
-                "location": _report_location(
-                    a.asset, *[member.employee for member in a.members if member.employee]
-                ),
-                "member_count": len(members),
-                "assigned_date": _display_date(a.assigned_date),
-            }
+            _with_spec_details(
+                {
+                    "team": a.team_department,
+                    "asset_code": a.asset.asset_code,
+                    "asset_type": format_asset_type_name(a.asset.asset_type.name),
+                    **_spec_report_fields(a.asset),
+                    "members": ", ".join(members),
+                    "location": _report_location(
+                        a.asset, *[member.employee for member in a.members if member.employee]
+                    ),
+                    "member_count": len(members),
+                    "assigned_date": _display_date(a.assigned_date),
+                },
+                a.asset,
+            )
         )
     rows_data.sort(key=lambda r: (r["team"], r["asset_code"]))
     headers = [
@@ -714,7 +782,11 @@ def vendor_asset_report(
     assets = (
         _filter_period(
             db.query(Asset)
-            .options(joinedload(Asset.asset_type), joinedload(Asset.vendor))
+            .options(
+                joinedload(Asset.asset_type),
+                joinedload(Asset.vendor),
+                joinedload(Asset.specification),
+            )
             .filter(Asset.vendor_id.isnot(None))
             .join(Vendor),
             _asset_event_date(),
@@ -724,14 +796,17 @@ def vendor_asset_report(
         .all()
     )
     rows_data = [
-        {
-            "vendor": a.vendor.name if a.vendor else "",
-            "asset_code": a.asset_code,
-            "asset_type": format_asset_type_name(a.asset_type.name),
-            "location": _report_location(a),
-            "purchase_date": _display_date(a.purchase_date),
-            "purchase_cost": str(a.purchase_cost) if a.purchase_cost is not None else "",
-        }
+        _with_spec_details(
+            {
+                "vendor": a.vendor.name if a.vendor else "",
+                "asset_code": a.asset_code,
+                "asset_type": format_asset_type_name(a.asset_type.name),
+                "location": _report_location(a),
+                "purchase_date": _display_date(a.purchase_date),
+                "purchase_cost": str(a.purchase_cost) if a.purchase_cost is not None else "",
+            },
+            a,
+        )
         for a in assets
     ]
     headers = ["Vendor", "Asset ID", "Asset Type", "Location", "Purchase Date", "Purchase Cost"]
@@ -844,16 +919,19 @@ def dumped_report(
     rows_data = []
     for a in assets:
         rows_data.append(
-            {
-                "asset_code": a.asset_code,
-                "asset_type": format_asset_type_name(a.asset_type.name),
-                "location": _report_location(a),
-                **_spec_report_fields(a),
-                "purchase_date": _display_date(a.purchase_date),
-                "purchase_cost": str(a.purchase_cost) if a.purchase_cost is not None else "",
-                "dump_date": _display_date(a.dumped_at),
-                "dump_reason": a.dump_reason or "",
-            }
+            _with_spec_details(
+                {
+                    "asset_code": a.asset_code,
+                    "asset_type": format_asset_type_name(a.asset_type.name),
+                    "location": _report_location(a),
+                    **_spec_report_fields(a),
+                    "purchase_date": _display_date(a.purchase_date),
+                    "purchase_cost": str(a.purchase_cost) if a.purchase_cost is not None else "",
+                    "dump_date": _display_date(a.dumped_at),
+                    "dump_reason": a.dump_reason or "",
+                },
+                a,
+            )
         )
     headers = [
         "Asset",
