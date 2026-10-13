@@ -4,8 +4,10 @@ import FilterMenu from '../components/FilterMenu';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
+import { formatAssetTypeName, isOtherAssetType } from '../format';
 import { matchesSearch } from '../search';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
+import type { AssetType } from '../types';
 
 function isStatusColumn(name: string) {
   return name.toLowerCase().includes('status');
@@ -65,47 +67,54 @@ const REPORTS = [
   },
 ] as const;
 
-const PERIODS = [
-  { value: 'all', label: 'All' },
-  { value: 'daily', label: 'Daily' },
-  { value: 'weekly', label: 'Weekly' },
-  { value: 'monthly', label: 'Monthly' },
-  { value: 'yearly', label: 'Yearly' },
-] as const;
-
 type ReportKey = (typeof REPORTS)[number]['key'];
-type Period = (typeof PERIODS)[number]['value'];
 
-function reportQuery(key: ReportKey, period: Period, format?: string) {
-  const params = new URLSearchParams({ period });
+const REPORTS_WITH_TYPE = new Set<ReportKey>([
+  'complete-assets',
+  'employee-assets',
+  'team-assets',
+  'vendor-assets',
+  'dumped',
+]);
+
+function sortAssetTypes(types: AssetType[]) {
+  const normal = types.filter((type) => !isOtherAssetType(type));
+  const other = types.filter((type) => isOtherAssetType(type));
+  normal.sort((a, b) => formatAssetTypeName(a.name).localeCompare(formatAssetTypeName(b.name)));
+  return [...normal, ...other];
+}
+
+function reportQuery(key: ReportKey, format?: string) {
+  const params = new URLSearchParams({ period: 'all' });
   if (format) params.set('format', format);
   return `/api/reports/${key}?${params}`;
 }
 
 export default function Reports() {
   const [active, setActive] = useState<ReportKey>('complete-assets');
-  const [period, setPeriod] = useState<Period>('all');
   const [rows, setRows] = useState<Record<string, string>[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [q, setQ] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [types, setTypes] = useState<AssetType[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [expandedMembers, setExpandedMembers] = useState<Set<string>>(new Set());
 
-  async function load(key: ReportKey, nextPeriod: Period = period, silent = false) {
+  async function load(key: ReportKey, silent = false) {
     if (!silent) {
       setActive(key);
-      setPeriod(nextPeriod);
-      if (key !== active || nextPeriod !== period) setQ('');
+      if (key !== active) setQ('');
+      setTypeFilter('');
       setStatusFilter('');
       setLoading(true);
       setError('');
       setExpandedMembers(new Set());
     }
     try {
-      const data = await api<Record<string, string>[]>(reportQuery(key, nextPeriod));
+      const data = await api<Record<string, string>[]>(reportQuery(key));
       setRows(data);
       if (silent) setError('');
     } catch (err) {
@@ -127,22 +136,24 @@ export default function Reports() {
   }
 
   useEffect(() => {
-    void load('complete-assets', 'all');
+    void load('complete-assets');
+    api<AssetType[]>('/api/assets/types')
+      .then((next) => setTypes(sortAssetTypes(next)))
+      .catch(() => setTypes([]));
   }, []);
 
-  useSilentRefresh(() => load(active, period, true));
+  useSilentRefresh(() => load(active, true));
 
   async function download(format: 'xlsx' | 'pdf') {
     setDownloadOpen(false);
     setDownloading(true);
     setError('');
     try {
-      const blob = await api<Blob>(reportQuery(active, period, format));
+      const blob = await api<Blob>(reportQuery(active, format));
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      const suffix = period === 'all' ? '' : `_${period}`;
-      a.download = `${active.replaceAll('-', '_')}${suffix}.${format}`;
+      a.download = `${active.replaceAll('-', '_')}.${format}`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
@@ -153,8 +164,24 @@ export default function Reports() {
   }
 
   const current = REPORTS.find((r) => r.key === active);
-  const periodLabel = PERIODS.find((p) => p.value === period)?.label ?? 'All';
   const columns = useMemo(() => (rows[0] ? Object.keys(rows[0]) : []), [rows]);
+  const showTypeFilter = REPORTS_WITH_TYPE.has(active);
+  const typeColumn = showTypeFilter && columns.includes('asset_type') ? 'asset_type' : '';
+  const typeOptions = useMemo(() => {
+    const fromCatalog = types.map((type) => ({
+      value: String(type.id),
+      label: formatAssetTypeName(type.name),
+    }));
+    const source = fromCatalog.length
+      ? fromCatalog
+      : [...new Set(rows.map((row) => row.asset_type).filter(Boolean))]
+          .sort((a, b) => a.localeCompare(b))
+          .map((name) => ({ value: name, label: name }));
+    return [{ value: '', label: 'All' }, ...source];
+  }, [types, rows]);
+  const typeLabel = typeFilter
+    ? (typeOptions.find((option) => option.value === typeFilter)?.label ?? '')
+    : '';
   const statusColumn = useMemo(() => columns.find(isStatusColumn), [columns]);
   const statusOptions = useMemo(() => {
     if (!statusColumn) return [];
@@ -167,10 +194,11 @@ export default function Reports() {
   const visible = useMemo(
     () =>
       rows.filter((row) => {
+        if (typeColumn && typeLabel && formatAssetTypeName(row[typeColumn]) !== typeLabel) return false;
         if (statusColumn && statusFilter && row[statusColumn] !== statusFilter) return false;
         return matchesSearch(q, columns.map((c) => row[c]));
       }),
-    [rows, q, columns, statusColumn, statusFilter],
+    [rows, q, columns, typeColumn, typeLabel, statusColumn, statusFilter],
   );
   return (
     <div>
@@ -186,7 +214,7 @@ export default function Reports() {
               role="tab"
               aria-selected={active === r.key}
               className={active === r.key ? 'active' : ''}
-              onClick={() => void load(r.key, period)}
+              onClick={() => void load(r.key)}
             >
               {r.tab}
             </button>
@@ -202,6 +230,15 @@ export default function Reports() {
           </div>
 
           <SearchBar value={q} onChange={setQ} placeholder="Search this report">
+            {showTypeFilter ? (
+              <FilterMenu
+                label="Type"
+                value={typeFilter}
+                options={typeOptions}
+                onChange={setTypeFilter}
+                disabled={loading}
+              />
+            ) : null}
             {statusColumn ? (
               <FilterMenu
                 label="Status"
@@ -214,14 +251,7 @@ export default function Reports() {
                 disabled={loading}
               />
             ) : null}
-            <FilterMenu
-              label="Period"
-              value={period}
-              options={PERIODS.map((p) => ({ value: p.value, label: p.label }))}
-              onChange={(next) => void load(active, next as Period)}
-              disabled={loading}
-            />
-            <button type="button" className="btn" onClick={() => void load(active, period)} disabled={loading}>
+            <button type="button" className="btn" onClick={() => void load(active)} disabled={loading}>
               Refresh
             </button>
             <button
@@ -237,14 +267,14 @@ export default function Reports() {
           {loading ? (
             <p className="report-empty">Loading report…</p>
           ) : rows.length === 0 ? (
-            <p className="report-empty">No rows in this report for {periodLabel.toLowerCase()}.</p>
+            <p className="report-empty">No rows in this report.</p>
           ) : (
             <>
               <p className="muted page-stats-count report-count">
                 Showing {visible.length} of {rows.length} {rows.length === 1 ? 'row' : 'rows'}
                 {q.trim() ? ` matching “${q.trim()}”` : ''}
+                {typeLabel ? ` · ${typeLabel}` : ''}
                 {statusFilter ? ` · ${statusFilter.replaceAll('_', ' ')}` : ''}
-                {` · ${periodLabel}`}
               </p>
               <div className="table-scroll report-table">
                 <table className="table-align-center">
@@ -330,7 +360,7 @@ export default function Reports() {
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h3>Download report</h3>
             <p className="muted">
-              {current?.title} · {periodLabel}. Choose Excel or PDF.
+              {current?.title}. Choose Excel or PDF.
             </p>
             <div className="form-actions">
               <button type="button" className="btn" onClick={() => setDownloadOpen(false)}>

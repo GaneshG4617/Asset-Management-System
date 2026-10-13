@@ -281,12 +281,30 @@ textarea {
 }
 
 .report-body .toolbar.filters {
+  flex-wrap: nowrap;
+  align-items: center;
   margin-bottom: 0.7rem;
+}
+
+.report-body .toolbar.filters > input:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+}
+
+.report-body .toolbar.filters .filter-menu {
+  flex: 0 0 auto;
+}
+
+.report-body .toolbar.filters .filter-menu-toggle {
+  min-width: 8.75rem;
+  width: auto;
 }
 
 .report-body .toolbar.filters .btn {
   height: 42px;
   flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .report-count {
@@ -1869,6 +1887,19 @@ form.toolbar {
 @media (max-width: 900px) {
   .toolbar.filters {
     flex-wrap: wrap;
+  }
+
+  .report-body .toolbar.filters {
+    flex-wrap: nowrap;
+  }
+
+  .report-body .toolbar.filters .filter-menu {
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+
+  .report-body .toolbar.filters .filter-menu-toggle {
+    width: auto;
   }
 
   .toolbar.filters select,
