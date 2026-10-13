@@ -59,18 +59,25 @@ def test_default_useful_life_patch_keeps_the_guarded_block_together():
     assert "INSERT INTO data_patches" in block
 
 
-@pytest.mark.unit
-def test_default_useful_life_patch_matches_the_seed_defaults():
+def _useful_life_pairs(filename: str) -> dict[str, Decimal]:
     import re
 
-    from app.seed import DEFAULT_USEFUL_LIFE_YEARS
-
-    script = (SQL_DIR / "default_useful_life.sql").read_text(encoding="utf-8")
-    pairs = {
+    script = (SQL_DIR / filename).read_text(encoding="utf-8")
+    return {
         code: Decimal(years)
         for code, years in re.findall(r"\('([A-Z0-9]+)',\s*([0-9.]+)\)", script)
     }
-    assert pairs == DEFAULT_USEFUL_LIFE_YEARS
+
+
+@pytest.mark.unit
+def test_default_useful_life_patch_matches_the_seed_defaults():
+    from app.seed import DEFAULT_USEFUL_LIFE_YEARS
+
+    first = _useful_life_pairs("default_useful_life.sql")
+    second = _useful_life_pairs("default_useful_life_v2.sql")
+    assert "default_useful_life_v2.sql" in PATCH_FILES
+    assert not set(first) & set(second)
+    assert {**first, **second} == DEFAULT_USEFUL_LIFE_YEARS
 
 
 @pytest.mark.unit

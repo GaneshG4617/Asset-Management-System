@@ -143,7 +143,9 @@ export default function Assets() {
   );
 
   function storedLife(type: AssetType) {
-    return type.useful_life_years == null || type.useful_life_years === '' ? '' : String(type.useful_life_years);
+    if (type.useful_life_years == null || type.useful_life_years === '') return '';
+    const number = Number(type.useful_life_years);
+    return Number.isFinite(number) ? String(number) : String(type.useful_life_years);
   }
 
   function draftLife(type: AssetType) {
@@ -419,22 +421,23 @@ export default function Assets() {
       {manageTypes ? (
         <div className="modal-backdrop" onClick={() => setManageTypes(false)}>
           <div className="modal type-manage-modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Asset types</h3>
-            <p className="muted type-manage-hint">
-              Set an optional useful life in years. Leave it blank when age should stay informational.
-              Switch off lifecycle tracking for consumables such as cables, so age and value are not checked.
-              Remove a type only when no assets use it.
-            </p>
+            <div className="type-manage-head">
+              <h3>Asset types</h3>
+              <p className="muted type-manage-hint">
+                Useful life is in years. Leave it empty when that type has no standard life. Turn tracking off
+                for consumables such as cables. A type can be removed only when no asset uses it.
+              </p>
+            </div>
             {typeError ? <div className="alert error">{typeError}</div> : null}
             <div className="type-manage-list">
               <table>
                 <thead>
                   <tr>
                     <th>Type</th>
-                    <th>Useful life</th>
-                    <th>Track lifecycle</th>
-                    <th>Assets</th>
-                    <th></th>
+                    <th className="type-life">Useful life</th>
+                    <th className="type-track">Tracking</th>
+                    <th className="type-count">Assets</th>
+                    <th className="type-actions"></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -449,22 +452,26 @@ export default function Assets() {
                       const inUse = (t.asset_count ?? 0) > 0;
                       return (
                         <tr key={t.id}>
-                          <td>{formatAssetTypeName(t.name)}</td>
-                          <td>
-                            <input
-                              className="type-life-input"
-                              type="number"
-                              min="0.01"
-                              step="0.01"
-                              inputMode="decimal"
-                              aria-label={`Useful life for ${formatAssetTypeName(t.name)}`}
-                              value={draftLife(t)}
-                              onChange={(e) =>
-                                setLifeDrafts((current) => ({ ...current, [t.id]: e.target.value }))
-                              }
-                            />
+                          <td className="type-name">{formatAssetTypeName(t.name)}</td>
+                          <td className="type-life">
+                            <label className="type-life-field">
+                              <input
+                                className="type-life-input"
+                                type="number"
+                                min="0.01"
+                                step="0.01"
+                                inputMode="decimal"
+                                placeholder="—"
+                                aria-label={`Useful life for ${formatAssetTypeName(t.name)}`}
+                                value={draftLife(t)}
+                                onChange={(e) =>
+                                  setLifeDrafts((current) => ({ ...current, [t.id]: e.target.value }))
+                                }
+                              />
+                              <span className="type-life-suffix">years</span>
+                            </label>
                           </td>
-                          <td>
+                          <td className="type-track">
                             <input
                               type="checkbox"
                               aria-label={`Track lifecycle for ${formatAssetTypeName(t.name)}`}
@@ -473,8 +480,8 @@ export default function Assets() {
                               onChange={(e) => void saveTracking(t, e.target.checked)}
                             />
                           </td>
-                          <td>{t.asset_count ?? 0}</td>
-                          <td>
+                          <td className="type-count">{t.asset_count ?? 0}</td>
+                          <td className="type-actions">
                             {lifeChanged(t) ? (
                               <button
                                 type="button"
@@ -484,9 +491,9 @@ export default function Assets() {
                               >
                                 {savingLifeId === t.id ? 'Saving…' : 'Save'}
                               </button>
-                            ) : null}{' '}
+                            ) : null}
                             {inUse ? (
-                              <span className="muted">In use</span>
+                              <span className="type-in-use">In use</span>
                             ) : (
                               <button
                                 type="button"

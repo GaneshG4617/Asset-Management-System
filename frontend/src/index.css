@@ -3056,7 +3056,8 @@ a.member-chip:hover {
 }
 
 .modal.type-manage-modal {
-  width: min(680px, 100%);
+  width: min(760px, 100%);
+  max-height: min(88vh, 820px);
 }
 
 .modal.confirm-modal {
@@ -3088,8 +3089,15 @@ a.member-chip:hover {
   margin-bottom: 0;
 }
 
+.type-manage-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
 .type-manage-hint {
   margin: 0;
+  line-height: 1.45;
 }
 
 .modal .type-manage-hint + .alert {
@@ -3100,33 +3108,126 @@ a.member-chip:hover {
   overflow: auto;
   min-height: 0;
   flex: 1 1 auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
 }
 
 .type-manage-list table {
+  width: 100%;
+  margin: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+
+.type-manage-list thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.7rem 0.85rem;
+  background: #f3f9fc;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+
+.type-manage-list tbody td {
+  padding: 0.62rem 0.85rem;
+  border-bottom: 1px solid #e5f2f7;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.type-manage-list tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.type-manage-list tbody tr:hover td {
+  background: #f7fbfd;
+}
+
+.type-manage-list .type-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.modal .type-manage-list .type-life {
+  width: 7.25rem;
+  padding-right: 0.45rem;
+  padding-left: 0.45rem;
+  white-space: nowrap;
+}
+
+.modal .type-manage-list .type-life-field {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+  width: auto;
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.modal .type-manage-list .type-life-input {
+  width: 3.35rem;
+  min-width: 3.35rem;
+  max-width: 3.35rem;
+  flex: 0 0 auto;
+  padding: 0.35rem 0.4rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.type-life-input::-webkit-outer-spin-button,
+.type-life-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
   margin: 0;
 }
 
-.type-manage-list th:nth-child(2),
-.type-manage-list td:nth-child(2) {
-  width: 8.5rem;
+.type-life-suffix {
+  color: var(--muted);
+  font-size: 0.82rem;
 }
 
-.type-life-input {
-  width: 6.5rem;
-  padding: 0.35rem 0.5rem;
-}
-
-.type-manage-list th:nth-child(3),
-.type-manage-list td:nth-child(3) {
-  width: 5rem;
-  text-align: right;
+.type-manage-list .type-track,
+.type-manage-list .type-count {
+  width: 5.5rem;
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
-.type-manage-list th:last-child,
-.type-manage-list td:last-child {
+.type-manage-list thead th:nth-child(3),
+.type-manage-list thead th:nth-child(4) {
+  text-align: center;
+}
+
+.type-manage-list .type-track input {
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--brand-strong);
+}
+
+.type-manage-list .type-actions {
   width: 9.5rem;
   text-align: right;
+  white-space: nowrap;
+}
+
+.type-manage-list .type-actions .btn + .btn,
+.type-manage-list .type-actions .btn + .type-in-use {
+  margin-left: 0.45rem;
+}
+
+.type-in-use {
+  color: var(--muted);
+  font-size: 0.82rem;
 }
 
 .checkbox-row {

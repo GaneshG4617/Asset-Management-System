@@ -61,20 +61,37 @@ ASSET_TYPES = [
     ("OTHER", "Other"),
 ]
 
-# Default expected useful life (years) for hardware types. Applied only when the
-# seed creates a type, so an admin's later change or clearing is never overwritten.
-# Existing databases receive the same values once via sql/default_useful_life.sql.
-# Keep both lists in step.
+# Default expected useful life (years). Applied only when the seed creates a type,
+# so an admin's later change or clearing is never overwritten.
+# Existing databases receive empty values once via sql/default_useful_life.sql
+# and sql/default_useful_life_v2.sql. Keep both lists in step with this map.
+# 5 years: computers, storage, servers, printers, cameras, network gear, PC power
+# supplies, and set-top boxes. 7 years: displays and desk phones. 3 years: phones,
+# chargers, keyboards, and mice. 2 years: laptop batteries.
+# Cables, licenses, cartridges, and parts without a standard life stay empty.
 DEFAULT_USEFUL_LIFE_YEARS = {
     "LAPTOP": Decimal("5.00"),
     "DESKTOP": Decimal("5.00"),
     "CPU": Decimal("5.00"),
-    "MONITOR": Decimal("7.00"),
-    "KEYBD": Decimal("3.00"),
-    "MOUSE": Decimal("3.00"),
-    "ROUTER": Decimal("5.00"),
+    "SERVER": Decimal("5.00"),
+    "RAM": Decimal("5.00"),
     "HDD": Decimal("5.00"),
     "SSD": Decimal("5.00"),
+    "DVDWR": Decimal("5.00"),
+    "PRINTER": Decimal("5.00"),
+    "CAMERA": Decimal("5.00"),
+    "MONITOR": Decimal("7.00"),
+    "TV": Decimal("7.00"),
+    "TEL": Decimal("7.00"),
+    "KEYBD": Decimal("3.00"),
+    "MOUSE": Decimal("3.00"),
+    "MOBILE": Decimal("3.00"),
+    "CHARGE": Decimal("3.00"),
+    "ROUTER": Decimal("5.00"),
+    "WIFIUSB": Decimal("5.00"),
+    "TPLINKADP": Decimal("5.00"),
+    "PSU": Decimal("5.00"),
+    "JIOBOX": Decimal("5.00"),
     "LAPBATT": Decimal("2.00"),
 }
 

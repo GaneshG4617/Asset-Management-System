@@ -22,6 +22,7 @@ PATCH_FILES = (
     "add_warranty_attachments.sql",
     "allow_asset_delete.sql",
     "default_useful_life.sql",
+    "default_useful_life_v2.sql",
     "health_tracking.sql",
     "repair_cancellation.sql",
     "user_token_version.sql",
