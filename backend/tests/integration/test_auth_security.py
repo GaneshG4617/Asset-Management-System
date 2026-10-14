@@ -133,10 +133,38 @@ def test_attempt_limiter_window_and_reset():
 
 @pytest.mark.unit
 def test_client_key_trusts_forwarded_header_only_from_local_proxy():
-    proxied = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={"x-forwarded-for": "10.0.0.7, 127.0.0.1"})
+    # The local proxy appends the real caller address as the last entry.
+    proxied = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={"x-forwarded-for": "10.0.0.7"})
     direct = SimpleNamespace(client=SimpleNamespace(host="10.0.0.9"), headers={"x-forwarded-for": "1.2.3.4"})
     assert client_key(proxied) == "10.0.0.7"
     assert client_key(direct) == "10.0.0.9"
+
+
+@pytest.mark.unit
+def test_client_key_ignores_addresses_made_up_by_the_caller():
+    # The caller sent "X-Forwarded-For: 6.6.6.6"; the proxy appended the real address.
+    spoofed = SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"), headers={"x-forwarded-for": "6.6.6.6, 1.1.1.1,10.0.0.7"}
+    )
+    assert client_key(spoofed) == "10.0.0.7"
+
+
+@pytest.mark.integration
+def test_made_up_forwarded_addresses_do_not_reset_the_client_limit(client: TestClient, admin_user: User):
+    """TestClient connects as "testclient", so headers it sends are never trusted at all."""
+    for n in range(20):
+        response = client.post(
+            "/api/auth/forgot-password/verify-otp",
+            headers={"x-forwarded-for": f"9.9.9.{n}"},
+            json={"email": admin_user.email, "otp": "000000"},
+        )
+        assert response.status_code == 400
+    limited = client.post(
+        "/api/auth/forgot-password/verify-otp",
+        headers={"x-forwarded-for": "9.9.9.250"},
+        json={"email": admin_user.email, "otp": "000000"},
+    )
+    assert limited.status_code == 429
 
 
 @pytest.mark.unit
@@ -169,3 +197,101 @@ def test_first_admin_is_created_only_when_no_admin_exists(db: Session, capsys):
     _ensure_first_admin(db, "boot@test.com", "")
     db.commit()
     assert db.query(User).filter(User.email == "boot@test.com").first() is None
+
+
+@pytest.mark.integration
+def test_logout_ends_the_session_on_the_server(client: TestClient, admin_user: User):
+    token = _login(client, admin_user.email, "AdminPass123!").json()["access_token"]
+    assert client.get("/api/auth/me", headers=_bearer(token)).status_code == 200
+
+    assert client.post("/api/auth/logout", headers=_bearer(token)).status_code == 204
+    # The same token, copied before logout, no longer works.
+    assert client.get("/api/auth/me", headers=_bearer(token)).status_code == 401
+    # Signing in again works normally.
+    fresh = _login(client, admin_user.email, "AdminPass123!").json()["access_token"]
+    assert client.get("/api/auth/me", headers=_bearer(fresh)).status_code == 200
+
+
+@pytest.mark.integration
+def test_logout_needs_a_valid_session(client: TestClient):
+    assert client.post("/api/auth/logout").status_code == 401
+
+
+@pytest.mark.integration
+def test_lockout_from_one_computer_does_not_lock_out_the_owner_elsewhere(
+    client: TestClient, admin_user: User, monkeypatch
+):
+    where = {"ip": "10.0.0.66"}
+    monkeypatch.setattr("app.routers.auth.client_key", lambda request: where["ip"])
+
+    for _ in range(5):
+        assert _login(client, admin_user.email, "wrong-password").status_code == 401
+    assert _login(client, admin_user.email, "AdminPass123!").status_code == 429
+
+    where["ip"] = "10.0.0.5"  # the real owner, at their own desk
+    assert _login(client, admin_user.email, "AdminPass123!").status_code == 200
+
+
+@pytest.mark.integration
+def test_guessing_from_many_computers_does_not_lock_the_account(
+    client: TestClient, admin_user: User, monkeypatch
+):
+    """Failures are counted per computer. They do not lock the account everywhere."""
+    where = {"ip": ""}
+    monkeypatch.setattr("app.routers.auth.client_key", lambda request: where["ip"])
+    for n in range(30):
+        where["ip"] = f"10.1.0.{n}"
+        assert _login(client, admin_user.email, "wrong-password").status_code == 401
+    where["ip"] = "10.1.0.200"
+    assert _login(client, admin_user.email, "AdminPass123!").status_code == 200
+
+
+@pytest.mark.integration
+def test_unknown_email_still_checks_a_password(client: TestClient, admin_user: User, monkeypatch):
+    """A wrong email does the same password work as a wrong password, so timing reveals nothing."""
+    checked: list[str] = []
+    from app.routers import auth as auth_router
+
+    real = auth_router.verify_password
+    monkeypatch.setattr(auth_router, "verify_password", lambda pw, hashed: checked.append(hashed) or real(pw, hashed))
+
+    assert _login(client, "nobody@test.com", "whatever").status_code == 401
+    assert _login(client, admin_user.email, "wrong-password").status_code == 401
+    assert len(checked) == 2
+    assert checked[0] == auth_router._TIMING_HASH
+
+
+@pytest.mark.integration
+def test_weak_new_passwords_are_refused_everywhere(client: TestClient, admin_user: User, auth_headers: dict):
+    created = client.post(
+        "/api/users",
+        headers=auth_headers,
+        json={"email": "new@test.com", "full_name": "New", "password": "password1", "role": "User"},
+    )
+    assert created.status_code == 400
+    assert "too common" in created.json()["detail"]
+
+    changed = client.post(
+        "/api/auth/change-password",
+        headers=auth_headers,
+        json={"current_password": "AdminPass123!", "new_password": "short1"},
+    )
+    assert changed.status_code == 400
+    assert "at least 8 characters" in changed.json()["detail"]
+
+    captured: dict[str, str] = {}
+    with patch(
+        "app.services.password_reset.send_password_reset_otp",
+        side_effect=lambda to, otp: captured.update(otp=otp),
+    ):
+        client.post("/api/auth/forgot-password/send-otp", json={"email": admin_user.email})
+    token = client.post(
+        "/api/auth/forgot-password/verify-otp",
+        json={"email": admin_user.email, "otp": captured["otp"]},
+    ).json()["reset_token"]
+    weak = client.post("/api/auth/forgot-password/reset", json={"reset_token": token, "new_password": "onlyletters"})
+    assert weak.status_code == 400
+    assert "one letter and one number" in weak.json()["detail"]
+    # The code is not used up by a refused password; a strong one still works.
+    strong = client.post("/api/auth/forgot-password/reset", json={"reset_token": token, "new_password": "Stronger2026"})
+    assert strong.status_code == 200, strong.text

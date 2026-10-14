@@ -139,19 +139,21 @@ const REPORTS = [
     key: 'complete-assets',
     tab: 'All assets',
     title: 'Complete Asset Report',
-    description: 'All assets with type, location, vendor, status, and current employee',
+    description: 'Assets by type, location, vendor, and status. A period limits this to assets purchased or registered in that window.',
   },
   {
     key: 'employee-assets',
     tab: 'By employee',
     title: 'Employee Asset Report',
-    description: 'Currently assigned assets by employee and location',
+    description:
+      'Open assignments, one row per employee. A team asset is listed once for each member, so do not add the rows to count physical assets. A period keeps assignments that are still open and were issued in that window.',
   },
   {
     key: 'team-assets',
     tab: 'By Team',
     title: 'Team Asset Report',
-    description: 'Currently assigned assets by team and location',
+    description:
+      'One row per team asset that is still out. A period keeps assignments that are still open and were issued in that window.',
   },
   {
     key: 'vendor-assets',

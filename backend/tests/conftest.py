@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
 from app.core.database import Base, get_db
+from app.core.database_safety import enforce_test_database
 
 # Register models on Base.metadata before importing the FastAPI app object.
 import app.models  # noqa: F401
@@ -30,8 +31,9 @@ TEST_DB_NAME = "asset_tracking_test"
 
 def _test_database_url() -> str:
     """Build URL for the isolated test database (never the production DB_NAME)."""
+    enforce_test_database(settings.db_host, settings.db_name)
     assert settings.db_name != TEST_DB_NAME, (
-        "Production DB_NAME must not equal the test database name"
+        "DB_NAME must not equal the test database name"
     )
     user = quote_plus(settings.db_user)
     password = quote_plus(settings.db_password)
@@ -47,6 +49,7 @@ engine = create_engine(TEST_DATABASE_URL, pool_pre_ping=True)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 TABLES_IN_TRUNCATE_ORDER = (
+    "audit_events",
     "password_reset_otps",
     "asset_history",
     "asset_repairs",
@@ -59,6 +62,7 @@ TABLES_IN_TRUNCATE_ORDER = (
     "asset_types",
     "vendors",
     "employees",
+    "user_sessions",
     "users",
 )
 

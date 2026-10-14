@@ -141,3 +141,5 @@ backend/uploads/**
 !backend/uploads/.gitkeep
 # Generated when SECRET_KEY is not set
 backend/data/secret_key
+# Database backups (python -m app.backup) hold all data; keep them out of git
+backend/backups/

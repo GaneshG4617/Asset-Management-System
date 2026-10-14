@@ -373,3 +373,18 @@ describe('AssetDetail action feedback', () => {
     expect(screen.queryByRole('button', { name: 'Confirm lost' })).not.toBeInTheDocument();
   });
 });
+
+describe('AssetDetail return form', () => {
+  beforeEach(() => {
+    mockedApi.mockReset();
+  });
+
+  it('starts at the asset’s current condition instead of a fixed default', async () => {
+    const user = userEvent.setup();
+    mockPage(detail({ condition: 'Fair' }));
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Return' }));
+    expect(screen.getByRole('combobox', { name: 'Condition' })).toHaveValue('Fair');
+  });
+});

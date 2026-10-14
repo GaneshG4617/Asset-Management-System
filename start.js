@@ -25,6 +25,8 @@ const WEB_PORT = Number(process.env.WEB_PORT || 5173);
 const API_HOST = process.env.API_HOST || '127.0.0.1';
 const WEB_HOST = process.env.WEB_HOST || '127.0.0.1';
 const VM_IP = process.env.VM_IP || '';
+// production: build the frontend once and let the API serve it on WEB_PORT (start-vm.js).
+const PRODUCTION = process.env.APP_MODE === 'production';
 
 const children = [];
 let shuttingDown = false;
@@ -193,6 +195,79 @@ function ensureEnv() {
   console.log('[setup] Edit backend/.env with this machine’s database settings before using the app.');
 }
 
+/** KEY=VALUE pairs from backend/.env, for the few settings the launcher itself needs. */
+function readEnvFile() {
+  const values = {};
+  try {
+    for (const line of fs.readFileSync(path.join(BACKEND, '.env'), 'utf8').split(/\r?\n/)) {
+      const match = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/.exec(line);
+      if (!match) continue;
+      values[match[1].toUpperCase()] = match[2].replace(/^(['"])(.*)\1$/, '$2');
+    }
+  } catch {
+    /* no .env yet */
+  }
+  return values;
+}
+
+/** HTTPS certificate paths from the environment or backend/.env; null when not configured. */
+function tlsFiles() {
+  const env = readEnvFile();
+  const cert = process.env.SSL_CERTFILE || env.SSL_CERTFILE || '';
+  const key = process.env.SSL_KEYFILE || env.SSL_KEYFILE || '';
+  if (!cert && !key) return null;
+  const resolve = (file) => (path.isAbsolute(file) ? file : path.join(BACKEND, file));
+  const files = { cert: resolve(cert), key: resolve(key) };
+  if (!cert || !key || !fs.existsSync(files.cert) || !fs.existsSync(files.key)) {
+    fail('SSL_CERTFILE and SSL_KEYFILE must both point to existing files (paths may be relative to backend/).');
+  }
+  return files;
+}
+
+async function startProduction(python, viteJs) {
+  console.log('[setup] Building the frontend for production …');
+  run(process.execPath, [viteJs, 'build'], FRONTEND);
+  const dist = path.join(FRONTEND, 'dist');
+  if (!fs.existsSync(path.join(dist, 'index.html'))) fail('Frontend build did not produce frontend/dist/index.html.');
+
+  if (await portInUse(WEB_PORT)) freePort(WEB_PORT);
+  await new Promise((r) => setTimeout(r, 800));
+  if (await portInUse(WEB_PORT)) fail(`Port ${WEB_PORT} is still busy. Close the other process and try again.`);
+
+  const tls = tlsFiles();
+  const envFile = readEnvFile();
+  const behindProxy = process.env.REVERSE_PROXY === '1' || envFile.REVERSE_PROXY === '1';
+  const localBind = WEB_HOST === '127.0.0.1' || WEB_HOST === 'localhost' || WEB_HOST === '::1';
+  let bindHost = WEB_HOST;
+  if (!tls && !localBind) {
+    if (!behindProxy) {
+      fail(
+        'Production will not serve passwords over plain HTTP on a network interface. ' +
+          'Set SSL_CERTFILE and SSL_KEYFILE, or set REVERSE_PROXY=1 so the app binds only to 127.0.0.1 behind a TLS proxy.',
+      );
+    }
+    bindHost = '127.0.0.1';
+  }
+  const scheme = tls ? 'https' : 'http';
+  const host = VM_IP || bindHost;
+  console.log('────────────────────────────────────────────');
+  console.log(' Asset Tracking System (production)');
+  console.log(` App → ${scheme}://${host}:${WEB_PORT}`);
+  if (!tls && behindProxy) {
+    console.log(' TLS is terminated by the reverse proxy. This process listens on 127.0.0.1 only.');
+  }
+  console.log(' Press Ctrl+C to stop');
+  console.log('────────────────────────────────────────────\n');
+
+  const args = ['-m', 'uvicorn', 'app.main:app', '--host', bindHost, '--port', String(WEB_PORT)];
+  if (tls) args.push('--ssl-certfile', tls.cert, '--ssl-keyfile', tls.key);
+  // One process on purpose: sign-in limits and the daily health job live in this process.
+  spawnProc('app', python, args, BACKEND, { FRONTEND_DIST: dist, APP_ENV: 'production' });
+
+  process.on('SIGINT', () => shutdown(0));
+  process.on('SIGTERM', () => shutdown(0));
+}
+
 function ensureProject() {
   if (!fs.existsSync(path.join(BACKEND, 'app', 'main.py'))) {
     fail('backend/app/main.py not found. Run node start.js from the project root.');
@@ -312,6 +387,11 @@ async function main() {
   ensureEnv();
   const python = ensureVenv();
   const viteJs = ensureFrontend();
+
+  if (PRODUCTION) {
+    await startProduction(python, viteJs);
+    return;
+  }
 
   if (await portInUse(API_PORT)) freePort(API_PORT);
   if (await portInUse(WEB_PORT)) freePort(WEB_PORT);

@@ -59,23 +59,39 @@ class AttemptLimiter:
             self._hits.clear()
 
 
-# Failed sign-ins: per account, and per client so one machine cannot sweep many accounts.
-LOGIN_FAILURES_PER_EMAIL = AttemptLimiter(max_attempts=5, window_seconds=15 * 60)
+# Failed sign-ins.
+# 5 per account from one computer: guessing stops quickly, and it does not lock the
+# same account out from a different computer.
+LOGIN_FAILURES_PER_ACCOUNT_AND_CLIENT = AttemptLimiter(max_attempts=5, window_seconds=15 * 60)
+# Kept for callers that want a per-address count. Login does not enforce it: a global
+# email lock lets someone shut a colleague out from every computer.
+LOGIN_FAILURES_PER_EMAIL = AttemptLimiter(max_attempts=30, window_seconds=15 * 60)
+# 20 per computer across all accounts, so one machine cannot sweep many accounts.
 LOGIN_FAILURES_PER_CLIENT = AttemptLimiter(max_attempts=20, window_seconds=15 * 60)
 # Forgot-password requests (email check, code sending, code checking) per client.
 PASSWORD_RESET_PER_CLIENT = AttemptLimiter(max_attempts=20, window_seconds=15 * 60)
 
-ALL_LIMITERS = (LOGIN_FAILURES_PER_EMAIL, LOGIN_FAILURES_PER_CLIENT, PASSWORD_RESET_PER_CLIENT)
+ALL_LIMITERS = (
+    LOGIN_FAILURES_PER_ACCOUNT_AND_CLIENT,
+    LOGIN_FAILURES_PER_EMAIL,
+    LOGIN_FAILURES_PER_CLIENT,
+    PASSWORD_RESET_PER_CLIENT,
+)
 
 
 def client_key(request: Request) -> str:
-    """The caller's address. Behind the local Vite proxy it comes from X-Forwarded-For."""
+    """The caller's address.
+
+    Behind a proxy on this machine (the Vite dev proxy), the proxy appends the real
+    address to X-Forwarded-For, so only the last entry is trustworthy: anything before
+    it was sent by the caller and can be made up.
+    """
     host = request.client.host if request.client else "unknown"
     if host in _LOOPBACK:
         forwarded = request.headers.get("x-forwarded-for", "")
-        first = forwarded.split(",")[0].strip()
-        if first:
-            return first
+        last = forwarded.split(",")[-1].strip()
+        if last:
+            return last
     return host
 
 

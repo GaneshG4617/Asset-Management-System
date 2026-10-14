@@ -9,6 +9,7 @@ import {
   verifyResetOtp,
 } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
+import { passwordProblem } from '../../format';
 import BrandLogo from '../BrandLogo';
 import { IconAlert, IconEye, IconEyeOff, IconLock, IconMail } from './icons';
 
@@ -49,8 +50,13 @@ export default function LoginForm() {
   }, []);
 
   useEffect(() => {
-    if (takeSessionEndedNote()) {
-      setError('Your session has ended, for example because it timed out or the password was changed. Please sign in again.');
+    const ended = takeSessionEndedNote();
+    if (ended) {
+      setError(
+        ended === 'idle'
+          ? 'You were signed out after 30 minutes without activity. Please sign in again.'
+          : 'Your session has ended, for example because it timed out or the password was changed. Please sign in again.',
+      );
       setErrorStatus(null);
     }
   }, []);
@@ -168,8 +174,9 @@ export default function LoginForm() {
     setError('');
     setErrorStatus(null);
     setSuccess('');
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters.');
+    const problem = passwordProblem(newPassword);
+    if (problem) {
+      setError(problem);
       setErrorStatus(400);
       return;
     }
@@ -450,9 +457,9 @@ export default function LoginForm() {
                 type={showNewPassword ? 'text' : 'password'}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="At least 6 characters"
+                placeholder="At least 8 characters, letters and a number"
                 autoComplete="new-password"
-                minLength={6}
+                minLength={8}
                 autoFocus
                 required
               />
@@ -479,7 +486,7 @@ export default function LoginForm() {
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Re-enter new password"
                 autoComplete="new-password"
-                minLength={6}
+                minLength={8}
                 required
               />
             </span>

@@ -42,6 +42,7 @@ from app.services.asset_health import (
 )
 from app.services.assignment_support import holder_code, holder_name, member_outs
 from app.services.attachments import delete_attachment, load_attachment, save_attachment
+from app.services.employees import canonical_location
 from app.services.codes import next_asset_code, resolve_or_create_asset_type
 from app.services.history import append_history
 from app.services.labels import format_asset_type_name, is_other_asset_type
@@ -95,6 +96,7 @@ def _serialize_list_item(
         health_status=health.status if health else None,
         health_reason=primary_reason(health) if health else None,
         can_delete=can_delete,
+        issued_accessories=asn.accessories if asn else None,
     )
 
 
@@ -353,7 +355,7 @@ def create_asset(
         first_active_date=body.first_active_date,
         in_service_date=body.in_service_date,
         manufacturing_date=body.manufacturing_date,
-        location=body.location,
+        location=canonical_location(db, body.location),
         status="AVAILABLE",
         condition=body.condition,
         notes=body.notes.strip() if body.notes and body.notes.strip() else None,
@@ -457,6 +459,7 @@ def get_asset(
             assigned_date=asn.assigned_date,
             condition=asn.condition,
             remarks=asn.remarks,
+            accessories=asn.accessories,
             members=member_outs(asn),
         )
 
@@ -468,6 +471,7 @@ def get_asset(
                 action=h.action,
                 description=h.description,
                 performed_by=h.performed_by,
+                performed_by_email=h.actor_email,
                 timestamp=h.created_at,
                 from_employee_name=h.from_employee.name if h.from_employee else None,
                 to_employee_name=h.to_employee.name if h.to_employee else None,
@@ -548,7 +552,7 @@ def download_asset_attachment(
         content=attachment.file_data,
         media_type=attachment.content_type,
         headers={
-            "Content-Disposition": f'inline; filename="{attachment.original_filename}"',
+            "Content-Disposition": f'attachment; filename="{attachment.original_filename}"',
         },
     )
 
@@ -618,7 +622,10 @@ def delete_asset(
     db: Session = Depends(get_db),
     _: User = Depends(require_write("assets")),
 ):
-    asset = _get_asset_or_404(db, asset_id)
+    # Locked so the asset cannot be assigned or repaired while it is being deleted.
+    asset = db.query(Asset).filter(Asset.id == asset_id).with_for_update().first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset not found")
 
     # Delete is for a record added by mistake. Once an asset has been used its
     # history is kept: retire it with Dump instead.

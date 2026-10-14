@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { Link, useParams } from 'react-router-dom';
 import { api, downloadFile, fetchAuthorizedBlob, triggerBlobDownload } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { formatAssetTypeName, formatDisplayDate, formatDisplayDateTime, isLaptopOrDesktopType, todayIsoDate, warrantyPeriodLabel } from '../format';
+import { ASSET_CONDITIONS, formatAssetTypeName, formatDisplayDate, formatDisplayDateTime, isLaptopOrDesktopType, todayIsoDate, warrantyPeriodLabel } from '../format';
 import DateField from '../components/DateField';
 import AssetHealth from '../components/AssetHealth';
 import AssetSnapshot from '../components/AssetSnapshot';
@@ -17,6 +17,8 @@ import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetAttachment, AssetDetail as AssetDetailType, AssetHealth as AssetHealthType, AssetSpec, Employee } from '../types';
 import ModuleLink from '../components/ModuleLink';
 import { useNotice } from '../notice/NoticeContext';
+import AccessoryFields from '../components/AccessoryFields';
+import { accessoriesFromForm, accessoryResult, formatAccessories } from '../accessories';
 
 type Modal = 'return' | 'reassign' | 'repair' | 'dump' | 'lost' | 'found' | null;
 
@@ -269,25 +271,32 @@ export default function AssetDetail() {
     const fd = new FormData(e.currentTarget);
     setBusy(true);
     setError('');
+    const issued = asset.current_assignment?.accessories ?? null;
+    const returned = accessoriesFromForm(fd, issued);
+    const body: Record<string, unknown> = {
+      asset_id: asset.id,
+      return_date: fd.get('return_date'),
+      condition: fd.get('condition'),
+      remarks: fd.get('remarks') || null,
+    };
+    if (returned) body.accessories = returned;
     try {
-      await api('/api/returns', {
-        method: 'POST',
-        body: JSON.stringify({
-          asset_id: asset.id,
-          return_date: fd.get('return_date'),
-          condition: fd.get('condition'),
-          accessories: {
-            charger: fd.get('charger') === 'on',
-            bag: fd.get('bag') === 'on',
-            mouse: fd.get('mouse') === 'on',
-          },
-          remarks: fd.get('remarks') || null,
-        }),
-      });
+      const saved = await api<{ missing_accessories?: string[]; unexpected_accessories?: string[] }>(
+        '/api/returns',
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      );
+      const result = accessoryResult(saved.missing_accessories, saved.unexpected_accessories);
       setModal(null);
       await load();
       void loadHealth();
-      notify(`${asset.asset_code} returned. It is now available.`);
+      notify(
+        result
+          ? `${asset.asset_code} returned. It is now available. ${result}`
+          : `${asset.asset_code} returned. It is now available.`,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     } finally {
@@ -774,6 +783,7 @@ export default function AssetDetail() {
               </div>
             </dl>
           )}
+          <p className="muted">Accessories issued: {formatAccessories(asset.current_assignment.accessories)}</p>
           {asset.current_assignment.assignment_kind === 'team' && canWrite('assignments') ? (
             editMembers ? (
               <div className="member-editor">
@@ -854,7 +864,12 @@ export default function AssetDetail() {
                         </span>
                       </div>
                       <p>{h.description}</p>
-                      {h.performed_by ? <small className="muted">by {h.performed_by}</small> : null}
+                      {h.performed_by ? (
+                        <small className="muted">
+                          by {h.performed_by}
+                          {h.performed_by_email ? ` (${h.performed_by_email})` : ''}
+                        </small>
+                      ) : null}
                     </div>
                   </li>
                 ))}
@@ -907,23 +922,16 @@ export default function AssetDetail() {
                 </label>
                 <label>
                   Condition
-                  <select name="condition" defaultValue="Refurbished">
-                    <option>Refurbished</option>
-                    <option>Fair</option>
-                    <option>Damaged</option>
+                  <select name="condition" defaultValue={asset.condition}>
+                    {ASSET_CONDITIONS.map((value) => (
+                      <option key={value}>{value}</option>
+                    ))}
                   </select>
                 </label>
-                <div className="checkbox-row">
-                  <label>
-                    <input name="charger" type="checkbox" defaultChecked /> Charger
-                  </label>
-                  <label>
-                    <input name="bag" type="checkbox" /> Bag
-                  </label>
-                  <label>
-                    <input name="mouse" type="checkbox" /> Mouse
-                  </label>
-                </div>
+                <AccessoryFields
+                  key={asset.current_assignment?.id ?? 'return'}
+                  issued={asset.current_assignment?.accessories ?? null}
+                />
                 <label>
                   Remarks
                   <textarea name="remarks" rows={3} />
@@ -973,7 +981,7 @@ export default function AssetDetail() {
                 <label>
                   Condition
                   <select name="condition" defaultValue={asset.condition}>
-                    {['New', 'Refurbished', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete'].map((value) => (
+                    {ASSET_CONDITIONS.map((value) => (
                       <option key={value}>{value}</option>
                     ))}
                   </select>

@@ -126,7 +126,7 @@ def test_can_update_other_fields_when_assigned(
 
 @pytest.mark.integration
 def test_can_set_inactive_when_unassigned(
-    client: TestClient, auth_headers: dict, employee_b: Employee
+    client: TestClient, auth_headers: dict, employee_b: Employee, db: Session
 ):
     response = client.put(
         f"/api/employees/{employee_b.id}",
@@ -135,6 +135,13 @@ def test_can_set_inactive_when_unassigned(
     )
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "Inactive"
+    from app.models.audit import AuditEvent
+
+    db.expire_all()
+    event = db.query(AuditEvent).filter(AuditEvent.action == "EMPLOYEE_STATUS_CHANGED").one()
+    assert event.details["from"] == "Active"
+    assert event.details["to"] == "Inactive"
+    assert event.target == employee_b.email
 
 
 @pytest.mark.integration
@@ -232,3 +239,50 @@ def test_employee_who_held_an_asset_keeps_assignment_records(
 @pytest.mark.integration
 def test_employees_require_auth(client: TestClient):
     assert client.get("/api/employees").status_code == 401
+
+
+def _employee(code: str, email: str, department: str, location: str, status: str = "Active") -> dict:
+    return {
+        "employee_code": code,
+        "name": f"Person {code}",
+        "email": email,
+        "department": department,
+        "designation": "Engineer",
+        "location": location,
+        "status": status,
+    }
+
+
+@pytest.mark.integration
+def test_department_and_location_reuse_the_existing_spelling(client: TestClient, auth_headers: dict):
+    first = client.post("/api/employees", headers=auth_headers, json=_employee("EMP501", "a@c.com", "Technical", "Pune Office"))
+    assert first.status_code == 201, first.text
+    second = client.post(
+        "/api/employees", headers=auth_headers, json=_employee("EMP502", "b@c.com", "  TECHNICAL ", "pune   office")
+    )
+    assert second.status_code == 201, second.text
+    assert second.json()["department"] == "Technical"
+    assert second.json()["location"] == "Pune Office"
+
+    updated = client.put(
+        f"/api/employees/{second.json()['id']}", headers=auth_headers, json={"department": "technical"}
+    )
+    assert updated.json()["department"] == "Technical"
+
+
+@pytest.mark.integration
+def test_status_is_active_or_inactive_only(client: TestClient, auth_headers: dict):
+    lower = client.post(
+        "/api/employees", headers=auth_headers, json=_employee("EMP601", "c@c.com", "HR", "Pune", status="active")
+    )
+    assert lower.status_code == 201, lower.text
+    assert lower.json()["status"] == "Active"
+
+    bad = client.post(
+        "/api/employees", headers=auth_headers, json=_employee("EMP602", "d@c.com", "HR", "Pune", status="Left")
+    )
+    assert bad.status_code == 422
+    assert "Active or Inactive" in bad.text
+
+    vendor = client.post("/api/vendors", headers=auth_headers, json={"name": "Acme", "status": "Retired"})
+    assert vendor.status_code == 422

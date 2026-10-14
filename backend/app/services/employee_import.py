@@ -1,14 +1,28 @@
+"""Add employees from the HR spreadsheet (Active Employee.xlsx).
+
+Run on purpose by an Admin, never at startup:
+
+    python -m app.import_employees            # preview only
+    python -m app.import_employees --apply    # add the new employees
+
+The spreadsheet only ever adds people. It never changes an employee who is already
+in the app: their status, department, location and other details are managed in
+the app. The one exception is a missing joining date, which is filled in.
+Differences between the sheet and the app are listed so a person can decide.
+"""
+
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
 from openpyxl import load_workbook
 from sqlalchemy.orm import Session
 
+from app.core.identity import normalize_email
 from app.models.employee import Employee
-from app.services.locations import clean_location, sync_assets_held_by
 
 _INVALID_EMAILS = {"", "not yet created", "none", "na", "n/a", "-"}
 _DATE_FORMATS = ("%d %b %Y", "%d %B %Y", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y")
@@ -52,7 +66,7 @@ def _first_email(*values: object) -> str | None:
         if value is None:
             continue
         for part in re.split(r"[/;,]", str(value)):
-            email = part.strip().lower()
+            email = normalize_email(part)
             if email in _INVALID_EMAILS or "@" not in email:
                 continue
             if email.startswith("@") or email.endswith("@"):
@@ -89,59 +103,79 @@ def rows_from_workbook(path: Path) -> list[dict]:
     return rows
 
 
-def import_active_employees(db: Session, path: Path | None = None) -> dict[str, int]:
+# Details compared with the app for the preview; the app's values are always kept.
+_COMPARED_FIELDS = ("name", "department", "designation", "location")
+
+
+@dataclass
+class ImportPlan:
+    workbook: Path | None
+    to_add: list[dict] = field(default_factory=list)
+    joining_dates: list[tuple[Employee, date]] = field(default_factory=list)
+    differences: list[tuple[Employee, str, str, str]] = field(default_factory=list)
+    unchanged: int = 0
+    skipped: list[str] = field(default_factory=list)
+
+    @property
+    def found(self) -> bool:
+        return self.workbook is not None
+
+
+def plan_employee_import(db: Session, path: Path | None = None) -> ImportPlan:
+    """Work out what an import would do, without changing anything."""
     workbook = path or default_workbook_path()
     if not workbook.is_file():
-        return {"inserted": 0, "skipped": 0, "total": 0}
+        return ImportPlan(workbook=None)
 
-    rows = rows_from_workbook(workbook)
-    existing_by_code = {e.employee_code.lower(): e for e in db.query(Employee).all()}
-    existing_by_email = {e.email.lower(): e for e in db.query(Employee).all()}
-    inserted = 0
-    updated = 0
-    skipped = 0
-    location_changed_ids: list[int] = []
+    plan = ImportPlan(workbook=workbook)
+    employees = db.query(Employee).all()
+    by_code = {e.employee_code.lower(): e for e in employees}
+    by_email = {normalize_email(e.email): e for e in employees}
     seen_codes: set[str] = set()
     seen_emails: set[str] = set()
 
-    for row in rows:
+    for row in rows_from_workbook(workbook):
         code_key = row["employee_code"].lower()
         email_key = row["email"].lower()
+        label = f"{row['employee_code']} {row['name']}"
         if code_key in seen_codes or email_key in seen_emails:
-            skipped += 1
+            plan.skipped.append(f"{label}: appears twice in the sheet")
             continue
-
-        match = existing_by_code.get(code_key) or existing_by_email.get(email_key)
-        if match:
-            code_owner = existing_by_code.get(code_key)
-            email_owner = existing_by_email.get(email_key)
-            if code_owner and email_owner and code_owner.id != email_owner.id:
-                skipped += 1
-                continue
-            old_code = match.employee_code.lower()
-            old_email = match.email.lower()
-            previous_location = clean_location(match.location)
-            for key, value in row.items():
-                setattr(match, key, value)
-            if clean_location(match.location) != previous_location:
-                location_changed_ids.append(match.id)
-            existing_by_code.pop(old_code, None)
-            existing_by_email.pop(old_email, None)
-            existing_by_code[code_key] = match
-            existing_by_email[email_key] = match
-            updated += 1
-        else:
-            emp = Employee(**row)
-            db.add(emp)
-            existing_by_code[code_key] = emp
-            existing_by_email[email_key] = emp
-            inserted += 1
-
         seen_codes.add(code_key)
         seen_emails.add(email_key)
 
-    if inserted or updated:
-        for employee_id in location_changed_ids:
-            sync_assets_held_by(db, employee_id)
+        code_owner = by_code.get(code_key)
+        email_owner = by_email.get(email_key)
+        if code_owner and email_owner and code_owner.id != email_owner.id:
+            plan.skipped.append(
+                f"{label}: code belongs to {code_owner.name} but email belongs to {email_owner.name}"
+            )
+            continue
+        match = code_owner or email_owner
+        if match is None:
+            plan.to_add.append(row)
+            continue
+
+        changed = False
+        if match.joining_date is None and row["joining_date"] is not None:
+            plan.joining_dates.append((match, row["joining_date"]))
+            changed = True
+        for key in _COMPARED_FIELDS:
+            app_value = _clean(getattr(match, key))
+            sheet_value = _clean(row[key])
+            if app_value.casefold() != sheet_value.casefold():
+                plan.differences.append((match, key, app_value, sheet_value))
+        if not changed:
+            plan.unchanged += 1
+    return plan
+
+
+def apply_employee_import(db: Session, plan: ImportPlan) -> dict[str, int]:
+    """Add the new employees and fill missing joining dates. Nothing else changes."""
+    for row in plan.to_add:
+        db.add(Employee(**row))
+    for employee, joining_date in plan.joining_dates:
+        employee.joining_date = joining_date
+    if plan.to_add or plan.joining_dates:
         db.commit()
-    return {"inserted": inserted, "updated": updated, "skipped": skipped, "total": len(rows)}
+    return {"added": len(plan.to_add), "joining_dates": len(plan.joining_dates)}

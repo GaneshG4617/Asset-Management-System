@@ -81,6 +81,7 @@ Security defaults:
 - If `SECRET_KEY` is empty or still the placeholder, the API generates a random key and saves it in `backend/data/secret_key` (not committed). Set your own long random value on shared installs.
 - Five wrong passwords for one account lock sign-in for that account for 15 minutes.
 - Changing or resetting a password signs out every other session for that account.
+- A sign-in ends after 30 minutes without activity, even if the 8-hour token has not expired. Using the app does not extend those 8 hours. The browser's idle timer is only a convenience while a tab is open; the server enforces the same limit.
 
 Accounts and access (Settings → Users, Admins only):
 
@@ -90,6 +91,12 @@ Accounts and access (Settings → Users, Admins only):
 - An Admin cannot change their own role or status or delete their own account; another Admin does that. The last active Admin can never be removed.
 - When an Admin is changed to a User, they get only the access chosen in the form (none by default).
 
+Employees and login accounts are permanently separate:
+
+- An employee record is only for asset assignment and tracking. Employees never receive a login.
+- `employees` and `users` have no foreign key. Do not add one, and do not treat a matching name or email as the same person.
+- An employee who still has an open assignment cannot be set Inactive. Changing that status does not disable any login account.
+
 Forgot password:
 
 - The reset form gives the same answer for every email ("If this email belongs to an active account, a code has been sent"), so it cannot be used to find out who has an account. Only active accounts receive a code.
@@ -98,7 +105,7 @@ Forgot password:
 
 ## Internal Linux VM
 
-Same app as local Windows: GitHub for the code, PostgreSQL on the VM, `node start-vm.js`, and a filled-in `.env`. Do not set `VITE_API_URL`. Colleagues open the Vite URL; the API stays on localhost and the existing `/api` proxy is used.
+Same app as local Windows: GitHub for the code, PostgreSQL on the VM, `node start-vm.js`, and a filled-in `.env`. Do not set `VITE_API_URL`. Production builds the frontend and serves it from the API. There is no Vite dev server and no `/api` proxy in that mode.
 
 1. Install Node.js, Python 3.11+, and PostgreSQL.
 2. Clone this repo.
@@ -116,10 +123,12 @@ or:
 npm run start:vm
 ```
 
-6. Allow inbound TCP **5173** on the VM firewall. Leave **8000** closed to the LAN.
-7. Colleagues open `http://192.168.1.100:5173`.
+6. Production does not serve the app over plain HTTP on a network address. Either set `SSL_CERTFILE` and `SSL_KEYFILE` in `backend/.env` to files that exist, or put TLS on a reverse proxy and set `REVERSE_PROXY=1`. With `REVERSE_PROXY=1` the app binds only to `127.0.0.1`. `node start-vm.js` sets `APP_MODE=production`, and that start then sets `APP_ENV=production` on the API process. A development start does not, and it refuses to open the production database host or the database name `asset_tracking`.
+7. Allow inbound TCP **5173** only when the process itself is serving HTTPS. Leave **8000** closed to the LAN. Colleagues open `https://<vm-address>:5173`, or the proxy's HTTPS address.
 
-On this Windows PC keep using `node start.js` (localhost only). Leave the API on `127.0.0.1`. If the VM IP changes, run `VM_IP=x.x.x.x node start-vm.js`. Nginx, HTTPS, and a process manager are not required for this internal run; the process stops when the session ends.
+On this Windows PC keep using `node start.js` (localhost only) with a local disposable database. Do not point that `.env` at the production database. If the VM IP changes, run `VM_IP=x.x.x.x node start-vm.js`.
+
+If `alembic upgrade head` stops, the failed revision is not applied (PostgreSQL runs each migration in one transaction). Read the error, fix the data it names, and run the upgrade again. Do not stamp a revision by hand. Take a backup before the upgrade and restore that backup into a new database if the application must go back. Downgrade of the audit revision refuses while audit rows, actor emails, or accessory checklists exist.
 
 ## Modules
 

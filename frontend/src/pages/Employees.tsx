@@ -143,6 +143,7 @@ export default function Employees() {
       if (location) locationCounts.set(location, (locationCounts.get(location) ?? 0) + 1);
     }
     const locations = [...locationCounts.keys()].sort((a, b) => a.localeCompare(b));
+    const departmentNames = [...departments].sort((a, b) => a.localeCompare(b));
     return {
       total: items.length,
       active,
@@ -150,6 +151,7 @@ export default function Employees() {
       assigned,
       unassigned,
       departments: departments.size,
+      departmentNames,
       locations,
       locationCounts,
     };
@@ -442,9 +444,21 @@ export default function Employees() {
                     required={field !== 'location'}
                     value={form[field]}
                     onChange={(e) => setForm({ ...form, [field]: e.target.value })}
+                    // Suggest names already in use, so a department or location keeps one spelling.
+                    list={field === 'department' ? 'known-departments' : field === 'location' ? 'known-locations' : undefined}
                   />
                 </label>
               ))}
+              <datalist id="known-departments">
+                {stats.departmentNames.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+              <datalist id="known-locations">
+                {stats.locations.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
               <label>
                 Joining date
                 <DateField

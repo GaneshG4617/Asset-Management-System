@@ -221,6 +221,8 @@ class AssetListItem(BaseModel):
     current_employee_code: str | None = None
     health_status: str | None = None
     health_reason: str | None = None
+    # What the current holder was given with the asset, for the return form.
+    issued_accessories: dict[str, bool] | None = None
     # True only for a record that was never used, which may be deleted; otherwise dump it.
     can_delete: bool = False
 
@@ -244,6 +246,7 @@ class CurrentAssignmentOut(BaseModel):
     assigned_date: date
     condition: str | None = None
     remarks: str | None = None
+    accessories: dict[str, bool] | None = None
     members: list[AssignmentMemberOut] = []
 
 
@@ -252,6 +255,8 @@ class HistoryOut(BaseModel):
     action: str
     description: str
     performed_by: str | None = None
+    # The signed-in account behind the entry; None for System and older entries.
+    performed_by_email: str | None = None
     timestamp: datetime
     from_employee_name: str | None = None
     to_employee_name: str | None = None
@@ -345,6 +350,17 @@ def _blank_to_none(value: object) -> object:
     return value
 
 
+def _clean_accessories(value: dict | None) -> dict | None:
+    from app.services.accessories import AccessoryError, normalize_accessories
+
+    if value is None:
+        return None
+    try:
+        return normalize_accessories(value)
+    except AccessoryError as exc:
+        raise ValueError(str(exc)) from exc
+
+
 class AssignRequest(BaseModel):
     asset_id: int
     kind: Literal["employee", "team"] = "employee"
@@ -352,8 +368,17 @@ class AssignRequest(BaseModel):
     team_department: str | None = None
     member_ids: list[int] = Field(default_factory=list)
     assigned_date: date
-    condition: AssetCondition | None = "Refurbished"
+    # None keeps the asset's current condition.
+    condition: AssetCondition | None = None
     remarks: str | None = None
+    # Items handed out with the asset, e.g. {"charger": true, "bag": false}.
+    # Omitted means the checklist was not recorded. An object, even an empty one, is explicit.
+    accessories: dict[str, bool] | None = None
+
+    @field_validator("accessories")
+    @classmethod
+    def clean_accessories(cls, value: dict | None) -> dict | None:
+        return _clean_accessories(value)
 
     @field_validator("condition", mode="before")
     @classmethod
@@ -405,9 +430,15 @@ class AssignRequest(BaseModel):
 class ReturnRequest(BaseModel):
     asset_id: int
     return_date: date
-    condition: AssetCondition | None = "Refurbished"
+    # None keeps the asset's current condition.
+    condition: AssetCondition | None = None
     accessories: dict[str, bool] | None = None
     remarks: str | None = None
+
+    @field_validator("accessories")
+    @classmethod
+    def clean_accessories(cls, value: dict | None) -> dict | None:
+        return _clean_accessories(value)
 
     @field_validator("condition", mode="before")
     @classmethod
@@ -504,17 +535,25 @@ class RepairComplete(BaseModel):
     # None: give the asset back to its holder when it was assigned before the repair.
     # True: give it back if the assignment is still open. False: record a return.
     restore_to_employee: bool | None = None
+    # Required when restore_to_employee is false and the assignment stored a checklist.
+    accessories: dict[str, bool] | None = None
 
     @field_validator("returned_date")
     @classmethod
     def returned_date_not_future(cls, value: date) -> date:
         return _reject_future_date(value, "Returned date")
 
+    @field_validator("accessories")
+    @classmethod
+    def clean_accessories(cls, value: dict | None) -> dict | None:
+        return _clean_accessories(value)
+
 
 class RepairCancel(BaseModel):
     cancel_date: date
     reason: str
     restore_to_employee: bool | None = None
+    accessories: dict[str, bool] | None = None
 
     @field_validator("cancel_date")
     @classmethod
@@ -525,6 +564,11 @@ class RepairCancel(BaseModel):
     @classmethod
     def cancel_reason_required(cls, value: str) -> str:
         return _required_text(value, "Reason")
+
+    @field_validator("accessories")
+    @classmethod
+    def clean_accessories(cls, value: dict | None) -> dict | None:
+        return _clean_accessories(value)
 
 
 class RepairUpdate(BaseModel):
@@ -544,7 +588,8 @@ class DumpRequest(BaseModel):
     asset_id: int
     dump_date: date
     reason: str
-    condition: AssetCondition | None = "Damaged"
+    # None keeps the asset's current condition.
+    condition: AssetCondition | None = None
     remarks: str | None = None
 
     @field_validator("condition", mode="before")
@@ -641,6 +686,7 @@ class AssignmentOut(BaseModel):
     assigned_by: str | None = None
     condition: str | None = None
     remarks: str | None = None
+    accessories: dict[str, bool] | None = None
     is_current: bool
 
 
@@ -654,6 +700,8 @@ class ReturnOut(BaseModel):
     return_date: date
     condition: str | None = None
     accessories: dict[str, Any] | None = None
+    missing_accessories: list[str] = []
+    unexpected_accessories: list[str] = []
     remarks: str | None = None
 
 
@@ -671,3 +719,4 @@ class RepairOut(BaseModel):
     status: str
     previous_status: str | None = None
     remarks: str | None = None
+    issued_accessories: dict[str, bool] | None = None

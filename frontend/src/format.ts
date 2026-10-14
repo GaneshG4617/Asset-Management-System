@@ -227,3 +227,18 @@ export function assetSelectLabel(a: {
   const detail = `${a.asset_code} — ${a.brand} ${a.model}`.replace(/\s+/g, ' ').trim();
   return type ? `${type} · ${detail}` : detail;
 }
+
+/** Asset conditions, in the order the API accepts them. */
+export const ASSET_CONDITIONS = ['New', 'Refurbished', 'Fair', 'Damaged', 'Beyond Repair', 'Obsolete'] as const;
+
+/** Same rules the server applies to every new password. */
+export const PASSWORD_RULES = 'At least 8 characters, with at least one letter and one number.';
+
+/** Why a new password would be refused, checked before sending; the server checks again. */
+export function passwordProblem(password: string): string | null {
+  if (password.length < 8) return 'Password must be at least 8 characters.';
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+    return 'Password must contain at least one letter and one number.';
+  }
+  return null;
+}

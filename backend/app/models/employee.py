@@ -7,6 +7,13 @@ from app.core.database import Base
 
 
 class Employee(Base):
+    """Person who can hold assets. Employees never sign in.
+
+    Login accounts live only in users. There is no foreign key between the
+    tables, and a matching name or email does not make them the same person.
+    An employee with an open assignment cannot be set Inactive.
+    """
+
     __tablename__ = "employees"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
