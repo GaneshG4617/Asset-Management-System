@@ -39,3 +39,40 @@ def employee_has_asset_history(db: Session, employee_id: int) -> bool:
         ),
     )
     return any(query.first() is not None for query in checks)
+
+
+def _existing_spelling(db: Session, column, cleaned: str) -> str | None:
+    key = cleaned.casefold()
+    for (existing,) in db.query(column).filter(column.isnot(None)).distinct().all():
+        if existing and " ".join(existing.split()).casefold() == key:
+            return " ".join(existing.split())
+    return None
+
+
+def canonical_value(db: Session, column, value: str | None) -> str | None:
+    """Reuse the spelling already in use for this value, ignoring capitals and extra spaces.
+
+    " technical" and "TECHNICAL" both become an existing "Technical", so a typo in case
+    or spacing never creates a second department (and a second team) or location.
+    """
+    if value is None:
+        return None
+    cleaned = " ".join(value.split())
+    if not cleaned:
+        return cleaned
+    return _existing_spelling(db, column, cleaned) or cleaned
+
+
+def canonical_location(db: Session, value: str | None) -> str | None:
+    """A location in the spelling already used by employees, else by other assets."""
+    from app.models.asset import Asset
+    from app.models.employee import Employee
+
+    if value is None or not value.strip():
+        return None
+    cleaned = " ".join(value.split())
+    return (
+        _existing_spelling(db, Employee.location, cleaned)
+        or _existing_spelling(db, Asset.location, cleaned)
+        or cleaned
+    )

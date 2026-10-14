@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { assetSelectLabel, formatAssetTypeName, formatBrandModel, formatDisplayDate, todayIsoDate } from '../format';
+import { ASSET_CONDITIONS, assetSelectLabel, formatAssetTypeName, formatBrandModel, formatDisplayDate, todayIsoDate } from '../format';
 import AssignmentTarget, { type AssignmentKind } from '../components/AssignmentTarget';
 import DateField from '../components/DateField';
 import PageHeader from '../components/PageHeader';
@@ -14,6 +14,7 @@ import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, Assignment, Employee } from '../types';
 import ModuleLink from '../components/ModuleLink';
 import { useNotice } from '../notice/NoticeContext';
+import { emptyAccessories, formatAccessories } from '../accessories';
 
 export default function Assignments() {
   const { canRead, canWrite } = useAuth();
@@ -33,8 +34,9 @@ export default function Assignments() {
     team_department: '',
     member_ids: [] as string[],
     assigned_date: todayIsoDate(),
-    condition: 'Refurbished',
+    condition: '',
     remarks: '',
+    accessories: emptyAccessories(),
   });
 
   async function load() {
@@ -83,6 +85,8 @@ export default function Assignments() {
     [items, q],
   );
 
+  const selectedAsset = assets.find((a) => String(a.id) === form.asset_id) ?? null;
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
@@ -121,16 +125,18 @@ export default function Assignments() {
               team_department: form.team_department,
               member_ids: memberIds,
               assigned_date: form.assigned_date,
-              condition: form.condition,
+              condition: form.condition || null,
               remarks: form.remarks || null,
+              accessories: form.accessories,
             }
           : {
               asset_id: assetId,
               kind: 'employee' as const,
               employee_id: Number(form.employee_id),
               assigned_date: form.assigned_date,
-              condition: form.condition,
+              condition: form.condition || null,
               remarks: form.remarks || null,
+              accessories: form.accessories,
             };
       const created = await api<Assignment>('/api/assignments', {
         method: 'POST',
@@ -144,8 +150,9 @@ export default function Assignments() {
         team_department: '',
         member_ids: [],
         assigned_date: todayIsoDate(),
-        condition: 'Refurbished',
+        condition: '',
         remarks: '',
+        accessories: emptyAccessories(),
       });
       await load();
       notify(`${created.asset_code} assigned to ${created.employee_name || 'the selected holder'}.`);
@@ -207,15 +214,45 @@ export default function Assignments() {
           <label>
             Condition
             <select value={form.condition} onChange={(e) => setForm({ ...form, condition: e.target.value })}>
-              <option>New</option>
-              <option>Refurbished</option>
-              <option>Fair</option>
+              <option value="">
+                Keep current
+                {selectedAsset ? ` (${selectedAsset.condition})` : ''}
+              </option>
+              {ASSET_CONDITIONS.map((value) => (
+                <option key={value}>{value}</option>
+              ))}
             </select>
           </label>
           <label className="full">
             Remarks
             <input value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} />
           </label>
+          <fieldset className="full">
+            <legend>Accessories issued</legend>
+            <div className="checkbox-row">
+              {(
+                [
+                  ['charger', 'Charger'],
+                  ['bag', 'Bag'],
+                  ['mouse', 'Mouse'],
+                ] as const
+              ).map(([name, label]) => (
+                <label key={name}>
+                  <input
+                    type="checkbox"
+                    checked={form.accessories[name]}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        accessories: { ...form.accessories, [name]: e.target.checked },
+                      })
+                    }
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <div className="form-actions full">
             <button className="btn primary" type="submit">
               Assign
@@ -246,12 +283,13 @@ export default function Assignments() {
                 <th>Assigned</th>
                 <th>Returned</th>
                 <th>By</th>
+                <th>Accessories</th>
               </tr>
             </thead>
             <tbody>
               {visible.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="muted">
+                    <td colSpan={7} className="muted">
                     No assignments found.
                   </td>
                 </tr>
@@ -297,6 +335,7 @@ export default function Assignments() {
                       )}
                     </td>
                     <td>{a.assigned_by || '—'}</td>
+                    <td>{formatAccessories(a.accessories)}</td>
                   </TableRowLink>
                 ))
               )}

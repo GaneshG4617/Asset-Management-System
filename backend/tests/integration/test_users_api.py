@@ -17,7 +17,7 @@ def test_admin_can_create_user(client: TestClient, auth_headers: dict, admin_use
         json={
             "email": "viewer@test.com",
             "full_name": "Viewer User",
-            "password": "ViewerPass123!",
+            "password": "Reader2026Pass!",
             "permissions": {"employees": "read", "assets": "write"},
         },
     )
@@ -219,7 +219,8 @@ def test_an_admin_can_deactivate_or_delete_another_admin(
     other_headers_attempt = client.post(
         "/api/auth/login", data={"username": other.email, "password": "AdminPass123!"}
     )
-    assert other_headers_attempt.status_code == 403
+    assert other_headers_attempt.status_code == 401
+    assert other_headers_attempt.json()["detail"] == "Incorrect email or password"
 
     deleted = client.delete(f"/api/users/{third.id}", headers=auth_headers)
     assert deleted.status_code == 204, deleted.text
@@ -295,9 +296,9 @@ def test_assignment_writer_can_load_the_lists_its_form_needs(client: TestClient,
 def test_read_only_assignment_user_does_not_get_other_lists(client: TestClient, user_with_permissions):
     user_with_permissions(
         email="viewer@test.com",
-        password="ViewerPass123!",
+        password="Reader2026Pass!",
         permissions={"assignments": "read"},
     )
-    headers = _login_headers(client, "viewer@test.com", "ViewerPass123!")
+    headers = _login_headers(client, "viewer@test.com", "Reader2026Pass!")
     assert client.get("/api/assets", headers=headers).status_code == 403
     assert client.get("/api/employees", headers=headers).status_code == 403

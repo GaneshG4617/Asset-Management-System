@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, login, logout, takeSessionEndedNote } from './client';
+import { api, ApiError, beginBackgroundActivity, endBackgroundActivity, login, logout, scheduleSessionTouch, takeSessionEndedNote } from './client';
 
 function jsonResponse(body: unknown, init: { status?: number; contentType?: string } = {}) {
   const { status = 200, contentType = 'application/json' } = init;
@@ -78,20 +78,56 @@ describe('api()', () => {
     localStorage.setItem('token', 'stale-token');
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 401 }));
     await expect(api('/api/assets')).rejects.toMatchObject({ status: 401 });
-    expect(takeSessionEndedNote()).toBe(true);
-    expect(takeSessionEndedNote()).toBe(false);
+    expect(takeSessionEndedNote()).toBe('ended');
+    expect(takeSessionEndedNote()).toBeNull();
   });
 
   it('leaves no note when nobody was signed in', async () => {
     sessionStorage.clear();
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 401 }));
     await expect(api('/api/assets')).rejects.toMatchObject({ status: 401 });
-    expect(takeSessionEndedNote()).toBe(false);
+    expect(takeSessionEndedNote()).toBeNull();
   });
 
   it('returns undefined for a 204 No Content response', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }));
     await expect(api('/api/assets/1')).resolves.toBeUndefined();
+  });
+
+  it('marks a background reload so it does not count as activity', async () => {
+    localStorage.setItem('token', 'abc123');
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ ok: true }));
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ ok: true }));
+    beginBackgroundActivity();
+    try {
+      await api('/api/auth/me');
+    } finally {
+      endBackgroundActivity();
+    }
+    const during = new Headers(vi.mocked(fetch).mock.calls[0][1]?.headers);
+    expect(during.get('X-Session-Activity')).toBe('background');
+
+    await api('/api/auth/me');
+    const after = new Headers(vi.mocked(fetch).mock.calls[1][1]?.headers);
+    expect(after.has('X-Session-Activity')).toBe(false);
+  });
+
+  it('does not tell the server about activity when nobody is signed in', () => {
+    scheduleSessionTouch();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('sends one activity touch and then waits a minute before another', async () => {
+    localStorage.setItem('token', 'abc123');
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
+    scheduleSessionTouch();
+    scheduleSessionTouch();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain('/api/auth/session/touch');
+    const headers = new Headers(vi.mocked(fetch).mock.calls[0][1]?.headers);
+    expect(headers.get('Authorization')).toBe('Bearer abc123');
+    expect(headers.has('X-Session-Activity')).toBe(false);
+    await logout();
   });
 
   it('returns a Blob for file-download content types instead of parsing JSON', async () => {
@@ -133,9 +169,39 @@ describe('login()', () => {
 });
 
 describe('logout()', () => {
-  it('removes the stored token', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('removes the stored token at once', () => {
     localStorage.setItem('token', 'abc123');
-    logout();
+    void logout();
     expect(localStorage.getItem('token')).toBeNull();
+  });
+
+  it('ends the session on the server with the old token', async () => {
+    localStorage.setItem('token', 'abc123');
+    await logout();
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(String(url)).toMatch(/\/api\/auth\/logout$/);
+    expect(init?.method).toBe('POST');
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer abc123');
+  });
+
+  it('still signs out locally when the server cannot be reached', async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('offline'));
+    localStorage.setItem('token', 'abc123');
+    await expect(logout()).resolves.toBeUndefined();
+    expect(localStorage.getItem('token')).toBeNull();
+  });
+
+  it('does not call the server when nobody is signed in', async () => {
+    await logout();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

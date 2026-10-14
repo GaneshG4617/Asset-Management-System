@@ -3,6 +3,7 @@ import logging
 import secrets
 
 from fastapi import HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -14,7 +15,10 @@ from app.core.security import (
     revoke_user_tokens,
     verify_password,
 )
+from app.core.identity import normalize_email
+from app.core.passwords import password_problem
 from app.models.password_reset import PasswordResetOtp
+from app.services.audit import PASSWORD_RESET, record_event
 from app.models.user import User
 from app.services.mail import MailError, mail_configured, send_password_reset_otp
 from app.services.rate_limit import AttemptLimiter
@@ -54,8 +58,12 @@ def _as_utc(value: datetime) -> datetime:
 
 
 def _active_user(db: Session, email: str) -> User | None:
-    user = db.query(User).filter(User.email == email).first()
-    return user if user and user.is_active else None
+    folded = normalize_email(email)
+    matches = db.query(User).filter(func.lower(User.email) == folded).all()
+    if len(matches) != 1:
+        return None
+    user = matches[0]
+    return user if user.is_active else None
 
 
 def _latest_unused_otp(db: Session, email: str) -> PasswordResetOtp | None:
@@ -155,9 +163,13 @@ def reset_password(db: Session, reset_token: str, new_password: str) -> dict[str
     user = _active_user(db, email)
     if user is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=INVALID_TOKEN)
+    problem = password_problem(new_password, email)
+    if problem:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=problem)
     user.hashed_password = hash_password(new_password)
+    record_event(db, PASSWORD_RESET, target=email, actor_email=email, details={"by": "emailed code"})
     # Anyone holding an old session (for example the person who knew the old password) is signed out.
-    revoke_user_tokens(user)
+    revoke_user_tokens(db, user)
     record.used_at = now
     db.commit()
     return {"message": "Password updated"}

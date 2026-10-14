@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { assetSelectLabel, formatDisplayDate, todayIsoDate } from '../format';
+import { ASSET_CONDITIONS, assetSelectLabel, formatDisplayDate, todayIsoDate } from '../format';
 import DateField from '../components/DateField';
 import PageHeader from '../components/PageHeader';
 import SearchBar from '../components/SearchBar';
@@ -11,6 +11,8 @@ import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, AssetReturn } from '../types';
 import ModuleLink from '../components/ModuleLink';
 import { useNotice } from '../notice/NoticeContext';
+import AccessoryFields from '../components/AccessoryFields';
+import { accessoriesFromForm, accessoryResult } from '../accessories';
 
 export default function Returns() {
   const { canRead, canWrite } = useAuth();
@@ -49,29 +51,35 @@ export default function Returns() {
     [items, q],
   );
 
+  const returning = assigned.find((a) => String(a.id) === assetId) ?? null;
+
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     setError('');
+    const issued = returning?.issued_accessories;
+    const returned = accessoriesFromForm(fd, issued);
+    const body: Record<string, unknown> = {
+      asset_id: Number(fd.get('asset_id')),
+      return_date: fd.get('return_date'),
+      condition: fd.get('condition') || null,
+      remarks: fd.get('remarks') || null,
+    };
+    if (returned) body.accessories = returned;
     try {
       const saved = await api<AssetReturn>('/api/returns', {
         method: 'POST',
-        body: JSON.stringify({
-          asset_id: Number(fd.get('asset_id')),
-          return_date: fd.get('return_date'),
-          condition: fd.get('condition'),
-          accessories: {
-            charger: fd.get('charger') === 'on',
-            bag: fd.get('bag') === 'on',
-            mouse: fd.get('mouse') === 'on',
-          },
-          remarks: fd.get('remarks') || null,
-        }),
+        body: JSON.stringify(body),
       });
       setShowForm(false);
       setAssetId('');
       await load();
-      notify(`${saved.asset_code} returned by ${saved.employee_name}. It is now available.`);
+      notify(
+        `${saved.asset_code} returned by ${saved.employee_name}. It is now available. ${accessoryResult(
+          saved.missing_accessories,
+          saved.unexpected_accessories,
+        )}`.trim(),
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
     }
@@ -116,23 +124,20 @@ export default function Returns() {
           </label>
           <label>
             Condition
-            <select name="condition" defaultValue="Refurbished">
-              <option>Refurbished</option>
-              <option>Fair</option>
-              <option>Damaged</option>
+            <select name="condition" defaultValue="">
+              <option value="">
+                Keep current
+                {returning ? ` (${returning.condition})` : ''}
+              </option>
+              {ASSET_CONDITIONS.map((value) => (
+                <option key={value}>{value}</option>
+              ))}
             </select>
           </label>
-          <div className="checkbox-row full">
-            <label>
-              <input name="charger" type="checkbox" defaultChecked /> Charger
-            </label>
-            <label>
-              <input name="bag" type="checkbox" /> Bag
-            </label>
-            <label>
-              <input name="mouse" type="checkbox" /> Mouse
-            </label>
-          </div>
+          <AccessoryFields
+            key={assetId || 'none'}
+            issued={returning ? (returning.issued_accessories ?? null) : undefined}
+          />
           <label className="full">
             Remarks
             <textarea name="remarks" rows={2} />

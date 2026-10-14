@@ -1,4 +1,6 @@
-from fastapi import Depends, HTTPException, status
+import uuid
+
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
@@ -13,11 +15,13 @@ from app.core.access import (
 from app.core.database import get_db
 from app.core.security import decode_access_token
 from app.models.user import User
+from app.services.sessions import authorize_session
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 
 def get_current_user(
+    request: Request,
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ) -> User:
@@ -40,7 +44,32 @@ def get_current_user(
         raise credentials_exception
     if payload.get("tv", 0) != (user.token_version or 0):
         raise credentials_exception
-    return user
+    try:
+        session_id = uuid.UUID(str(payload.get("sid") or ""))
+    except ValueError:
+        raise credentials_exception
+    # List pages reload themselves on a timer. That is not the user doing something.
+    slide = request.headers.get("x-session-activity", "").lower() != "background"
+    outcome = authorize_session(
+        db,
+        session_id,
+        user.id,
+        int(user.token_version or 0),
+        slide=slide,
+    )
+    if outcome == "ok":
+        return user
+    if outcome == "idle":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Your session expired after a period of inactivity. Sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Your session has ended. Sign in again.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:

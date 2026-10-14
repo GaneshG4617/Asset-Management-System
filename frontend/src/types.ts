@@ -182,6 +182,7 @@ export interface AssetListItem {
   health_reason?: string | null;
   /** Only a record that was never used may be deleted; a used asset is dumped instead. */
   can_delete?: boolean;
+  issued_accessories?: Record<string, boolean> | null;
 }
 
 export interface AssignmentMember {
@@ -234,6 +235,7 @@ export interface AssetDetail {
     assigned_date: string;
     condition: string | null;
     remarks: string | null;
+    accessories?: Record<string, boolean> | null;
     members?: AssignmentMember[];
   } | null;
   history: {
@@ -241,6 +243,7 @@ export interface AssetDetail {
     action: string;
     description: string;
     performed_by: string | null;
+    performed_by_email?: string | null;
     timestamp: string;
     from_employee_name: string | null;
     to_employee_name: string | null;
@@ -266,6 +269,7 @@ export interface Assignment {
   assigned_by: string | null;
   condition: string | null;
   remarks: string | null;
+  accessories?: Record<string, boolean> | null;
   is_current: boolean;
 }
 
@@ -283,6 +287,7 @@ export interface Repair {
   status: string;
   previous_status?: string | null;
   remarks: string | null;
+  issued_accessories?: Record<string, boolean> | null;
 }
 
 export interface AssetReturn {
@@ -295,6 +300,8 @@ export interface AssetReturn {
   return_date: string;
   condition: string | null;
   accessories: Record<string, boolean> | null;
+  missing_accessories?: string[];
+  unexpected_accessories?: string[];
   remarks: string | null;
 }
 

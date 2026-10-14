@@ -9,6 +9,19 @@ def _collapse_text(value: object) -> object:
     return value
 
 
+def _status(value: object) -> object:
+    """Active or Inactive, whatever the capitals; anything else is refused with a clear message."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        cleaned = value.strip().casefold()
+        if cleaned == "active":
+            return "Active"
+        if cleaned == "inactive":
+            return "Inactive"
+    raise ValueError("Status must be Active or Inactive")
+
+
 class EmployeeBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     email: EmailStr
@@ -18,10 +31,15 @@ class EmployeeBase(BaseModel):
     joining_date: date | None = None
     status: str = "Active"
 
-    @field_validator("department", mode="before")
+    @field_validator("department", "location", mode="before")
     @classmethod
     def clean_department(cls, value: object) -> object:
         return _collapse_text(value)
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def clean_status(cls, value: object) -> object:
+        return _status(value)
 
 
 class EmployeeCreate(EmployeeBase):
@@ -38,10 +56,15 @@ class EmployeeUpdate(BaseModel):
     joining_date: date | None = None
     status: str | None = None
 
-    @field_validator("department", mode="before")
+    @field_validator("department", "location", mode="before")
     @classmethod
     def clean_department(cls, value: object) -> object:
         return _collapse_text(value)
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def clean_status(cls, value: object) -> object:
+        return _status(value)
 
 
 class EmployeeOut(EmployeeBase):

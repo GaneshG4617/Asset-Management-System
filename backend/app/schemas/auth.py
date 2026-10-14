@@ -19,7 +19,7 @@ class UserOut(BaseModel):
 
 class PasswordChange(BaseModel):
     current_password: str
-    new_password: str = Field(min_length=6)
+    new_password: str = Field(min_length=1, max_length=128)
 
 
 class ForgotPasswordEmail(BaseModel):
@@ -33,7 +33,7 @@ class ForgotPasswordOtp(BaseModel):
 
 class PasswordReset(BaseModel):
     reset_token: str
-    new_password: str = Field(min_length=6)
+    new_password: str = Field(min_length=1, max_length=128)
 
 
 class MessageOut(BaseModel):

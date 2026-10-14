@@ -1,9 +1,13 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import func
+from sqlalchemy.exc import MultipleResultsFound
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.identity import normalize_email
+from app.core.passwords import password_problem
 from app.core.security import hash_password, issue_user_token, revoke_user_tokens, verify_password
 from app.models.user import User
 from app.schemas.auth import (
@@ -17,8 +21,9 @@ from app.schemas.auth import (
     Token,
     UserOut,
 )
-from app.services import password_reset
+from app.services import audit, password_reset
 from app.services.rate_limit import (
+    LOGIN_FAILURES_PER_ACCOUNT_AND_CLIENT,
     LOGIN_FAILURES_PER_CLIENT,
     LOGIN_FAILURES_PER_EMAIL,
     PASSWORD_RESET_PER_CLIENT,
@@ -30,6 +35,9 @@ from app.services.rate_limit import (
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 TOO_MANY_SIGN_INS = "Too many failed sign-in attempts."
+# Checked when the email is unknown, so a wrong email takes as long as a wrong password
+# and the response time does not reveal which emails have accounts.
+_TIMING_HASH = hash_password("timing-equaliser-not-a-real-password")
 TOO_MANY_RESETS = "Too many password reset requests."
 
 
@@ -41,23 +49,66 @@ def login(
 ):
     account = email_key(form_data.username)
     client = client_key(request)
-    enforce(LOGIN_FAILURES_PER_EMAIL, account, TOO_MANY_SIGN_INS)
-    enforce(LOGIN_FAILURES_PER_CLIENT, client, TOO_MANY_SIGN_INS)
+    account_here = f"{account}|{client}"
+    try:
+        enforce(LOGIN_FAILURES_PER_ACCOUNT_AND_CLIENT, account_here, TOO_MANY_SIGN_INS)
+        enforce(LOGIN_FAILURES_PER_CLIENT, client, TOO_MANY_SIGN_INS)
+    except HTTPException:
+        audit.record_event(db, audit.LOGIN_BLOCKED, target=account, actor_email="", client=client, commit=True)
+        raise
 
-    user = db.query(User).filter(User.email == form_data.username).first()
-    if not user or not verify_password(form_data.password, user.hashed_password):
-        LOGIN_FAILURES_PER_EMAIL.hit(account)
+    user = None
+    try:
+        user = db.query(User).filter(func.lower(User.email) == account).one_or_none()
+    except MultipleResultsFound:
+        user = None
+    password_ok = verify_password(form_data.password, user.hashed_password if user else _TIMING_HASH)
+    if not user or not password_ok:
+        LOGIN_FAILURES_PER_ACCOUNT_AND_CLIENT.hit(account_here)
         LOGIN_FAILURES_PER_CLIENT.hit(client)
+        audit.record_event(
+            db,
+            audit.LOGIN_FAILED,
+            target=account,
+            actor_email="",
+            details={"reason": "unknown email" if not user else "wrong password"},
+            client=client,
+            commit=True,
+        )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password")
     if not user.is_active:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Inactive user")
-    LOGIN_FAILURES_PER_EMAIL.reset(account)
+        audit.record_event(
+            db, audit.LOGIN_FAILED, target=user.email, actor_email="", details={"reason": "inactive"}, client=client, commit=True
+        )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password")
+    LOGIN_FAILURES_PER_ACCOUNT_AND_CLIENT.reset(account_here)
+    LOGIN_FAILURES_PER_CLIENT.reset(client)
+    audit.record_event(db, audit.LOGIN_SUCCEEDED, target=user.email, actor_email=user.email, client=client, commit=True)
     return Token(access_token=issue_user_token(user))
 
 
 @router.get("/me", response_model=UserOut)
 def me(current_user: User = Depends(get_current_user)):
     return current_user
+
+
+@router.post("/session/touch", status_code=204)
+def touch_session(current_user: User = Depends(get_current_user)):
+    """Record real user activity. Background reloads do not call this."""
+    return Response(status_code=204)
+
+
+@router.post("/logout", status_code=204)
+def logout(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """End the session on the server, not just in the browser.
+
+    Every token issued to this account so far stops working, on every device, so a
+    token copied from a shared PC is useless after the owner logs out.
+    """
+    revoke_user_tokens(db, current_user)
+    audit.record_event(db, audit.LOGOUT, target=current_user.email, actor_email=current_user.email)
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/change-password", response_model=PasswordChangedOut)
@@ -70,9 +121,13 @@ def change_password(
         raise HTTPException(status_code=400, detail="Current password is incorrect")
     if body.new_password == body.current_password:
         raise HTTPException(status_code=400, detail="New password must be different from the current password")
+    problem = password_problem(body.new_password, current_user.email)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
     current_user.hashed_password = hash_password(body.new_password)
     # Signs out every other session; this one continues with the new token.
-    revoke_user_tokens(current_user)
+    revoke_user_tokens(db, current_user)
+    audit.record_event(db, audit.PASSWORD_CHANGED, target=current_user.email, actor_email=current_user.email)
     db.commit()
     db.refresh(current_user)
     return PasswordChangedOut(message="Password updated", access_token=issue_user_token(current_user))

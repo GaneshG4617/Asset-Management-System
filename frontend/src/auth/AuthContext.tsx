@@ -7,7 +7,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, login as apiLogin, logout as apiLogout } from '../api/client';
+import { api, login as apiLogin, logout as apiLogout, noteSignedOutForInactivity } from '../api/client';
+import { clearIdleTracking, useIdleLogout } from './idleTimeout';
 import type { ModuleKey, User } from '../types';
 import { canRead as moduleCanRead, canWrite as moduleCanWrite, isAdmin as roleIsAdmin } from './access';
 
@@ -55,15 +56,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (email: string, password: string) => {
       await apiLogin(email, password);
+      clearIdleTracking();
       await refresh();
     },
     [refresh],
   );
 
   const logout = useCallback(() => {
-    apiLogout();
+    void apiLogout();
+    clearIdleTracking();
     setUser(null);
   }, []);
+
+  const signOutForInactivity = useCallback(() => {
+    noteSignedOutForInactivity();
+    void apiLogout();
+    clearIdleTracking();
+    setUser(null);
+    if (!window.location.pathname.includes('/login')) window.location.href = '/login';
+  }, []);
+
+  useIdleLogout(user !== null, signOutForInactivity);
 
   const value = useMemo(
     () => ({

@@ -299,3 +299,13 @@ describe('assetSelectLabel', () => {
     ).toBe('AST-0001 — Dell X1');
   });
 });
+
+describe('passwordProblem', () => {
+  it('matches the server rules for new passwords', async () => {
+    const { passwordProblem } = await import('./format');
+    expect(passwordProblem('short1')).toMatch(/at least 8/);
+    expect(passwordProblem('onlyletters')).toMatch(/letter and one number/);
+    expect(passwordProblem('12345678901')).toMatch(/letter and one number/);
+    expect(passwordProblem('Laptop2026')).toBeNull();
+  });
+});

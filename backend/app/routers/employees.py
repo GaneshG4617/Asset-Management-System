@@ -1,8 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import require_read, require_read_or_write, require_write
+from app.core.identity import normalize_email
 from app.models.asset import Asset, AssetAssignment, AssetType, AssignmentMember
 from app.models.employee import Employee
 from app.models.user import User
@@ -14,9 +16,10 @@ from app.schemas.employee import (
     EmployeeOut,
     EmployeeUpdate,
 )
-from app.services.employees import employee_has_asset_history, employee_has_open_assignments
+from app.services.employees import canonical_value, employee_has_asset_history, employee_has_open_assignments
 from app.services.locations import clean_location, sync_assets_held_by
 from app.services.labels import format_asset_type_name
+from app.services import audit
 router = APIRouter(prefix="/api/employees", tags=["employees"])
 
 EMPLOYEE_HAS_HISTORY = (
@@ -83,7 +86,8 @@ def create_employee(
     db: Session = Depends(get_db),
     _: User = Depends(require_write("employees")),
 ):
-    if db.query(Employee).filter(Employee.email == body.email).first():
+    email = normalize_email(str(body.email))
+    if db.query(Employee).filter(func.lower(Employee.email) == email).first():
         raise HTTPException(status_code=400, detail="Email already exists")
     code = body.employee_code.strip()
     if not code:
@@ -93,10 +97,10 @@ def create_employee(
     emp = Employee(
         employee_code=code,
         name=body.name,
-        email=body.email,
-        department=body.department,
+        email=email,
+        department=canonical_value(db, Employee.department, body.department),
         designation=body.designation,
-        location=body.location,
+        location=canonical_value(db, Employee.location, body.location),
         joining_date=body.joining_date,
         status=body.status,
     )
@@ -172,9 +176,9 @@ def update_employee(
     employee_id: int,
     body: EmployeeUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_write("employees")),
+    current_user: User = Depends(require_write("employees")),
 ):
-    emp = db.query(Employee).filter(Employee.id == employee_id).first()
+    emp = db.query(Employee).filter(Employee.id == employee_id).with_for_update().first()
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
     data = body.model_dump(exclude_unset=True)
@@ -191,9 +195,10 @@ def update_employee(
             raise HTTPException(status_code=400, detail="Employee code already exists")
         data["employee_code"] = code
     if "email" in data:
+        data["email"] = normalize_email(str(data["email"]))
         exists = (
             db.query(Employee)
-            .filter(Employee.email == data["email"], Employee.id != employee_id)
+            .filter(func.lower(Employee.email) == data["email"], Employee.id != employee_id)
             .first()
         )
         if exists:
@@ -207,12 +212,23 @@ def update_employee(
             detail="Return all assigned assets before setting this employee to Inactive.",
         )
     if "location" in data:
-        data["location"] = clean_location(data["location"])[:100]
+        data["location"] = (canonical_value(db, Employee.location, clean_location(data["location"])) or "")[:100]
         if not data["location"]:
             raise HTTPException(status_code=400, detail="Location is required")
+    if data.get("department") is not None:
+        data["department"] = canonical_value(db, Employee.department, data["department"])
+    previous_status = emp.status
     previous_location = clean_location(emp.location)
     for key, value in data.items():
         setattr(emp, key, value)
+    if previous_status != emp.status:
+        audit.record_event(
+            db,
+            audit.EMPLOYEE_STATUS_CHANGED,
+            target=emp.email,
+            actor_email=current_user.email,
+            details={"from": previous_status, "to": emp.status, "employee_id": emp.id},
+        )
     if "location" in data and clean_location(emp.location) != previous_location:
         sync_assets_held_by(db, emp.id)
     db.commit()

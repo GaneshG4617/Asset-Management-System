@@ -27,7 +27,10 @@ class Settings(BaseSettings):
     db_password: str = "postgres"
 
     secret_key: str = ""
+    # Absolute lifetime of an access token. Activity cannot extend it.
     access_token_expire_minutes: int = 480
+    # Reject a sign-in that has not been used for this long, even if the token is unexpired.
+    idle_timeout_minutes: int = 30
     admin_email: str = "admin@company.com"
     # Empty: the first admin gets a random temporary password printed at startup.
     admin_password: str = ""
@@ -45,6 +48,17 @@ class Settings(BaseSettings):
     otp_resend_seconds: int = 60
     upload_dir: str = str(_BACKEND_DIR / "uploads")
     max_upload_bytes: int = 10 * 1024 * 1024
+    # Folder of the built frontend (frontend/dist). Set by start-vm.js in production so
+    # the API serves the app itself; empty in development, where Vite serves it.
+    frontend_dist: str = ""
+    # Backups (python -m app.backup): where they go and how many to keep.
+    backup_dir: str = str(_BACKEND_DIR / "backups")
+    backup_keep: int = 14
+    # Folder holding pg_dump/pg_restore when they are not on PATH.
+    pg_bin_dir: str = ""
+    # production only on the application VM (start-vm.js). Development refuses the
+    # production database host and the production database name.
+    app_env: str = "development"
 
     @property
     def smtp_from_address(self) -> str:

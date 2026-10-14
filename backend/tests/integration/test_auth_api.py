@@ -52,8 +52,18 @@ def test_inactive_user_cannot_login(client: TestClient, inactive_user: User):
         "/api/auth/login",
         data={"username": inactive_user.email, "password": "InactivePass123!"},
     )
-    assert response.status_code == 403
-    assert "Inactive user" in response.json()["detail"]
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Incorrect email or password"
+
+
+@pytest.mark.integration
+def test_login_email_is_not_case_sensitive(client: TestClient, admin_user: User):
+    response = client.post(
+        "/api/auth/login",
+        data={"username": "Admin@Test.com", "password": "AdminPass123!"},
+    )
+    assert response.status_code == 200
+    assert response.json()["token_type"] == "bearer"
 
 
 @pytest.mark.integration
@@ -87,7 +97,7 @@ def test_change_password_successfully(client: TestClient, auth_headers: dict, ad
         headers=auth_headers,
         json={
             "current_password": "AdminPass123!",
-            "new_password": "NewAdminPass456!",
+            "new_password": "Fresh2026Laptop!",
         },
     )
     assert change.status_code == 200
@@ -101,7 +111,7 @@ def test_change_password_successfully(client: TestClient, auth_headers: dict, ad
 
     new_login = client.post(
         "/api/auth/login",
-        data={"username": admin_user.email, "password": "NewAdminPass456!"},
+        data={"username": admin_user.email, "password": "Fresh2026Laptop!"},
     )
     assert new_login.status_code == 200
 

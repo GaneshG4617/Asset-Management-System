@@ -24,6 +24,7 @@ from app.core.config import get_settings
 BACKEND = Path(__file__).resolve().parents[2]
 MIGRATION_DB = "asset_tracking_migration_test"
 PARENT = "d3e9a5b2c7f4"
+# The lifecycle revision these tests cover. Later revisions are tested on their own.
 HEAD = "e8c1a4f2b7d9"
 
 
@@ -249,7 +250,7 @@ def _insert_asset(engine: Engine, type_id: int, serial: str = "SN-KEEP") -> int:
 
 @pytest.mark.integration
 def test_empty_database_stops_before_the_lifecycle_revision(migration_engine: Engine):
-    completed = _alembic("upgrade", "head")
+    completed = _alembic("upgrade", HEAD)
 
     assert completed.returncode != 0
     assert "ck_users_role" in completed.stderr
@@ -262,7 +263,7 @@ def test_parent_revision_without_lifecycle_fields_upgrades(migration_engine: Eng
     type_id = _insert_type(migration_engine, "LAPTOP", "Laptop")
     asset_id = _insert_asset(migration_engine, type_id)
 
-    _assert_upgraded(_alembic("upgrade", "head"))
+    _assert_upgraded(_alembic("upgrade", HEAD))
 
     assert _versions(migration_engine) == [HEAD]
     assert _columns(migration_engine) == {
@@ -336,7 +337,7 @@ def test_existing_production_shape_is_recognized_and_preserved(migration_engine:
             {"id": asset_id},
         )
 
-    _assert_upgraded(_alembic("upgrade", "head"))
+    _assert_upgraded(_alembic("upgrade", HEAD))
 
     assert _versions(migration_engine) == [HEAD]
     with migration_engine.connect() as conn:
@@ -375,7 +376,7 @@ def test_partial_lifecycle_schema_is_completed(migration_engine: Engine):
     _add_expected_constraint(migration_engine)
     type_id = _insert_type(migration_engine, "LAPTOP", "Laptop", "4.50")
 
-    _assert_upgraded(_alembic("upgrade", "head"))
+    _assert_upgraded(_alembic("upgrade", HEAD))
 
     assert _columns(migration_engine) == {
         ("asset_types", "useful_life_years"),
@@ -402,7 +403,7 @@ def test_incompatible_partial_schema_is_left_unchanged(migration_engine: Engine)
     type_id = _insert_type(migration_engine, "LAPTOP", "Laptop", "5")
     _insert_asset(migration_engine, type_id, "SN-PARTIAL")
 
-    completed = _alembic("upgrade", "head")
+    completed = _alembic("upgrade", HEAD)
 
     assert completed.returncode != 0
     assert "Lifecycle schema mismatch" in completed.stderr
@@ -431,7 +432,7 @@ def test_missing_check_is_created_for_valid_rows(migration_engine: Engine):
     kept = _insert_type(migration_engine, "LAPTOP", "Laptop", "5.00")
     empty = _insert_type(migration_engine, "VGA", "VGA CABLE")
 
-    _assert_upgraded(_alembic("upgrade", "head"))
+    _assert_upgraded(_alembic("upgrade", HEAD))
 
     with migration_engine.begin() as conn:
         conn.execute(text("UPDATE asset_types SET useful_life_years = NULL WHERE id = :id"), {"id": empty})
@@ -454,7 +455,7 @@ def test_equivalent_check_under_another_name_is_kept(migration_engine: Engine):
     _add_expected_constraint(migration_engine, "life_rule")
     _add_dates(migration_engine)
 
-    _assert_upgraded(_alembic("upgrade", "head"))
+    _assert_upgraded(_alembic("upgrade", HEAD))
 
     with migration_engine.connect() as conn:
         names = list(
@@ -485,7 +486,7 @@ def test_wrong_check_and_bad_values_are_reported_without_changes(migration_engin
         )
     type_id = _insert_type(migration_engine, "VGA", "VGA CABLE", "0")
 
-    completed = _alembic("upgrade", "head")
+    completed = _alembic("upgrade", HEAD)
 
     assert completed.returncode != 0
     assert "ck_asset_types_useful_life" in completed.stderr
@@ -511,7 +512,7 @@ def test_nonpositive_values_block_the_missing_constraint(migration_engine: Engin
     zero_id = _insert_type(migration_engine, "VGA", "VGA CABLE", "0")
     negative_id = _insert_type(migration_engine, "MOUSE", "mouse", "-2")
 
-    completed = _alembic("upgrade", "head")
+    completed = _alembic("upgrade", HEAD)
 
     assert completed.returncode != 0
     assert "no rows or schema objects were changed" in completed.stderr
@@ -532,7 +533,7 @@ def test_not_null_or_default_column_is_rejected(migration_engine: Engine):
     _parent_schema(migration_engine)
     _add_life_column(migration_engine, "NUMERIC(5, 2) NOT NULL DEFAULT 5")
 
-    completed = _alembic("upgrade", "head")
+    completed = _alembic("upgrade", HEAD)
 
     assert completed.returncode != 0
     assert "NOT NULL" in completed.stderr
@@ -554,7 +555,7 @@ def test_second_upgrade_does_not_change_schema_or_rows(migration_engine: Engine)
             text("UPDATE assets SET manufacturing_date = DATE '2014-01-01' WHERE id = :id"),
             {"id": asset_id},
         )
-    _assert_upgraded(_alembic("upgrade", "head"))
+    _assert_upgraded(_alembic("upgrade", HEAD))
     with migration_engine.connect() as conn:
         before = conn.execute(
             text(
@@ -581,7 +582,7 @@ def test_second_upgrade_does_not_change_schema_or_rows(migration_engine: Engine)
             )
         ).one()
 
-    second = _alembic("upgrade", "head")
+    second = _alembic("upgrade", HEAD)
     _assert_upgraded(second)
     assert "Running upgrade" not in f"{second.stdout}\n{second.stderr}"
     assert _versions(migration_engine) == [HEAD]
@@ -650,7 +651,7 @@ def test_schema_sql_snapshot_upgrades_without_rewriting_rows(migration_engine: E
             {"type_id": type_id},
         ).scalar()
 
-    _assert_upgraded(_alembic("upgrade", "head"))
+    _assert_upgraded(_alembic("upgrade", HEAD))
 
     assert _versions(migration_engine) == [HEAD]
     with migration_engine.connect() as conn:

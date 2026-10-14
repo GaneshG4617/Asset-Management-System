@@ -10,6 +10,7 @@ import { matchesSearch } from '../../search';
 import { useSilentRefresh } from '../../refresh/useSilentRefresh';
 import type { AccessLevel, ModuleKey, User } from '../../types';
 import { useNotice } from '../../notice/NoticeContext';
+import { PASSWORD_RULES } from '../../format';
 
 type AccessMap = Record<ModuleKey, AccessLevel | 'none'>;
 
@@ -357,6 +358,7 @@ export default function AccountsPanel() {
                   required
                 />
               </label>
+              <div className="field-with-hint">
               <label>
                 Password
                 <span className="password-field">
@@ -366,7 +368,8 @@ export default function AccountsPanel() {
                     onChange={(e) => setPassword(e.target.value)}
                     autoComplete="new-password"
                     name="created_user_password"
-                    minLength={6}
+                    minLength={8}
+                    aria-describedby="new-account-password-rules"
                     required
                   />
                   <button
@@ -379,6 +382,10 @@ export default function AccountsPanel() {
                   </button>
                 </span>
               </label>
+              <small id="new-account-password-rules" className="muted field-hint">
+                {PASSWORD_RULES}
+              </small>
+              </div>
               <label>
                 Role
                 <select value={role} onChange={(e) => setRole(e.target.value === 'Admin' ? 'Admin' : 'User')}>

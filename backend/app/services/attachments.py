@@ -19,7 +19,20 @@ ALLOWED_CONTENT_TYPES = {
     "image/png": {".png"},
     "image/webp": {".webp"},
 }
+_MAGIC = {
+    "application/pdf": (b"%PDF-",),
+    "image/jpeg": (b"\xff\xd8\xff",),
+    "image/png": (b"\x89PNG\r\n\x1a\n",),
+}
+
+
 _UNSAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def _matches_content(content_type: str, data: bytes) -> bool:
+    if content_type == "image/webp":
+        return len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP"
+    return any(data.startswith(signature) for signature in _MAGIC.get(content_type, ()))
 
 
 def sanitize_filename(name: str) -> str:
@@ -60,6 +73,8 @@ def save_attachment(
     max_bytes = get_settings().max_upload_bytes
     if len(data) > max_bytes:
         raise HTTPException(status_code=400, detail="File is larger than 10 MB")
+    if not _matches_content(content_type, data):
+        raise HTTPException(status_code=400, detail="File contents do not match a PDF, JPG, PNG, or WEBP")
 
     row = AssetAttachment(
         asset_id=asset.id,

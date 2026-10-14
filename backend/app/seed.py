@@ -2,15 +2,17 @@ import secrets
 from datetime import date, timedelta
 from decimal import Decimal
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.identity import normalize_email
+from app.core.passwords import password_problem
 from app.core.security import hash_password
 from app.models.asset import Asset, AssetAssignment, AssetSpecification, AssetType
 from app.models.employee import Employee
 from app.models.user import User
 from app.models.vendor import Vendor
-from app.services.employee_import import import_active_employees
 from app.services.history import append_history
 
 # Unique asset types (duplicates from source list removed)
@@ -129,12 +131,14 @@ RETIRED_TYPE_MERGES = (
 
 
 def _new_asset_type(code: str, name: str) -> AssetType:
+    tracked = code not in DEFAULT_UNTRACKED_TYPES
     return AssetType(
         code=code,
         name=name,
         is_active=True,
-        useful_life_years=DEFAULT_USEFUL_LIFE_YEARS.get(code),
-        track_lifecycle=code not in DEFAULT_UNTRACKED_TYPES,
+        # Untracked types do not use a useful life. Storing one would look active and then be ignored.
+        useful_life_years=DEFAULT_USEFUL_LIFE_YEARS.get(code) if tracked else None,
+        track_lifecycle=tracked,
     )
 
 
@@ -168,13 +172,23 @@ def _ensure_first_admin(db: Session, email: str, password: str) -> None:
     ADMIN_PASSWORD cannot reopen a way in later. Without ADMIN_PASSWORD a random
     temporary password is printed once.
     """
+    email = normalize_email(email)
+    if not email:
+        return
     if db.query(User).filter(User.role == "Admin").first():
         return
-    if db.query(User).filter(User.email == email).first():
+    if db.query(User).filter(func.lower(User.email) == email).first():
         return
     temporary = not password
     if temporary:
         password = secrets.token_urlsafe(12)
+        while password_problem(password, email):
+            password = secrets.token_urlsafe(12)
+    else:
+        problem = password_problem(password, email)
+        if problem:
+            print(f"[seed] Admin account was not created: {problem}")
+            return
     db.add(
         User(
             email=email,
@@ -202,11 +216,15 @@ def run_seed(db: Session, with_demo: bool | None = None) -> None:
     for code, name in ASSET_TYPES:
         if not db.query(AssetType).filter(AssetType.code == code).first():
             db.add(_new_asset_type(code, name))
+    # The session does not autoflush: write the new types first, or the merge below
+    # cannot see a type added just now and adds it a second time on a fresh database.
+    db.flush()
 
     _merge_retired_asset_types(db)
     db.commit()
 
-    import_active_employees(db)
+    # Employees come from the app or from an Admin running `python -m app.import_employees`.
+    # Startup never reads the HR spreadsheet, so it can never overwrite edits made in the app.
 
     if with_demo and db.query(Employee).count() == 0:
         _seed_demo(db)

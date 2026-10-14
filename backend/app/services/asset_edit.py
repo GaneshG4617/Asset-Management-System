@@ -6,6 +6,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.models.asset import Asset, AssetSpecification
 from app.schemas.asset import AssetUpdate
+from app.services.employees import canonical_location
 from app.services.history import append_history
 from app.services.locations import holder_place, open_assignment, people_for_assignment
 from app.services.vendors import require_purchasable_vendor
@@ -53,7 +54,8 @@ SPEC_FIELDS = (
 
 
 def persist_asset_edit(db: Session, asset_id: int, body: AssetUpdate, performed_by: str) -> Asset:
-    asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    # Locked so an edit cannot race a dump or another edit of the same asset.
+    asset = db.query(Asset).filter(Asset.id == asset_id).with_for_update().first()
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
     if asset.status == "DUMPED":
@@ -84,6 +86,8 @@ def persist_asset_edit(db: Session, asset_id: int, body: AssetUpdate, performed_
     for key in ("location", "notes"):
         if key in data and isinstance(data[key], str):
             data[key] = data[key].strip() or None
+    if data.get("location"):
+        data["location"] = canonical_location(db, data["location"])
     holder = holder_place(people_for_assignment(open_assignment(db, asset.id)))
     if holder:
         data["location"] = holder

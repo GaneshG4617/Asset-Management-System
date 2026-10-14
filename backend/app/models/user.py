@@ -8,6 +8,8 @@ from app.core.database import Base
 
 
 class User(Base):
+    """Login account. Not linked to an employee, and never created from one."""
+
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)

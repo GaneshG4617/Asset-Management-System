@@ -6,6 +6,7 @@ import { IconEye, IconEyeOff } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import { useNotice } from '../notice/NoticeContext';
+import { PASSWORD_RULES } from '../format';
 
 type Tab = 'profile' | 'users';
 
@@ -114,13 +115,15 @@ export default function Settings() {
                 </button>
               </span>
             </label>
+            <div className="field-with-hint">
             <label>
               New password
               <span className="password-field">
                 <input
                   name="new_password"
                   type={showNew ? 'text' : 'password'}
-                  minLength={6}
+                  minLength={8}
+                  aria-describedby="new-password-rules"
                   autoComplete="new-password"
                   required
                 />
@@ -134,6 +137,10 @@ export default function Settings() {
                 </button>
               </span>
             </label>
+            <small id="new-password-rules" className="muted field-hint">
+              {PASSWORD_RULES}
+            </small>
+            </div>
             <div className="form-actions">
               <button className="btn primary" type="submit">
                 Update password

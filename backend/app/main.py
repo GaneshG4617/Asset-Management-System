@@ -15,6 +15,8 @@ from app.seed import run_seed
 from app.services.asset_health import sync_asset_health
 from app.services.health_scheduler import run_daily_health_sync
 from app.services.locations import sync_open_assignment_locations
+from app.core.actor import ActorMiddleware
+from app.web import SecurityHeadersMiddleware, mount_frontend
 
 settings = get_settings()
 
@@ -57,8 +59,18 @@ async def lifespan(_: FastAPI):
             await health_task
 
 
-app = FastAPI(title="Asset Tracking System", version="1.0.0", lifespan=lifespan)
+_production = settings.app_env.strip().lower() == "production"
+app = FastAPI(
+    title="Asset Tracking System",
+    version="1.0.0",
+    lifespan=lifespan,
+    docs_url=None if _production else "/docs",
+    redoc_url=None if _production else "/redoc",
+    openapi_url=None if _production else "/openapi.json",
+)
 
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(ActorMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -91,3 +103,10 @@ def health():
     except OperationalError:
         return JSONResponse(status_code=503, content={"detail": DB_UNAVAILABLE_DETAIL})
     return {"status": "ok", "database": "up"}
+
+
+# Production: the built frontend is served from here, after every API route, so the
+# app runs on one origin without a development server. Development uses Vite instead.
+if settings.frontend_dist:
+    if not mount_frontend(app, settings.frontend_dist):
+        print(f"[startup] FRONTEND_DIST is set but {settings.frontend_dist} has no index.html. Run the frontend build.")
