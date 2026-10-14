@@ -1,6 +1,19 @@
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+
+def _status(value: object) -> object:
+    """Active or Inactive, whatever the capitals; anything else is refused with a clear message."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        cleaned = value.strip().casefold()
+        if cleaned == "active":
+            return "Active"
+        if cleaned == "inactive":
+            return "Inactive"
+    raise ValueError("Status must be Active or Inactive")
 
 
 class VendorBase(BaseModel):
@@ -11,6 +24,11 @@ class VendorBase(BaseModel):
     address: str | None = None
     gst_number: str | None = None
     status: str = "Active"
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def clean_status(cls, value: object) -> object:
+        return _status(value)
 
 
 class VendorCreate(VendorBase):
@@ -26,6 +44,11 @@ class VendorUpdate(BaseModel):
     address: str | None = None
     gst_number: str | None = None
     status: str | None = None
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def clean_status(cls, value: object) -> object:
+        return _status(value)
 
 
 class VendorOut(VendorBase):

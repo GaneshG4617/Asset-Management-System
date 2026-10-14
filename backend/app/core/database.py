@@ -4,8 +4,10 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import get_settings
+from app.core.database_safety import enforce_runtime_database
 
 settings = get_settings()
+enforce_runtime_database(settings.db_host, settings.db_name, settings.app_env, settings.secret_key)
 database_url = settings.database_url
 
 if database_url.startswith("sqlite"):

@@ -360,6 +360,9 @@ def test_upload_download_and_delete_attachments(
     )
     assert downloaded.status_code == 200
     assert downloaded.content == bill
+    assert "attachment;" in downloaded.headers["content-disposition"]
+    hidden = client.get(f"/api/assets/{available_asset.id}/attachments/{bill_id}")
+    assert hidden.status_code == 401
     db.expire_all()
     stored = (
         db.query(AssetAttachment)
@@ -407,6 +410,15 @@ def test_reject_oversize_and_wrong_mime_attachments(
     )
     assert wrong_type.status_code == 400
     assert "PDF" in wrong_type.json()["detail"]
+
+    disguised = client.post(
+        f"/api/assets/{available_asset.id}/attachments",
+        headers=auth_headers,
+        data={"kind": "BILL"},
+        files={"file": ("invoice.pdf", b"<html>no", "application/pdf")},
+    )
+    assert disguised.status_code == 400
+    assert "contents" in disguised.json()["detail"]
 
 
 @pytest.mark.integration
@@ -535,3 +547,23 @@ def test_asset_list_says_which_assets_can_be_deleted(
     assert rows[laptop_asset.id]["can_delete"] is True
     assert rows[assigned_asset.id]["can_delete"] is False
 
+
+
+@pytest.mark.integration
+def test_asset_location_uses_the_existing_spelling(
+    client: TestClient, auth_headers: dict, asset_type_laptop: AssetType, employee_a
+):
+    created = client.post(
+        "/api/assets",
+        headers=auth_headers,
+        json={
+            "asset_type_id": asset_type_laptop.id,
+            "brand": "Dell",
+            "model": "X",
+            "serial_number": "SN-LOC-1",
+            "condition": "New",
+            "location": f"  {employee_a.location.upper()} ",
+        },
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["location"] == employee_a.location

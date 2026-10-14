@@ -142,3 +142,37 @@ def test_report_health_follows_track_lifecycle():
     assert _report_health(tracked, "HEALTHY") == "Healthy"
     assert _report_health(untracked, "HEALTHY") == ""
     assert _report_health(SimpleNamespace(asset_type=None), "CRITICAL") == ""
+
+
+@pytest.mark.unit
+def test_xlsx_never_turns_typed_text_into_a_formula():
+    data = _xlsx_bytes(
+        "Assets",
+        ["Brand", "Purchase cost"],
+        [['=HYPERLINK("http://evil.example","Click")', "1500.00"]],
+    )
+    row = list(load_workbook(BytesIO(data)).active.iter_rows(min_row=2, max_row=2))[0]
+    assert row[0].value == '=HYPERLINK("http://evil.example","Click")'
+    assert row[0].data_type == "s"
+    assert row[1].value == 1500
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("=1+1", "'=1+1"),
+        ("+cmd", "'+cmd"),
+        ("-2+3", "'-2+3"),
+        ("@SUM(A1)", "'@SUM(A1)"),
+        ("\tcmd", "'\tcmd"),
+        ("-5.00", "-5.00"),
+        ("1500.00", "1500.00"),
+        ("Dell", "Dell"),
+        (None, ""),
+    ],
+)
+def test_csv_cells_cannot_start_a_formula(value, expected):
+    from app.routers.reports import _csv_safe
+
+    assert _csv_safe(value) == expected

@@ -1,3 +1,5 @@
+import { beginBackgroundActivity, endBackgroundActivity } from '../api/client';
+
 export const SILENT_REFRESH_EVENT = 'ams:silent-refresh';
 export const SILENT_REFRESH_MS = 20_000;
 
@@ -13,9 +15,18 @@ export function shouldPauseSilentRefresh(doc: Document = document): boolean {
   return Boolean(doc.querySelector('.modal-backdrop, dialog[open], [aria-modal="true"]'));
 }
 
+function emitBackgroundRefresh(): void {
+  beginBackgroundActivity();
+  try {
+    window.dispatchEvent(new Event(SILENT_REFRESH_EVENT));
+  } finally {
+    endBackgroundActivity();
+  }
+}
+
 export function emitSilentRefresh(): void {
   if (shouldPauseSilentRefresh()) return;
-  window.dispatchEvent(new Event(SILENT_REFRESH_EVENT));
+  emitBackgroundRefresh();
 }
 
 export function startSilentRefresh(onTick?: () => void | Promise<void>): () => void {
@@ -23,8 +34,13 @@ export function startSilentRefresh(onTick?: () => void | Promise<void>): () => v
 
   const tick = () => {
     if (shouldPauseSilentRefresh()) return;
-    void onTick?.();
-    window.dispatchEvent(new Event(SILENT_REFRESH_EVENT));
+    beginBackgroundActivity();
+    try {
+      void onTick?.();
+      window.dispatchEvent(new Event(SILENT_REFRESH_EVENT));
+    } finally {
+      endBackgroundActivity();
+    }
   };
 
   const stopTimer = () => {

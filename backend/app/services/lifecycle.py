@@ -27,6 +27,14 @@ from app.services.assignment_support import (
     normalize_department,
     validate_team_members,
 )
+from app.services.accessories import (
+    CHECKLIST_REQUIRED,
+    AccessoryError,
+    accessory_labels,
+    compare_accessories,
+    issued_names,
+    normalize_accessories,
+)
 from app.services.codes import next_assignment_code
 from app.services.history import append_history
 from app.services.locations import apply_holder_location
@@ -38,7 +46,13 @@ from app.services.repairs import (
 
 
 def _get_asset(db: Session, asset_id: int) -> Asset:
-    asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    """Load the asset and lock its row until this action commits.
+
+    Two people acting on the same asset at once (one dumps it while another assigns
+    it) then run one after the other: the second sees the first one's result and
+    its checks reject anything that no longer applies.
+    """
+    asset = db.query(Asset).filter(Asset.id == asset_id).with_for_update().first()
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
     return asset
@@ -77,6 +91,37 @@ def _reject_before(value: date, earliest: date | None, label: str, earliest_labe
         )
 
 
+def _checklist(value: dict | None) -> dict[str, bool] | None:
+    try:
+        return normalize_accessories(value)
+    except AccessoryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _describe_issued(description: str, metadata: dict | None, accessories: dict | None) -> tuple[str, dict | None]:
+    if accessories is None:
+        return description, metadata
+    issued = issued_names(accessories)
+    description = f"{description} with {accessory_labels(issued) if issued else 'no accessories'}"
+    merged = dict(metadata or {})
+    merged["accessories"] = accessories
+    return description, merged
+
+
+def _closure_accessories(
+    description: str, metadata: dict, asn: AssetAssignment | None
+) -> tuple[str, dict]:
+    """Lost and disposal close custody without pretending the items were returned."""
+    if asn is None or asn.accessories is None:
+        return description, metadata
+    issued = issued_names(asn.accessories)
+    description += ". Accessories not inspected: " + (accessory_labels(issued) if issued else "none recorded")
+    metadata = dict(metadata)
+    metadata["issued_accessories"] = asn.accessories
+    metadata["accessory_outcome"] = "not_inspected"
+    return description, metadata
+
+
 def _record_return(
     db: Session,
     *,
@@ -88,24 +133,38 @@ def _record_return(
     accessories: dict | None = None,
     remarks: str | None = None,
     note: str | None = None,
-) -> AssetReturn:
+) -> tuple[AssetReturn, list[str], list[str]]:
     """Close the assignment with a return record and a RETURNED history entry.
 
     note is added to the history description only, for returns that another
     action caused (for example a repair that ended without restoring the holder).
+    A stored checklist must be answered. An assignment with no checklist is left
+    as not recorded, and this function does not invent one.
     """
+    accessories = _checklist(accessories)
+    if asn.accessories is not None and accessories is None:
+        raise HTTPException(status_code=400, detail=CHECKLIST_REQUIRED)
     _reject_before(return_date, asn.assigned_date, "Return date", "assignment date")
     employee = db.query(Employee).filter(Employee.id == asn.employee_id).first() if asn.employee_id else None
     asn.returned_date = return_date
+    missing, unexpected = compare_accessories(asn.accessories, accessories)
 
     if asn.assignment_kind == "team" and asn.team_department:
         description = f"Returned by team {asn.team_department}"
         metadata: dict | None = {"team_department": asn.team_department}
-        if accessories:
-            metadata["accessories"] = accessories
     else:
         description = f"Returned by {employee.name if employee else 'employee'}"
-        metadata = {"accessories": accessories} if accessories else None
+        metadata = {}
+    if accessories is not None:
+        metadata = {**(metadata or {}), "accessories": accessories}
+    if asn.accessories is not None:
+        metadata = {**(metadata or {}), "issued_accessories": asn.accessories}
+    if missing:
+        description += ". Missing: " + accessory_labels(missing)
+        metadata = {**(metadata or {}), "missing_accessories": missing}
+    if unexpected:
+        description += ". Unexpected: " + accessory_labels(unexpected)
+        metadata = {**(metadata or {}), "unexpected_accessories": unexpected}
     if note:
         description += f". {note}"
 
@@ -127,15 +186,15 @@ def _record_return(
         performed_by=performed_by,
         from_employee_id=asn.employee_id,
         event_date=return_date,
-        metadata=metadata,
+        metadata=metadata or None,
     )
-    return ret
+    return ret, missing, unexpected
 
 
 def _employee_target(db: Session, employee_id: int | None) -> Employee:
     if not employee_id:
         raise HTTPException(status_code=400, detail="employee_id is required")
-    employee = db.query(Employee).filter(Employee.id == employee_id).first()
+    employee = db.query(Employee).filter(Employee.id == employee_id).with_for_update().one_or_none()
     if not employee:
         raise HTTPException(status_code=404, detail="Employee not found")
     if employee.status != "Active":
@@ -155,6 +214,7 @@ def _build_assignment(
     performed_by: str,
     condition: str | None,
     remarks: str | None,
+    accessories: dict | None = None,
 ) -> tuple[AssetAssignment, str, dict | None, int | None]:
     if kind == "team":
         members = validate_team_members(db, team_department or "", member_ids)
@@ -168,6 +228,7 @@ def _build_assignment(
             assigned_by=performed_by,
             condition=condition,
             remarks=remarks,
+            accessories=accessories,
         )
         attach_members(db, asn, members)
         apply_holder_location(asset, members)
@@ -186,6 +247,7 @@ def _build_assignment(
         assigned_by=performed_by,
         condition=condition,
         remarks=remarks,
+        accessories=accessories,
     )
     apply_holder_location(asset, [employee])
     description = f"Assigned to {employee.name} ({employee.employee_code})"
@@ -217,9 +279,12 @@ def assign_asset(db: Session, body: AssignRequest, performed_by: str) -> AssetAs
         member_ids=body.member_ids,
         assigned_date=body.assigned_date,
         performed_by=performed_by,
-        condition=body.condition,
+        # No condition given: the asset is handed over as it is, and that is what is recorded.
+        condition=body.condition or asset.condition,
         remarks=body.remarks,
+        accessories=_checklist(body.accessories),
     )
+    description, metadata = _describe_issued(description, metadata, asn.accessories)
     asset.status = "ASSIGNED"
     if body.condition:
         asset.condition = body.condition
@@ -255,13 +320,13 @@ def return_asset(db: Session, body: ReturnRequest, performed_by: str) -> AssetRe
     if not asn:
         raise HTTPException(status_code=400, detail="No active assignment to return")
 
-    ret = _record_return(
+    ret, missing, unexpected = _record_return(
         db,
         asset=asset,
         asn=asn,
         return_date=body.return_date,
         performed_by=performed_by,
-        condition=body.condition,
+        condition=body.condition or asset.condition,
         accessories=body.accessories,
         remarks=body.remarks,
     )
@@ -270,6 +335,8 @@ def return_asset(db: Session, body: ReturnRequest, performed_by: str) -> AssetRe
         asset.condition = body.condition
     db.commit()
     db.refresh(ret)
+    ret.missing_accessories = missing
+    ret.unexpected_accessories = unexpected
     return ret
 
 
@@ -306,11 +373,18 @@ def reassign_asset(db: Session, body: ReassignRequest, performed_by: str) -> Ass
         member_ids=body.member_ids,
         assigned_date=body.reassignment_date,
         performed_by=performed_by,
-        condition=body.condition or asn.condition,
+        condition=body.condition or asset.condition,
         remarks=body.reason,
+        # Reassigning hands the same recorded items on to the new holder.
+        accessories=dict(asn.accessories) if asn.accessories is not None else None,
     )
+    assigned_description, metadata = _describe_issued(assigned_description, metadata, new_asn.accessories)
+    if new_asn.accessories is not None:
+        metadata = {**(metadata or {}), "accessory_outcome": "transferred"}
     new_label = assigned_description.replace("Assigned to ", "", 1)
     asset.status = "ASSIGNED"
+    if body.condition:
+        asset.condition = body.condition
     db.add(new_asn)
     reason = f" Reason: {body.reason}" if body.reason else ""
     append_history(
@@ -469,6 +543,15 @@ def _open_repair_for_close(db: Session, repair_id: int, end_date: date, end_labe
     return repair, asset
 
 
+def _reject_unchecked_return(db: Session, asset: Asset, restore: bool | None, accessories: dict | None) -> None:
+    """Refuse to close custody before any status is changed when the checklist was skipped."""
+    if restore is not False:
+        return
+    asn = _current_assignment(db, asset.id)
+    if asn is not None and asn.accessories is not None and accessories is None:
+        raise HTTPException(status_code=400, detail=CHECKLIST_REQUIRED)
+
+
 def _release_from_repair(
     db: Session, asset: Asset, end_date: date, restore: bool | None
 ) -> tuple[str, AssetAssignment | None]:
@@ -490,6 +573,7 @@ def _release_from_repair(
 
 def complete_repair(db: Session, repair_id: int, body: RepairComplete, performed_by: str) -> AssetRepair:
     repair, asset = _open_repair_for_close(db, repair_id, body.returned_date, "Returned date")
+    _reject_unchecked_return(db, asset, body.restore_to_employee, body.accessories)
     dest, to_close = _release_from_repair(db, asset, body.returned_date, body.restore_to_employee)
 
     repair.returned_date = body.returned_date
@@ -515,6 +599,7 @@ def complete_repair(db: Session, repair_id: int, body: RepairComplete, performed
             asn=to_close,
             return_date=body.returned_date,
             performed_by=performed_by,
+            accessories=body.accessories,
             remarks="Not restored to holder after repair",
             note="Not restored to holder after repair",
         )
@@ -526,6 +611,7 @@ def complete_repair(db: Session, repair_id: int, body: RepairComplete, performed
 def cancel_repair(db: Session, repair_id: int, body: RepairCancel, performed_by: str) -> AssetRepair:
     """Cancel an open repair: the asset leaves repair without the repair counting as done."""
     repair, asset = _open_repair_for_close(db, repair_id, body.cancel_date, "Cancel date")
+    _reject_unchecked_return(db, asset, body.restore_to_employee, body.accessories)
     dest, to_close = _release_from_repair(db, asset, body.cancel_date, body.restore_to_employee)
 
     repair.returned_date = body.cancel_date
@@ -549,6 +635,7 @@ def cancel_repair(db: Session, repair_id: int, body: RepairCancel, performed_by:
             asn=to_close,
             return_date=body.cancel_date,
             performed_by=performed_by,
+            accessories=body.accessories,
             remarks="Not restored to holder after cancelled repair",
             note="Not restored to holder after cancelled repair",
         )
@@ -582,16 +669,18 @@ def dump_asset(db: Session, body: DumpRequest, performed_by: str) -> Asset:
     if body.remarks:
         asset.notes = ((asset.notes + "\n") if asset.notes else "") + body.remarks
 
+    description = f"Asset dumped. Reason: {body.reason}" + (f". {body.remarks}" if body.remarks else "")
+    metadata = {"reason": body.reason, "condition": body.condition, "was_lost": was_lost}
+    description, metadata = _closure_accessories(description, metadata, asn)
     append_history(
         db,
         asset_id=asset.id,
         action="DUMPED",
-        description=f"Asset dumped. Reason: {body.reason}"
-        + (f". {body.remarks}" if body.remarks else ""),
+        description=description,
         performed_by=performed_by,
         from_employee_id=asn.employee_id if asn else None,
         event_date=body.dump_date,
-        metadata={"reason": body.reason, "condition": body.condition, "was_lost": was_lost},
+        metadata=metadata,
     )
     db.commit()
     db.refresh(asset)
@@ -627,6 +716,11 @@ def mark_lost(db: Session, body: LostRequest, performed_by: str) -> Asset:
         description += f". Last with {holder}"
     if body.remarks:
         description += f". {body.remarks}"
+    metadata = {
+        "reason": body.reason,
+        "assignment_id": asn.id if asn else None,
+    }
+    description, metadata = _closure_accessories(description, metadata, asn)
     append_history(
         db,
         asset_id=asset.id,
@@ -635,10 +729,7 @@ def mark_lost(db: Session, body: LostRequest, performed_by: str) -> Asset:
         performed_by=performed_by,
         from_employee_id=asn.employee_id if asn else None,
         event_date=body.lost_date,
-        metadata={
-            "reason": body.reason,
-            "assignment_id": asn.id if asn else None,
-        },
+        metadata=metadata,
     )
     db.commit()
     db.refresh(asset)

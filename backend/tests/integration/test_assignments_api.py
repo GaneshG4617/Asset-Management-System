@@ -314,3 +314,48 @@ def test_update_team_members_via_api(
     )
     assert reduced.status_code == 200, reduced.text
     assert [m["id"] for m in reduced.json()["members"]] == [employee_c.id]
+
+
+@pytest.mark.integration
+def test_assign_and_return_keep_the_condition_unless_one_is_chosen(
+    client: TestClient, auth_headers: dict, available_asset: Asset, employee_a, employee_b, db: Session
+):
+    from app.models.asset import AssetAssignment, AssetReturn
+
+    available_asset.condition = "New"
+    db.commit()
+
+    assigned = client.post(
+        "/api/assignments",
+        headers=auth_headers,
+        json={"asset_id": available_asset.id, "employee_id": employee_a.id, "assigned_date": "2025-07-01"},
+    )
+    assert assigned.status_code == 201, assigned.text
+    db.refresh(available_asset)
+    assert available_asset.condition == "New"
+    # The assignment records the condition the asset was actually handed over in.
+    assert db.query(AssetAssignment).filter(AssetAssignment.asset_id == available_asset.id).one().condition == "New"
+
+    reassigned = client.post(
+        "/api/reassign",
+        headers=auth_headers,
+        json={
+            "asset_id": available_asset.id,
+            "new_employee_id": employee_b.id,
+            "reassignment_date": "2025-07-05",
+            "condition": "Fair",
+        },
+    )
+    assert reassigned.status_code == 201, reassigned.text
+    db.refresh(available_asset)
+    assert available_asset.condition == "Fair"
+
+    returned = client.post(
+        "/api/returns",
+        headers=auth_headers,
+        json={"asset_id": available_asset.id, "return_date": "2025-07-10"},
+    )
+    assert returned.status_code == 201, returned.text
+    db.refresh(available_asset)
+    assert available_asset.condition == "Fair"
+    assert db.query(AssetReturn).filter(AssetReturn.asset_id == available_asset.id).one().condition == "Fair"

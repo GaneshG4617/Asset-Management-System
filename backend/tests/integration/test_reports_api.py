@@ -234,3 +234,30 @@ def test_report_location_follows_later_updates(
 def test_invalid_period_is_rejected(client: TestClient, auth_headers: dict):
     response = client.get("/api/reports/repairs?period=yesterday", headers=auth_headers)
     assert response.status_code == 400
+
+
+@pytest.mark.integration
+def test_report_downloads_do_not_run_text_typed_into_the_app(
+    client: TestClient, auth_headers: dict, asset_type_laptop: AssetType, db
+):
+    created = client.post(
+        "/api/assets",
+        headers=auth_headers,
+        json={
+            "asset_type_id": asset_type_laptop.id,
+            "brand": '=HYPERLINK("http://evil.example","Open")',
+            "model": "+cmd",
+            "serial_number": "SN-FORMULA-1",
+            "condition": "New",
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    csv_text = client.get("/api/reports/complete-assets?period=all&format=csv", headers=auth_headers).text
+    assert "'=HYPERLINK" in csv_text
+    assert ",=HYPERLINK" not in csv_text and '"=HYPERLINK' not in csv_text
+
+    xlsx = client.get("/api/reports/complete-assets?period=all&format=xlsx", headers=auth_headers)
+    ws = load_workbook(BytesIO(xlsx.content)).active
+    cells = [cell for row in ws.iter_rows() for cell in row if isinstance(cell.value, str) and "HYPERLINK" in cell.value]
+    assert cells and all(cell.data_type == "s" for cell in cells)

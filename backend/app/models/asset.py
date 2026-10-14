@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -8,6 +9,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     Numeric,
@@ -15,6 +17,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -148,6 +151,16 @@ class AssetSpecification(Base):
 
 class AssetAssignment(Base):
     __tablename__ = "asset_assignments"
+    # Same rule as schema.sql: an asset has at most one open assignment. The database
+    # enforces it even when two people assign the same asset at the same moment.
+    __table_args__ = (
+        Index(
+            "uq_asset_assignments_one_active",
+            "asset_id",
+            unique=True,
+            postgresql_where=text("returned_date IS NULL"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     assignment_code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
@@ -162,6 +175,8 @@ class AssetAssignment(Base):
     assigned_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
     condition: Mapped[str | None] = mapped_column(String(50), nullable=True)
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # What was handed out with the asset, e.g. {"charger": true, "bag": false, "mouse": true}.
+    accessories: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     asset = relationship("Asset", back_populates="assignments")
@@ -191,7 +206,7 @@ class AssetReturn(Base):
     assignment_id: Mapped[int | None] = mapped_column(ForeignKey("asset_assignments.id"), nullable=True)
     return_date: Mapped[date] = mapped_column(Date, nullable=False)
     condition: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    accessories: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    accessories: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -231,6 +246,8 @@ class AssetHistory(Base):
     to_employee_id: Mapped[int | None] = mapped_column(ForeignKey("employees.id"), nullable=True)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     performed_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The signed-in account behind the entry; performed_by keeps the display name.
+    actor_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     event_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     metadata_json: Mapped[dict | None] = mapped_column("metadata", JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(

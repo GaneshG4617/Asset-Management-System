@@ -47,8 +47,12 @@ def test_migration_chain_has_one_head():
     roots = sorted(revision for revision, parent in graph.items() if parent is None)
 
     assert roots == ["d46e993fafa9"]
-    assert heads == ["e8c1a4f2b7d9"]
+    assert heads == ["f2a8c6b1e4d7"]
     assert graph["e8c1a4f2b7d9"] == "d3e9a5b2c7f4"
+    assert graph["a7f3c9e1d2b5"] == "e8c1a4f2b7d9"
+    assert graph["c4e8b1a2d7f6"] == "a7f3c9e1d2b5"
+    assert graph["d5a9c3e7b1f2"] == "c4e8b1a2d7f6"
+    assert graph["f2a8c6b1e4d7"] == "d5a9c3e7b1f2"
     assert parents <= set(graph)
 
 

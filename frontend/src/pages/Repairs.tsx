@@ -13,6 +13,8 @@ import { useSilentRefresh } from '../refresh/useSilentRefresh';
 import type { AssetListItem, Repair, Vendor } from '../types';
 import ModuleLink from '../components/ModuleLink';
 import { useNotice } from '../notice/NoticeContext';
+import AccessoryFields from '../components/AccessoryFields';
+import { accessoriesFromForm } from '../accessories';
 
 export default function Repairs() {
   const { canRead, canWrite } = useAuth();
@@ -175,6 +177,11 @@ export default function Repairs() {
           repair_cost: fd.get('repair_cost') ? Number(fd.get('repair_cost')) : null,
           restore_to_employee: restoreChoice(fd, completing),
           remarks: fd.get('remarks') || null,
+          ...(restoreChoice(fd, completing) === false
+            ? {
+                accessories: accessoriesFromForm(fd, completing.issued_accessories ?? null),
+              }
+            : {}),
         }),
       });
       closeModals();
@@ -197,6 +204,11 @@ export default function Repairs() {
           cancel_date: fd.get('cancel_date'),
           reason: fd.get('reason'),
           restore_to_employee: restoreChoice(fd, cancelling),
+          ...(restoreChoice(fd, cancelling) === false
+            ? {
+                accessories: accessoriesFromForm(fd, cancelling.issued_accessories ?? null),
+              }
+            : {}),
         }),
       });
       closeModals();
@@ -417,6 +429,9 @@ export default function Repairs() {
                   the person or team who had it
                 </label>
               ) : null}
+              {completing.issued_accessories != null ? (
+                <AccessoryFields key={`complete-${completing.id}`} issued={completing.issued_accessories} />
+              ) : null}
               <label>
                 Remarks
                 <textarea name="remarks" rows={2} />
@@ -455,6 +470,9 @@ export default function Repairs() {
                   <input name="restore_to_employee" type="checkbox" defaultChecked /> Give it back to
                   the person or team who had it
                 </label>
+              ) : null}
+              {cancelling.issued_accessories != null ? (
+                <AccessoryFields key={`cancel-${cancelling.id}`} issued={cancelling.issued_accessories} />
               ) : null}
               <div className="form-actions">
                 <button type="button" className="btn" onClick={closeModals}>

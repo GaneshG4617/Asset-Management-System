@@ -15,16 +15,57 @@ function getToken(): string | null {
 }
 
 const SESSION_ENDED_KEY = 'ams.sessionEnded';
+const SESSION_TOUCH_DELAY_MS = 60_000;
+
+let backgroundActivity = 0;
+let lastSessionTouchAt = 0;
+
+/** List reloads mark their requests so they do not count as the user being active. */
+export function beginBackgroundActivity() {
+  backgroundActivity += 1;
+}
+
+export function endBackgroundActivity() {
+  backgroundActivity = Math.max(0, backgroundActivity - 1);
+}
+
+/**
+ * Tell the server the person is still here. The first input is sent at once,
+ * then at most once a minute, so someone filling in a form is not treated as
+ * idle. The 20-second list reload does not call this. The server still ends
+ * the session after 30 idle minutes and after 8 hours, whichever comes first.
+ */
+export function scheduleSessionTouch() {
+  const token = getToken();
+  const now = Date.now();
+  if (!token || now - lastSessionTouchAt < SESSION_TOUCH_DELAY_MS) return;
+  lastSessionTouchAt = now;
+  void fetch(`${API_BASE}/api/auth/session/touch`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  }).then(async (res) => {
+    if (res.status !== 401) return;
+    let idle = false;
+    try {
+      const data = await res.json();
+      idle = typeof data?.detail === 'string' && data.detail.toLowerCase().includes('inactivity');
+    } catch {
+      /* empty body */
+    }
+    endSession(true, idle);
+  }).catch(() => undefined);
+}
 
 /**
  * The server no longer accepts this sign-in (it expired, or the password was changed
  * elsewhere). Sign out and leave a note so the login page can say why.
  */
-function endSession(hadToken: boolean) {
+function endSession(hadToken: boolean, idle = false) {
+  lastSessionTouchAt = 0;
   localStorage.removeItem('token');
   if (hadToken) {
     try {
-      sessionStorage.setItem(SESSION_ENDED_KEY, '1');
+      sessionStorage.setItem(SESSION_ENDED_KEY, idle ? 'idle' : '1');
     } catch {
       /* storage unavailable: the login page simply shows no note */
     }
@@ -34,14 +75,15 @@ function endSession(hadToken: boolean) {
   }
 }
 
-/** True once after a session ended on its own; reading it clears it. */
-export function takeSessionEndedNote(): boolean {
+/** Why the last session ended on its own, once: 'ended' (expired or revoked) or 'idle'. */
+export function takeSessionEndedNote(): 'ended' | 'idle' | null {
   try {
-    const ended = sessionStorage.getItem(SESSION_ENDED_KEY) === '1';
+    const value = sessionStorage.getItem(SESSION_ENDED_KEY);
     sessionStorage.removeItem(SESSION_ENDED_KEY);
-    return ended;
+    if (value === 'idle') return 'idle';
+    return value === '1' ? 'ended' : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -73,6 +115,7 @@ export async function api<T>(
   }
   const token = getToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (backgroundActivity > 0) headers.set('X-Session-Activity', 'background');
 
   let res: Response;
   try {
@@ -84,7 +127,15 @@ export async function api<T>(
     );
   }
   if (res.status === 401) {
-    endSession(Boolean(token));
+    let idle = false;
+    try {
+      const data = await res.clone().json();
+      const detail = data && typeof data === 'object' ? (data as { detail?: unknown }).detail : undefined;
+      idle = typeof detail === 'string' && detail.toLowerCase().includes('inactivity');
+    } catch {
+      /* no body */
+    }
+    endSession(Boolean(token), idle);
     throw new ApiError('Unauthorized', 401);
   }
   if (!res.ok) {
@@ -166,8 +217,29 @@ export async function checkHealth(): Promise<{ ok: boolean; status: number; mess
   }
 }
 
-export function logout() {
+/** Sign out here at once, then end the session on the server so the token is useless anywhere. */
+export async function logout(): Promise<void> {
+  const token = getToken();
+  lastSessionTouchAt = 0;
   localStorage.removeItem('token');
+  if (!token) return;
+  try {
+    await fetch(`${API_BASE}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    /* offline: the token still expires on its own */
+  }
+}
+
+/** Leave a note so the login page can say the user was signed out for being away. */
+export function noteSignedOutForInactivity() {
+  try {
+    sessionStorage.setItem(SESSION_ENDED_KEY, 'idle');
+  } catch {
+    /* storage unavailable: the login page simply shows no note */
+  }
 }
 
 /** Changing the password signs out every session, so keep this one going with the new token. */
@@ -228,6 +300,7 @@ export async function fetchAuthorizedBlob(path: string): Promise<Blob> {
   const headers = new Headers();
   const token = getToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (backgroundActivity > 0) headers.set('X-Session-Activity', 'background');
 
   let res: Response;
   try {

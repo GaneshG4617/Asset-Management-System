@@ -62,7 +62,8 @@ CREATE TABLE users (
 
     CONSTRAINT uq_users_email UNIQUE (email),
     CONSTRAINT ck_users_role CHECK (role IN ('Admin', 'User')),
-    CONSTRAINT ck_users_email_format CHECK (position('@' IN email) > 1)
+    CONSTRAINT ck_users_email_format CHECK (position('@' IN email) > 1),
+    CONSTRAINT ck_users_email_lowercase CHECK (email = lower(email))
 );
 
 CREATE INDEX ix_users_is_active ON users (is_active);
@@ -71,7 +72,25 @@ CREATE TRIGGER trg_users_updated_at
 BEFORE UPDATE ON users
 FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
 
-COMMENT ON TABLE users IS 'Application login accounts (IT Admin). Separate from employees.';
+COMMENT ON TABLE users IS 'Application login accounts (IT Admin). Separate from employees. Employees never sign in.';
+
+-- One row per sign-in. No token and no password are stored. Idle for 30 minutes,
+-- or past the eight-hour absolute expiry, is rejected. Activity does not move
+-- absolute_expires_at.
+CREATE TABLE user_sessions (
+    id                   UUID PRIMARY KEY,
+    user_id              INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    token_version        INTEGER NOT NULL,
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_activity_at     TIMESTAMPTZ NOT NULL,
+    absolute_expires_at  TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX ix_user_sessions_user_id ON user_sessions (user_id);
+CREATE INDEX ix_user_sessions_last_activity_at ON user_sessions (last_activity_at);
+CREATE INDEX ix_user_sessions_absolute_expires_at ON user_sessions (absolute_expires_at);
+
+COMMENT ON TABLE user_sessions IS 'Server-side login sessions. Not linked to employees.';
 
 CREATE TABLE password_reset_otps (
     id          SERIAL PRIMARY KEY,
@@ -108,7 +127,8 @@ CREATE TABLE employees (
     CONSTRAINT uq_employees_code UNIQUE (employee_code),
     CONSTRAINT uq_employees_email UNIQUE (email),
     CONSTRAINT ck_employees_status CHECK (status IN ('Active', 'Inactive')),
-    CONSTRAINT ck_employees_email_format CHECK (position('@' IN email) > 1)
+    CONSTRAINT ck_employees_email_format CHECK (position('@' IN email) > 1),
+    CONSTRAINT ck_employees_email_lowercase CHECK (email = lower(email))
 );
 
 CREATE INDEX ix_employees_name ON employees (name);
@@ -416,6 +436,7 @@ CREATE TABLE asset_assignments (
     assigned_by     VARCHAR(255) NULL,
     condition       VARCHAR(50)  NULL,
     remarks         TEXT         NULL,
+    accessories     JSONB        NULL,
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
 
     CONSTRAINT uq_asset_assignments_code UNIQUE (assignment_code),
@@ -559,6 +580,7 @@ CREATE TABLE asset_history (
     to_employee_id    INTEGER      NULL,
     description       TEXT         NOT NULL,
     performed_by      VARCHAR(255) NULL,
+    actor_email       VARCHAR(255) NULL,
     event_date        DATE         NULL,
     metadata          JSONB        NULL,
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
@@ -665,5 +687,24 @@ LEFT JOIN asset_assignments asn
 LEFT JOIN employees e ON e.id = asn.employee_id;
 
 COMMENT ON VIEW v_asset_summary IS 'Flat asset list for search/reports.';
+
+-- =============================================================================
+-- ACCOUNT ACTIVITY (sign-ins, sign-outs, password and account changes)
+-- =============================================================================
+
+CREATE TABLE audit_events (
+    id           SERIAL PRIMARY KEY,
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    action       VARCHAR(50)  NOT NULL,
+    actor_email  VARCHAR(255) NULL,
+    target       VARCHAR(255) NULL,
+    details      JSONB        NULL,
+    client       VARCHAR(64)  NULL
+);
+
+CREATE INDEX ix_audit_events_created_at ON audit_events (created_at);
+CREATE INDEX ix_audit_events_action ON audit_events (action);
+
+COMMENT ON TABLE audit_events IS 'Who signed in, out, or changed accounts and permissions, and when.';
 
 COMMIT;

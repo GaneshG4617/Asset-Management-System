@@ -1,12 +1,17 @@
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.access import ADMIN_ROLE, USER_ROLE, normalize_permissions
 from app.core.database import get_db
 from app.core.deps import require_admin
+from app.core.identity import normalize_email
+from app.core.passwords import password_problem
 from app.core.security import hash_password
+from app.models.audit import AuditEvent
 from app.models.user import User
-from app.schemas.user import UserCreate, UserListOut, UserUpdate
+from app.schemas.user import AuditEventOut, UserCreate, UserListOut, UserUpdate
+from app.services import audit
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -66,10 +71,13 @@ def create_user(
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ):
-    email = str(body.email).strip()
-    if db.query(User).filter(User.email == email).first():
+    email = normalize_email(str(body.email))
+    if db.query(User).filter(func.lower(User.email) == email).first():
         raise HTTPException(status_code=400, detail="Email already exists")
     role = _parse_role(body.role)
+    problem = password_problem(body.password, email)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
     # An Admin can use every module, so stored permissions only apply to Users.
     user = User(
         email=email,
@@ -80,6 +88,12 @@ def create_user(
         is_active=True,
     )
     db.add(user)
+    audit.record_event(
+        db,
+        audit.USER_CREATED,
+        target=email,
+        details={"role": role, "permissions": user.permissions},
+    )
     db.commit()
     db.refresh(user)
     return user
@@ -123,8 +137,23 @@ def update_user(
         # A former Admin gets only the access that is chosen for them, none by default.
         data["permissions"] = {}
 
+    before = {
+        "full_name": user.full_name,
+        "role": user.role,
+        "is_active": user.is_active,
+        "permissions": dict(user.permissions or {}),
+    }
     for key, value in data.items():
         setattr(user, key, value)
+    after = {
+        "full_name": user.full_name,
+        "role": user.role,
+        "is_active": user.is_active,
+        "permissions": dict(user.permissions or {}),
+    }
+    changes = {key: {"from": before[key], "to": after[key]} for key in before if before[key] != after[key]}
+    if changes:
+        audit.record_event(db, audit.USER_UPDATED, target=user.email, details=changes)
     db.commit()
     db.refresh(user)
     return user
@@ -143,6 +172,18 @@ def delete_user(
         raise HTTPException(status_code=400, detail=OWN_ACCOUNT_DELETE)
     if _is_active_admin(user):
         _require_another_active_admin(db, user)
+    audit.record_event(db, audit.USER_DELETED, target=user.email, details={"role": user.role})
     db.delete(user)
     db.commit()
     return Response(status_code=204)
+
+
+@router.get("/activity", response_model=list[AuditEventOut])
+def account_activity(
+    limit: int = 200,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """Newest account activity first: sign-ins, sign-outs, password and account changes."""
+    limit = max(1, min(limit, 1000))
+    return db.query(AuditEvent).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(limit).all()

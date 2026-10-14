@@ -9,13 +9,17 @@ from app.models.asset import (
     AssetType,
     AssignmentMember,
 )
+from app.models.audit import AuditEvent
 from app.models.employee import Employee
 from app.models.password_reset import PasswordResetOtp
+from app.models.session import UserSession
 from app.models.user import User
 from app.models.vendor import Vendor
 
 __all__ = [
     "User",
+    "UserSession",
+    "AuditEvent",
     "PasswordResetOtp",
     "Employee",
     "Vendor",

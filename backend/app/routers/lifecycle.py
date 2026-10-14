@@ -49,6 +49,7 @@ def _assignment_out(asn: AssetAssignment) -> AssignmentOut:
         assigned_by=asn.assigned_by,
         condition=asn.condition,
         remarks=asn.remarks,
+        accessories=asn.accessories,
         is_current=asn.returned_date is None,
     )
 
@@ -80,6 +81,8 @@ def _return_out(ret: AssetReturn) -> ReturnOut:
         return_date=ret.return_date,
         condition=ret.condition,
         accessories=ret.accessories,
+        missing_accessories=list(getattr(ret, "missing_accessories", []) or []),
+        unexpected_accessories=list(getattr(ret, "unexpected_accessories", []) or []),
         remarks=ret.remarks,
     )
 
@@ -171,7 +174,18 @@ def update_members(
     return _assignment_out(asn)
 
 
-def _repair_out(repair: AssetRepair) -> RepairOut:
+def _issued_by_asset(db: Session, asset_ids: list[int]) -> dict[int, dict | None]:
+    if not asset_ids:
+        return {}
+    rows = (
+        db.query(AssetAssignment.asset_id, AssetAssignment.accessories)
+        .filter(AssetAssignment.asset_id.in_(asset_ids), AssetAssignment.returned_date.is_(None))
+        .all()
+    )
+    return {asset_id: accessories for asset_id, accessories in rows}
+
+
+def _repair_out(repair: AssetRepair, issued: dict | None = None) -> RepairOut:
     return RepairOut(
         id=repair.id,
         asset_id=repair.asset_id,
@@ -186,6 +200,7 @@ def _repair_out(repair: AssetRepair) -> RepairOut:
         status=repair.status,
         previous_status=repair.previous_status,
         remarks=repair.remarks,
+        issued_accessories=issued,
     )
 
 
@@ -198,6 +213,11 @@ def _repair_with_asset(db: Session, repair_id: int) -> AssetRepair:
     )
 
 
+def _repair_response(db: Session, repair: AssetRepair) -> RepairOut:
+    issued = _issued_by_asset(db, [repair.asset_id]).get(repair.asset_id)
+    return _repair_out(repair, issued)
+
+
 @router.get("/repairs", response_model=list[RepairOut])
 def list_repairs(db: Session = Depends(get_db), _: User = Depends(require_read("repairs"))):
     rows = (
@@ -206,7 +226,8 @@ def list_repairs(db: Session = Depends(get_db), _: User = Depends(require_read("
         .order_by(AssetRepair.repair_date.desc())
         .all()
     )
-    return [_repair_out(r) for r in rows]
+    issued = _issued_by_asset(db, [row.asset_id for row in rows])
+    return [_repair_out(row, issued.get(row.asset_id)) for row in rows]
 
 
 @router.post("/repairs", response_model=RepairOut, status_code=201)
@@ -217,7 +238,7 @@ def create_repair(
 ):
     repair = lifecycle_service.start_repair(db, body, current_user.full_name)
     sync_asset_health(db, [body.asset_id], performed_by=current_user.full_name)
-    return _repair_out(_repair_with_asset(db, repair.id))
+    return _repair_response(db, _repair_with_asset(db, repair.id))
 
 
 @router.put("/repairs/{repair_id}", response_model=RepairOut)
@@ -229,7 +250,7 @@ def update_repair(
 ):
     repair = lifecycle_service.persist_repair_edit(db, repair_id, body, current_user.full_name)
     sync_asset_health(db, [repair.asset_id], performed_by=current_user.full_name)
-    return _repair_out(_repair_with_asset(db, repair.id))
+    return _repair_response(db, _repair_with_asset(db, repair.id))
 
 
 @router.post("/repairs/{repair_id}/complete", response_model=RepairOut)
@@ -241,7 +262,7 @@ def complete_repair(
 ):
     repair = lifecycle_service.complete_repair(db, repair_id, body, current_user.full_name)
     sync_asset_health(db, [repair.asset_id], performed_by=current_user.full_name)
-    return _repair_out(_repair_with_asset(db, repair.id))
+    return _repair_response(db, _repair_with_asset(db, repair.id))
 
 
 @router.post("/repairs/{repair_id}/cancel", response_model=RepairOut)
@@ -253,7 +274,7 @@ def cancel_repair(
 ):
     repair = lifecycle_service.cancel_repair(db, repair_id, body, current_user.full_name)
     sync_asset_health(db, [repair.asset_id], performed_by=current_user.full_name)
-    return _repair_out(_repair_with_asset(db, repair.id))
+    return _repair_response(db, _repair_with_asset(db, repair.id))
 
 
 @router.post("/dump")

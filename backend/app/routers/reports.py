@@ -1,5 +1,6 @@
 import csv
 import io
+import re
 from datetime import date, timedelta
 from typing import Any
 from xml.sax.saxutils import escape
@@ -82,15 +83,31 @@ def _filter_period(query, column, period: str):
     return query.filter(column.isnot(None), column >= start)
 
 
+def _open_assignments(db: Session, asset_ids: list[int]) -> dict[int, AssetAssignment]:
+    if not asset_ids:
+        return {}
+    rows = (
+        db.query(AssetAssignment)
+        .options(
+            joinedload(AssetAssignment.employee),
+            joinedload(AssetAssignment.members).joinedload(AssignmentMember.employee),
+        )
+        .filter(AssetAssignment.asset_id.in_(asset_ids), AssetAssignment.returned_date.is_(None))
+        .all()
+    )
+    return {row.asset_id: row for row in rows}
+
+
 def _asset_event_date():
     return func.coalesce(Asset.purchase_date, cast(Asset.created_at, Date))
 
 
-def _report_title(base: str, period: str) -> str:
+def _report_title(base: str, period: str, when: str | None = None) -> str:
     period = _normalize_period(period)
-    if period == "all":
-        return base
-    return f"{base} ({PERIOD_LABELS[period]})"
+    title = base if period == "all" else f"{base} ({PERIOD_LABELS[period]})"
+    if period != "all" and when:
+        title += f", by {when}"
+    return title
 
 
 def _stem(base: str, period: str) -> str:
@@ -220,11 +237,27 @@ def _report_health(asset: Asset, status: str) -> str:
     return LEVEL_LABELS.get(status, status)
 
 
+# Text a spreadsheet would run as a formula when the file is opened (CSV injection).
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+_PLAIN_NUMBER = re.compile(r"[+-]?\d+(\.\d+)?")
+
+
+def _csv_safe(value: Any) -> str:
+    """Prefix formula-like text with ' so Excel shows it instead of running it.
+
+    Plain numbers such as -5.00 are left alone.
+    """
+    text = "" if value is None else str(value)
+    if text.startswith(_FORMULA_START) and not _PLAIN_NUMBER.fullmatch(text):
+        return "'" + text
+    return text
+
+
 def _csv_response(filename: str, headers: list[str], rows: list[list[Any]]) -> StreamingResponse:
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(headers)
-    writer.writerows(rows)
+    writer.writerow([_csv_safe(v) for v in headers])
+    writer.writerows([_csv_safe(v) for v in row] for row in rows)
     buf.seek(0)
     return StreamingResponse(
         iter([buf.getvalue()]),
@@ -308,6 +341,11 @@ def _xlsx_bytes(title: str, headers: list[str], rows: list[list[Any]]) -> bytes:
                 for i, v in enumerate(_cells(row))
             ]
         )
+        # openpyxl stores text starting with "=" as a live formula. Report values are
+        # data typed into the app, never formulas, so keep them as plain text.
+        for cell in ws[ws.max_row]:
+            if cell.data_type == "f":
+                cell.data_type = "s"
 
     header_font = Font(bold=True, color=HEADER_TEXT, name="Calibri", size=11)
     header_fill = PatternFill(fill_type="solid", fgColor=HEADER_FILL)
@@ -492,18 +530,11 @@ def complete_asset_report(
         .all()
     )
     health_map = build_health_map(db, assets)
+    open_by_asset = _open_assignments(db, [asset.id for asset in assets])
     rows_data = []
     for a in assets:
         health = health_map[a.id]
-        asn = (
-            db.query(AssetAssignment)
-            .options(
-                joinedload(AssetAssignment.employee),
-                joinedload(AssetAssignment.members).joinedload(AssignmentMember.employee),
-            )
-            .filter(AssetAssignment.asset_id == a.id, AssetAssignment.returned_date.is_(None))
-            .first()
-        )
+        asn = open_by_asset.get(a.id)
         rows_data.append(
             _with_spec_details(
                 {
@@ -568,7 +599,7 @@ def complete_asset_report(
     exported = _export(
         format,
         _stem("complete_assets", period),
-        _report_title("Complete Asset Report", period),
+        _report_title("Complete Asset Report", period, "purchase or registration date"),
         headers,
         table_rows,
     )
@@ -674,7 +705,7 @@ def employee_asset_report(
     exported = _export(
         format,
         _stem("employee_assets", period),
-        _report_title("Employee Asset Report", period),
+        _report_title("Employee Asset Report", period, "assignment date, still open"),
         headers,
         table_rows,
     )
@@ -762,7 +793,7 @@ def team_asset_report(
     exported = _export(
         format,
         _stem("team_assets", period),
-        _report_title("Team Asset Report", period),
+        _report_title("Team Asset Report", period, "assignment date, still open"),
         headers,
         table_rows,
     )
@@ -824,7 +855,7 @@ def vendor_asset_report(
     exported = _export(
         format,
         _stem("vendor_assets", period),
-        _report_title("Vendor Asset Report", period),
+        _report_title("Vendor Asset Report", period, "purchase or registration date"),
         headers,
         table_rows,
     )
@@ -850,17 +881,10 @@ def repair_report(
         .order_by(AssetRepair.repair_date.desc())
         .all()
     )
+    open_by_asset = _open_assignments(db, [repair.asset_id for repair in repairs])
     rows_data = []
     for r in repairs:
-        asn = (
-            db.query(AssetAssignment)
-            .options(
-                joinedload(AssetAssignment.employee),
-                joinedload(AssetAssignment.members).joinedload(AssignmentMember.employee),
-            )
-            .filter(AssetAssignment.asset_id == r.asset_id, AssetAssignment.returned_date.is_(None))
-            .first()
-        )
+        asn = open_by_asset.get(r.asset_id)
         rows_data.append(
             {
                 "asset_code": r.asset.asset_code,
@@ -888,7 +912,7 @@ def repair_report(
     exported = _export(
         format,
         _stem("repairs", period),
-        _report_title("Repair Report", period),
+        _report_title("Repair Report", period, "repair date"),
         headers,
         table_rows,
     )
@@ -963,7 +987,7 @@ def dumped_report(
     exported = _export(
         format,
         _stem("dumped_assets", period),
-        _report_title("Dumped Asset Report", period),
+        _report_title("Dumped Asset Report", period, "dump date"),
         headers,
         table_rows,
     )

@@ -3,6 +3,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.core.actor import current_actor_email
 from app.models.asset import AssetHistory
 
 
@@ -23,6 +24,8 @@ def append_history(
         action=action,
         description=description,
         performed_by=performed_by,
+        # The signed-in account of this request; None for System work such as the daily job.
+        actor_email=current_actor_email(),
         from_employee_id=from_employee_id,
         to_employee_id=to_employee_id,
         event_date=event_date,
