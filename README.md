@@ -123,10 +123,12 @@ or:
 npm run start:vm
 ```
 
-6. Production does not serve the app over plain HTTP on a network address. Either set `SSL_CERTFILE` and `SSL_KEYFILE` in `backend/.env` to files that exist, or put TLS on a reverse proxy and set `REVERSE_PROXY=1`. With `REVERSE_PROXY=1` the app binds only to `127.0.0.1`. `node start-vm.js` sets `APP_MODE=production`, and that start then sets `APP_ENV=production` on the API process. A development start does not, and it refuses to open the production database host or the database name `asset_tracking`.
+6. Production does not serve the app over plain HTTP on a network address. Either set `SSL_CERTFILE` and `SSL_KEYFILE` in `backend/.env` to files that exist, or put TLS on a reverse proxy and set `REVERSE_PROXY=1`. With `REVERSE_PROXY=1` the app binds only to `127.0.0.1`. `node start-vm.js` sets `APP_MODE=production`, and that start then sets `APP_ENV=production` on the API process. A development start does not. The Git branch is not checked.
 7. Allow inbound TCP **5173** only when the process itself is serving HTTPS. Leave **8000** closed to the LAN. Colleagues open `https://<vm-address>:5173`, or the proxy's HTTPS address.
 
-On this Windows PC keep using `node start.js` (localhost only) with a local disposable database. Do not point that `.env` at the production database. If the VM IP changes, run `VM_IP=x.x.x.x node start-vm.js`.
+On this Windows PC, `node start.js` uses the `DB_*` values in `backend/.env` on any Git branch. Do not set `APP_ENV=production` on this PC. While those values point at the company database (host `192.168.1.160`, or database `asset_tracking` on a non-local host), creating, editing, assigning, returning, and the other application actions change real company records. That local start does not apply schema patches, seed data, demo rows, or the daily health job. `node start-vm.js` still does those on the VM. Automated tests still refuse a remote host and the database name `asset_tracking`.
+
+If the VM IP changes, run `VM_IP=x.x.x.x node start-vm.js`.
 
 If `alembic upgrade head` stops, the failed revision is not applied (PostgreSQL runs each migration in one transaction). Read the error, fix the data it names, and run the upgrade again. Do not stamp a revision by hand. Take a backup before the upgrade and restore that backup into a new database if the application must go back. Downgrade of the audit revision refuses while audit rows, actor emails, or accessory checklists exist.
 

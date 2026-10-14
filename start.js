@@ -7,6 +7,8 @@
  * Usage:
  *   node start.js
  *   npm start
+ *
+ * The branch name is not used. start-vm.js is the production server start.
  */
 
 const { spawn, spawnSync, execSync } = require('child_process');

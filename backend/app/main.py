@@ -9,6 +9,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal, engine
+from app.core.database_safety import allows_automatic_maintenance
 from app.routers import assets, auth, dashboard, employees, lifecycle, reports, users, vendors
 from app.schema_upgrade import apply_pending_schema
 from app.seed import run_seed
@@ -27,7 +28,17 @@ DB_UNAVAILABLE_DETAIL = "Database is unavailable (503). PostgreSQL is not reacha
 async def lifespan(_: FastAPI):
     # schema.sql creates a new database. Existing databases receive SQL patches
     # that do not yet have an Alembic revision. Lifecycle columns are owned by
-    # revision e8c1a4f2b7d9 and are not added here.
+    # revision e8c1a4f2b7d9 and are not added here. A development process pointed
+    # at the company database does not apply those patches, seed data, or the
+    # daily health job. The VM (APP_ENV=production) still does.
+    if not allows_automatic_maintenance(settings.db_host, settings.db_name, settings.app_env):
+        print(
+            "[startup] Skipping schema patches, seed, demo data, and scheduled maintenance "
+            f"for {settings.db_name} on {settings.db_host}. "
+            "Application reads and writes still change records in this database."
+        )
+        yield
+        return
     try:
         apply_pending_schema(engine)
     except OperationalError:

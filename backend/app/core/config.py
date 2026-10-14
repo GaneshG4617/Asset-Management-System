@@ -56,8 +56,8 @@ class Settings(BaseSettings):
     backup_keep: int = 14
     # Folder holding pg_dump/pg_restore when they are not on PATH.
     pg_bin_dir: str = ""
-    # production only on the application VM (start-vm.js). Development refuses the
-    # production database host and the production database name.
+    # production only on the application VM (start-vm.js). A development start uses
+    # the configured database, including the company database. The Git branch is not an input.
     app_env: str = "development"
 
     @property
