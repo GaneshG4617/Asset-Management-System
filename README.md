@@ -66,9 +66,9 @@ Edit `backend/.env` with this machine’s database settings if the file was just
 
 Do not commit `backend/.env` or `backend/.venv`.
 
-- App: http://127.0.0.1:5173
-- API: http://127.0.0.1:8000
-- Docs: http://127.0.0.1:8000/docs
+- App: http://127.0.0.1:5174
+- API: http://127.0.0.1:8001
+- Docs: http://127.0.0.1:8001/docs
 
 First admin:
 
@@ -123,8 +123,8 @@ or:
 npm run start:vm
 ```
 
-6. Production does not serve the app over plain HTTP on a network address. Either set `SSL_CERTFILE` and `SSL_KEYFILE` in `backend/.env` to files that exist, or put TLS on a reverse proxy and set `REVERSE_PROXY=1`. With `REVERSE_PROXY=1` the app binds only to `127.0.0.1`. `node start-vm.js` sets `APP_MODE=production`, and that start then sets `APP_ENV=production` on the API process. A development start does not. The Git branch is not checked.
-7. Allow inbound TCP **5173** only when the process itself is serving HTTPS. Leave **8000** closed to the LAN. Colleagues open `https://<vm-address>:5173`, or the proxy's HTTPS address.
+6. A network address needs one explicit choice. Set `SSL_CERTFILE` and `SSL_KEYFILE` for HTTPS, or `REVERSE_PROXY=1` to bind only to `127.0.0.1` behind a TLS proxy, or `ALLOW_INSECURE_HTTP=1` with `WEB_HOST` set to this server's private address (for example `192.168.1.128`) for unencrypted HTTP on that address only. Any other combination stops before the process listens. `node start-vm.js` sets `APP_MODE=production`, and that start then sets `APP_ENV=production` on the API process. A development start does not. The Git branch is not checked.
+7. Colleagues open `http://192.168.1.128:5173` only when internal HTTP is explicitly enabled, or the HTTPS address when a certificate is in use. Leave port **8000** closed. Internal HTTP does not encrypt passwords or sign-in tokens.
 
 On this Windows PC, `node start.js` uses the `DB_*` values in `backend/.env` on any Git branch. Do not set `APP_ENV=production` on this PC. While those values point at the company database (host `192.168.1.160`, or database `asset_tracking` on a non-local host), creating, editing, assigning, returning, and the other application actions change real company records. That local start does not apply schema patches, seed data, demo rows, or the daily health job. `node start-vm.js` still does those on the VM. Automated tests still refuse a remote host and the database name `asset_tracking`.
 

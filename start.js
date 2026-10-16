@@ -2,7 +2,8 @@
 /**
  * Single-command launcher for Asset Tracking System.
  * On a new machine this installs Python and Node dependencies, then starts
- * FastAPI (port 8000) and Vite (port 5173).
+ * FastAPI (port 8001) and Vite (port 5174).
+ * Ports 8000 and 5173 stay with the production app and are never stopped.
  *
  * Usage:
  *   node start.js
@@ -15,20 +16,39 @@ const { spawn, spawnSync, execSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const net = require('net');
+const os = require('os');
 const path = require('path');
+const {
+  ConfigError,
+  assertBindable,
+  databaseTarget,
+  frontendApiUrlFiles,
+  resolveAppMode,
+  resolveProductionListener,
+  uvicornArgs,
+} = require('./launcher/config');
 
 const ROOT = __dirname;
 const BACKEND = path.join(ROOT, 'backend');
 const FRONTEND = path.join(ROOT, 'frontend');
 const isWin = process.platform === 'win32';
 
-const API_PORT = Number(process.env.API_PORT || 8000);
-const WEB_PORT = Number(process.env.WEB_PORT || 5173);
 const API_HOST = process.env.API_HOST || '127.0.0.1';
 const WEB_HOST = process.env.WEB_HOST || '127.0.0.1';
 const VM_IP = process.env.VM_IP || '';
 // production: build the frontend once and let the API serve it on WEB_PORT (start-vm.js).
-const PRODUCTION = process.env.APP_MODE === 'production';
+let PRODUCTION;
+try {
+  PRODUCTION = resolveAppMode(process.env) === 'production';
+} catch (err) {
+  if (err instanceof ConfigError) fail(err.message);
+  throw err;
+}
+// Development uses other ports so it can run beside the production app.
+const API_PORT = Number(process.env.API_PORT || (PRODUCTION ? 8000 : 8001));
+const WEB_PORT = Number(process.env.WEB_PORT || (PRODUCTION ? 5173 : 5174));
+const PROTECTED_PORTS = new Set([8000, 5173]);
+const CHECK_ONLY = process.argv.includes('--check-config');
 
 const children = [];
 let shuttingDown = false;
@@ -212,59 +232,69 @@ function readEnvFile() {
   return values;
 }
 
-/** HTTPS certificate paths from the environment or backend/.env; null when not configured. */
-function tlsFiles() {
-  const env = readEnvFile();
-  const cert = process.env.SSL_CERTFILE || env.SSL_CERTFILE || '';
-  const key = process.env.SSL_KEYFILE || env.SSL_KEYFILE || '';
-  if (!cert && !key) return null;
-  const resolve = (file) => (path.isAbsolute(file) ? file : path.join(BACKEND, file));
-  const files = { cert: resolve(cert), key: resolve(key) };
-  if (!cert || !key || !fs.existsSync(files.cert) || !fs.existsSync(files.key)) {
-    fail('SSL_CERTFILE and SSL_KEYFILE must both point to existing files (paths may be relative to backend/).');
+function productionListener() {
+  try {
+    const listener = resolveProductionListener({
+      env: process.env,
+      envFile: readEnvFile(),
+      backendDir: BACKEND,
+      readFile: (file) => fs.readFileSync(file, 'utf8'),
+    });
+    assertBindable(listener, os.networkInterfaces());
+    return listener;
+  } catch (err) {
+    if (err instanceof ConfigError) fail(err.message);
+    throw err;
   }
-  return files;
 }
 
-async function startProduction(python, viteJs) {
+function printPlan(listener) {
+  const db = databaseTarget(process.env, readEnvFile());
+  console.log('────────────────────────────────────────────');
+  console.log(' Asset Tracking System (production)');
+  console.log(` App → ${listener.url}`);
+  console.log(` Listening on ${listener.bindHost}:${listener.port} (${listener.mode}). No other port is opened.`);
+  console.log(` Database → ${db.name} on ${db.host}:${db.port}`);
+  console.log(' Startup does not run Alembic migrations.');
+  console.log(' APP_ENV=production still applies the existing SQL patches, seed, and daily health job after the process starts.');
+  for (const note of listener.notes) console.log(` ${note}`);
+  if (!CHECK_ONLY) console.log(' Press Ctrl+C to stop');
+  console.log('────────────────────────────────────────────\n');
+  for (const line of listener.warnings) console.warn(`[security] ${line}`);
+  if (listener.warnings.length) console.warn('');
+}
+
+function listenError(port, host) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once('error', (err) => resolve(err.code || err.message));
+    server.once('listening', () => {
+      server.close(() => resolve(null));
+    });
+    server.listen(port, host);
+  });
+}
+
+async function startProduction(python, viteJs, listener) {
+  for (const name of frontendApiUrlFiles(FRONTEND, (file) => fs.readFileSync(file, 'utf8'))) {
+    console.log(`[setup] Ignoring VITE_API_URL in frontend/${name}: production calls /api on the app's own address.`);
+  }
   console.log('[setup] Building the frontend for production …');
-  run(process.execPath, [viteJs, 'build'], FRONTEND);
+  run(process.execPath, [viteJs, 'build'], FRONTEND, { env: { VITE_API_URL: '' } });
   const dist = path.join(FRONTEND, 'dist');
   if (!fs.existsSync(path.join(dist, 'index.html'))) fail('Frontend build did not produce frontend/dist/index.html.');
 
-  if (await portInUse(WEB_PORT)) freePort(WEB_PORT);
-  await new Promise((r) => setTimeout(r, 800));
-  if (await portInUse(WEB_PORT)) fail(`Port ${WEB_PORT} is still busy. Close the other process and try again.`);
-
-  const tls = tlsFiles();
-  const envFile = readEnvFile();
-  const behindProxy = process.env.REVERSE_PROXY === '1' || envFile.REVERSE_PROXY === '1';
-  const localBind = WEB_HOST === '127.0.0.1' || WEB_HOST === 'localhost' || WEB_HOST === '::1';
-  let bindHost = WEB_HOST;
-  if (!tls && !localBind) {
-    if (!behindProxy) {
-      fail(
-        'Production will not serve passwords over plain HTTP on a network interface. ' +
-          'Set SSL_CERTFILE and SSL_KEYFILE, or set REVERSE_PROXY=1 so the app binds only to 127.0.0.1 behind a TLS proxy.',
-      );
-    }
-    bindHost = '127.0.0.1';
+  const busy = await listenError(listener.port, listener.bindHost);
+  if (busy === 'EADDRINUSE') {
+    fail(
+      `Port ${listener.port} on ${listener.bindHost} is already in use. ` +
+        'Stop the other service first, or set WEB_PORT to a free port for testing. This launcher will not stop it.',
+    );
   }
-  const scheme = tls ? 'https' : 'http';
-  const host = VM_IP || bindHost;
-  console.log('────────────────────────────────────────────');
-  console.log(' Asset Tracking System (production)');
-  console.log(` App → ${scheme}://${host}:${WEB_PORT}`);
-  if (!tls && behindProxy) {
-    console.log(' TLS is terminated by the reverse proxy. This process listens on 127.0.0.1 only.');
-  }
-  console.log(' Press Ctrl+C to stop');
-  console.log('────────────────────────────────────────────\n');
+  if (busy) fail(`Cannot listen on ${listener.bindHost}:${listener.port} (${busy}).`);
 
-  const args = ['-m', 'uvicorn', 'app.main:app', '--host', bindHost, '--port', String(WEB_PORT)];
-  if (tls) args.push('--ssl-certfile', tls.cert, '--ssl-keyfile', tls.key);
-  // One process on purpose: sign-in limits and the daily health job live in this process.
-  spawnProc('app', python, args, BACKEND, { FRONTEND_DIST: dist, APP_ENV: 'production' });
+  printPlan(listener);
+  spawnProc('app', python, uvicornArgs(listener), BACKEND, { FRONTEND_DIST: dist, APP_ENV: 'production' });
 
   process.on('SIGINT', () => shutdown(0));
   process.on('SIGTERM', () => shutdown(0));
@@ -294,6 +324,10 @@ function portInUse(port) {
 }
 
 function freePort(port) {
+  if (PROTECTED_PORTS.has(Number(port))) {
+    console.error(`[setup] Refusing to stop the process on port ${port}. That port is reserved for the production app.`);
+    return;
+  }
   try {
     if (isWin) {
       const out = execSync(`netstat -ano | findstr ":${port} "`, {
@@ -385,13 +419,21 @@ function shutdown(exitCode = 0) {
 }
 
 async function main() {
+  const listener = PRODUCTION ? productionListener() : null;
+  if (CHECK_ONLY) {
+    if (listener) printPlan(listener);
+    else console.log(`[check] development: web http://${WEB_HOST}:${WEB_PORT}, API http://${API_HOST}:${API_PORT}`);
+    console.log('[check] Configuration is valid. Nothing was installed, built, or started.');
+    return;
+  }
+
   ensureProject();
   ensureEnv();
   const python = ensureVenv();
   const viteJs = ensureFrontend();
 
-  if (PRODUCTION) {
-    await startProduction(python, viteJs);
+  if (listener) {
+    await startProduction(python, viteJs, listener);
     return;
   }
 

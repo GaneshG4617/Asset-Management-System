@@ -9,6 +9,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal, engine
+from app.core.database_revision import ProductionRevisionError, ensure_production_database_revision
 from app.core.database_safety import allows_automatic_maintenance
 from app.routers import assets, auth, dashboard, employees, lifecycle, reports, users, vendors
 from app.schema_upgrade import apply_pending_schema
@@ -30,7 +31,8 @@ async def lifespan(_: FastAPI):
     # that do not yet have an Alembic revision. Lifecycle columns are owned by
     # revision e8c1a4f2b7d9 and are not added here. A development process pointed
     # at the company database does not apply those patches, seed data, or the
-    # daily health job. The VM (APP_ENV=production) still does.
+    # daily health job. Production does, only after the database is already at
+    # this release's Alembic head. Startup never runs Alembic itself.
     if not allows_automatic_maintenance(settings.db_host, settings.db_name, settings.app_env):
         print(
             "[startup] Skipping schema patches, seed, demo data, and scheduled maintenance "
@@ -39,6 +41,13 @@ async def lifespan(_: FastAPI):
         )
         yield
         return
+    if settings.app_env.strip().lower() == "production":
+        try:
+            head = ensure_production_database_revision(engine)
+        except ProductionRevisionError as exc:
+            print(f"[startup] {exc}")
+            raise
+        print(f"[startup] Database revision {head} matches this release.")
     try:
         apply_pending_schema(engine)
     except OperationalError:
