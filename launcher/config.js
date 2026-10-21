@@ -154,7 +154,7 @@ const INSECURE_HTTP_WARNING = [
   ' WARNING: UNENCRYPTED HTTP IS ENABLED (ALLOW_INSECURE_HTTP=1)',
   ' Passwords, sign-in tokens, and every page of asset and employee data cross the',
   ' network in clear text. Anyone who can capture traffic on this network can read',
-  ' them and reuse a captured token until that session ends (logout, 30 minutes idle,',
+  ' them and reuse a captured token until that session ends (logout, 2 hours idle,',
   ' or 8 hours). A private address is not protection by itself. Move to HTTPS',
   ' (SSL_CERTFILE/SSL_KEYFILE or REVERSE_PROXY=1) as soon as a certificate is available.',
   '================================================================================',

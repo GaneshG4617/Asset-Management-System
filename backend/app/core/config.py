@@ -30,7 +30,8 @@ class Settings(BaseSettings):
     # Absolute lifetime of an access token. Activity cannot extend it.
     access_token_expire_minutes: int = 480
     # Reject a sign-in that has not been used for this long, even if the token is unexpired.
-    idle_timeout_minutes: int = 30
+    # Two hours. Activity resets this window. It does not extend the 8-hour token.
+    idle_timeout_minutes: int = 120
     admin_email: str = "admin@company.com"
     # Empty: the first admin gets a random temporary password printed at startup.
     admin_password: str = ""

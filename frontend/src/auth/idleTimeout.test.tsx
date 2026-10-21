@@ -1,6 +1,6 @@
 import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearIdleTracking, useIdleLogout } from './idleTimeout';
+import { clearIdleTracking, IDLE_LIMIT_MS, useIdleLogout } from './idleTimeout';
 
 const LIMIT = 60_000;
 
@@ -10,6 +10,10 @@ function Watcher({ active, onIdle }: { active: boolean; onIdle: () => void }) {
 }
 
 describe('useIdleLogout', () => {
+  it('keeps a signed-in person for at least two hours', () => {
+    expect(IDLE_LIMIT_MS).toBeGreaterThanOrEqual(2 * 60 * 60 * 1000);
+  });
+
   beforeEach(() => {
     vi.useFakeTimers();
     localStorage.clear();

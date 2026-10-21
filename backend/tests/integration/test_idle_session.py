@@ -10,10 +10,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.security import create_access_token, decode_access_token
 from app.models.user import User
 from app.services.sessions import authorize_session
 from tests.conftest import TestingSessionLocal
+
+# The configured idle window. A session at exactly this age is already expired.
+IDLE_MINUTES = get_settings().idle_timeout_minutes
 
 
 def _login(client: TestClient, email: str, password: str) -> str:
@@ -66,11 +70,15 @@ def test_an_active_session_is_accepted(client: TestClient, admin_user: User):
     assert response.json()["email"] == admin_user.email
 
 
-def test_a_session_idle_under_thirty_minutes_is_accepted_and_refreshed(client: TestClient, db: Session, admin_user: User):
+def test_idle_timeout_is_at_least_two_hours():
+    assert IDLE_MINUTES >= 120
+
+
+def test_a_session_inside_the_idle_window_is_accepted_and_refreshed(client: TestClient, db: Session, admin_user: User):
     token = _login(client, admin_user.email, "AdminPass123!")
     session_id = _sid(token)
     before = _absolute(db, session_id)
-    _set_age(db, session_id, idle_minutes=29)
+    _set_age(db, session_id, idle_minutes=IDLE_MINUTES - 1)
     response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 200
     activity = _activity(db, session_id)
@@ -79,10 +87,10 @@ def test_a_session_idle_under_thirty_minutes_is_accepted_and_refreshed(client: T
     assert _absolute(db, session_id) == before
 
 
-def test_a_session_idle_for_thirty_minutes_is_rejected(client: TestClient, db: Session, admin_user: User):
+def test_a_session_idle_for_the_full_window_is_rejected(client: TestClient, db: Session, admin_user: User):
     token = _login(client, admin_user.email, "AdminPass123!")
     session_id = _sid(token)
-    _set_age(db, session_id, idle_minutes=30)
+    _set_age(db, session_id, idle_minutes=IDLE_MINUTES)
     response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 401
     assert "inactivity" in response.json()["detail"]
@@ -180,7 +188,7 @@ def test_concurrent_requests_cannot_revive_an_expired_session(db: Session, clien
     session_id = _sid(token)
     user_id = admin_user.id
     token_version = int(admin_user.token_version or 0)
-    _set_age(db, session_id, idle_minutes=31)
+    _set_age(db, session_id, idle_minutes=IDLE_MINUTES + 1)
     barrier = threading.Barrier(2)
     results: list[str] = []
     errors: list[BaseException] = []

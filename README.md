@@ -81,7 +81,7 @@ Security defaults:
 - If `SECRET_KEY` is empty or still the placeholder, the API generates a random key and saves it in `backend/data/secret_key` (not committed). Set your own long random value on shared installs.
 - Five wrong passwords for one account lock sign-in for that account for 15 minutes.
 - Changing or resetting a password signs out every other session for that account.
-- A sign-in ends after 30 minutes without activity, even if the 8-hour token has not expired. Using the app does not extend those 8 hours. The browser's idle timer is only a convenience while a tab is open; the server enforces the same limit.
+- A sign-in ends after 2 hours without activity, even if the 8-hour token has not expired. Using the app does not extend those 8 hours. The browser's idle timer is only a convenience while a tab is open; the server enforces the same limit.
 
 Accounts and access (Settings → Users, Admins only):
 
