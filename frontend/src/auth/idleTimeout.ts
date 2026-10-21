@@ -3,12 +3,12 @@ import { scheduleSessionTouch } from '../api/client';
 
 /**
  * Sign out the open browser after this long with no mouse, keyboard, touch or
- * scroll activity. The server enforces the same 30 minutes on its own. This
+ * scroll activity. The server enforces the same 2 hours on its own. This
  * timer is only the convenience for a tab that is still open, and it also
  * tells the server about real input so a person filling in a form is not
  * treated as idle.
  */
-export const IDLE_LIMIT_MS = 30 * 60 * 1000;
+export const IDLE_LIMIT_MS = 2 * 60 * 60 * 1000;
 
 const LAST_ACTIVITY_KEY = 'ams.lastActivity';
 const CHECK_EVERY_MS = 30 * 1000;

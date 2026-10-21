@@ -81,7 +81,7 @@ Security defaults:
 - If `SECRET_KEY` is empty or still the placeholder, the API generates a random key and saves it in `backend/data/secret_key` (not committed). Set your own long random value on shared installs.
 - Five wrong passwords for one account lock sign-in for that account for 15 minutes.
 - Changing or resetting a password signs out every other session for that account.
-- A sign-in ends after 30 minutes without activity, even if the 8-hour token has not expired. Using the app does not extend those 8 hours. The browser's idle timer is only a convenience while a tab is open; the server enforces the same limit.
+- A sign-in ends after 2 hours without activity, even if the 8-hour token has not expired. Using the app does not extend those 8 hours. The browser's idle timer is only a convenience while a tab is open; the server enforces the same limit.
 
 Accounts and access (Settings → Users, Admins only):
 
@@ -156,10 +156,16 @@ Dumped assets are never deleted.
 
 ```
 backend/app/          # API, models, services, seed
-backend/schema.sql    # PostgreSQL DDL
-backend/alembic/      # migrations
+backend/schema.sql    # PostgreSQL snapshot for an empty database
+backend/alembic/      # migrations for an existing database
+backend/sql/          # startup patches and two manual SQL scripts
 frontend/src/         # React UI
+launcher/             # production listener rules
+deploy/               # systemd drop-in and release packaging
+docs/                 # deployment, migrations, backup, and release
 ```
+
+Operational procedures are in [`docs/deployment.md`](docs/deployment.md), [`docs/database-migrations.md`](docs/database-migrations.md), [`docs/backup-restore.md`](docs/backup-restore.md), and [`docs/security-and-release.md`](docs/security-and-release.md). The internal HTTP drop-in is explained in [`deploy/INTERNAL_HTTP.md`](deploy/INTERNAL_HTTP.md).
 
 ## Schema changes
 

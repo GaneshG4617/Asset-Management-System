@@ -143,3 +143,14 @@ backend/uploads/**
 backend/data/secret_key
 # Database backups (python -m app.backup) hold all data; keep them out of git
 backend/backups/
+*.dump
+
+# Release archives from deploy/scripts/package-release.sh
+/release/
+
+# Playwright and other local test output
+e2e-output/
+frontend/e2e-output/
+playwright-report/
+test-results/
+blob-report/
