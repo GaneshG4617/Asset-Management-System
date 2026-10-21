@@ -54,7 +54,7 @@ export default function LoginForm() {
     if (ended) {
       setError(
         ended === 'idle'
-          ? 'You were signed out after 30 minutes without activity. Please sign in again.'
+          ? 'You were signed out after 2 hours without activity. Please sign in again.'
           : 'Your session has ended, for example because it timed out or the password was changed. Please sign in again.',
       );
       setErrorStatus(null);

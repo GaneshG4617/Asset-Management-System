@@ -33,7 +33,7 @@ export function endBackgroundActivity() {
  * Tell the server the person is still here. The first input is sent at once,
  * then at most once a minute, so someone filling in a form is not treated as
  * idle. The 20-second list reload does not call this. The server still ends
- * the session after 30 idle minutes and after 8 hours, whichever comes first.
+ * the session after 2 idle hours and after 8 hours, whichever comes first.
  */
 export function scheduleSessionTouch() {
   const token = getToken();

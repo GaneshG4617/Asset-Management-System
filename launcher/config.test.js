@@ -23,6 +23,7 @@ const {
   resolveAppMode,
   resolveProductionListener,
   uvicornArgs,
+  venvInterpreter,
 } = require('./config');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -413,5 +414,88 @@ describe('launcher entry point (--check-config)', () => {
     } finally {
       fs.rmSync(envFile);
     }
+  });
+});
+
+describe('virtual environment interpreter', () => {
+  const root = path.join(os.tmpdir(), 'ams-venv-interpreter');
+  const windowsPy = path.join(root, '.venv', 'Scripts', 'python.exe');
+  const linuxPy = path.join(root, '.venv', 'bin', 'python');
+
+  it('selects Scripts/python.exe on Windows', () => {
+    const found = venvInterpreter({
+      platform: 'win32',
+      backendDir: root,
+      exists: (file) => file === windowsPy,
+    });
+    assert.equal(found, windowsPy);
+  });
+
+  it('selects bin/python on Linux', () => {
+    const found = venvInterpreter({
+      platform: 'linux',
+      backendDir: root,
+      exists: (file) => file === linuxPy,
+    });
+    assert.equal(found, linuxPy);
+  });
+
+  it('returns null when this operating system has no environment yet', () => {
+    assert.equal(
+      venvInterpreter({ platform: 'linux', backendDir: root, exists: () => false }),
+      null,
+    );
+    assert.equal(
+      venvInterpreter({ platform: 'win32', backendDir: root, exists: () => false }),
+      null,
+    );
+  });
+
+  it('refuses a Windows environment on Linux', () => {
+    assert.throws(
+      () => venvInterpreter({
+        platform: 'linux',
+        backendDir: root,
+        exists: (file) => file === windowsPy,
+      }),
+      (err) => {
+        assert.ok(err instanceof ConfigError);
+        assert.match(err.message, /created on Windows/);
+        assert.match(err.message, /backend[/\\]\.venv[/\\]bin[/\\]python/);
+        return true;
+      },
+    );
+  });
+
+  it('refuses a Linux environment on Windows', () => {
+    assert.throws(
+      () => venvInterpreter({
+        platform: 'win32',
+        backendDir: root,
+        exists: (file) => file === linuxPy,
+      }),
+      (err) => {
+        assert.ok(err instanceof ConfigError);
+        assert.match(err.message, /created on Linux or macOS/);
+        assert.match(err.message, /Scripts[/\\]python\.exe/);
+        return true;
+      },
+    );
+  });
+
+  it('prefers the native interpreter when both layouts are present', () => {
+    const found = venvInterpreter({
+      platform: 'linux',
+      backendDir: root,
+      exists: (file) => file === windowsPy || file === linuxPy,
+    });
+    assert.equal(found, linuxPy);
+  });
+
+  it('rejects an unsupported operating system', () => {
+    assert.throws(
+      () => venvInterpreter({ platform: 'sunos', backendDir: root, exists: () => false }),
+      /supported on Windows, Linux, and macOS/,
+    );
   });
 });

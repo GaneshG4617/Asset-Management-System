@@ -154,7 +154,7 @@ const INSECURE_HTTP_WARNING = [
   ' WARNING: UNENCRYPTED HTTP IS ENABLED (ALLOW_INSECURE_HTTP=1)',
   ' Passwords, sign-in tokens, and every page of asset and employee data cross the',
   ' network in clear text. Anyone who can capture traffic on this network can read',
-  ' them and reuse a captured token until that session ends (logout, 30 minutes idle,',
+  ' them and reuse a captured token until that session ends (logout, 2 hours idle,',
   ' or 8 hours). A private address is not protection by itself. Move to HTTPS',
   ' (SSL_CERTFILE/SSL_KEYFILE or REVERSE_PROXY=1) as soon as a certificate is available.',
   '================================================================================',
@@ -340,6 +340,40 @@ function frontendApiUrlFiles(frontendDir, readFile) {
   return found;
 }
 
+const NATIVE_VENV = {
+  win32: ['Scripts', 'python.exe'],
+  linux: ['bin', 'python'],
+  darwin: ['bin', 'python'],
+};
+
+/**
+ * Python inside backend/.venv for this operating system.
+ * Returns null when that environment has not been created yet.
+ * A Windows environment is never selected on Linux or macOS, and the reverse is never selected on Windows.
+ */
+function venvInterpreter({ platform, backendDir, exists }) {
+  const nativeParts = NATIVE_VENV[platform];
+  if (!nativeParts) {
+    throw new ConfigError(
+      `Python environments are supported on Windows, Linux, and macOS. This system is ${platform}.`,
+    );
+  }
+  const native = path.join(backendDir, '.venv', ...nativeParts);
+  if (exists(native)) return native;
+
+  const foreignParts = platform === 'win32' ? ['bin', 'python'] : ['Scripts', 'python.exe'];
+  const foreign = path.join(backendDir, '.venv', ...foreignParts);
+  if (exists(foreign)) {
+    const expected = path.join('backend', '.venv', ...nativeParts);
+    const found = platform === 'win32' ? 'Linux or macOS' : 'Windows';
+    throw new ConfigError(
+      `backend/.venv was created on ${found} (${foreign}). Remove that backend/.venv folder and start again. ` +
+        `This computer needs ${expected}.`,
+    );
+  }
+  return null;
+}
+
 module.exports = {
   ConfigError,
   INSECURE_HTTP_WARNING,
@@ -352,4 +386,5 @@ module.exports = {
   resolveProductionListener,
   resolveTls,
   uvicornArgs,
+  venvInterpreter,
 };
