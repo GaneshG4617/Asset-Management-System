@@ -156,10 +156,16 @@ Dumped assets are never deleted.
 
 ```
 backend/app/          # API, models, services, seed
-backend/schema.sql    # PostgreSQL DDL
-backend/alembic/      # migrations
+backend/schema.sql    # PostgreSQL snapshot for an empty database
+backend/alembic/      # migrations for an existing database
+backend/sql/          # startup patches and two manual SQL scripts
 frontend/src/         # React UI
+launcher/             # production listener rules
+deploy/               # systemd drop-in and release packaging
+docs/                 # deployment, migrations, backup, and release
 ```
+
+Operational procedures are in [`docs/deployment.md`](docs/deployment.md), [`docs/database-migrations.md`](docs/database-migrations.md), [`docs/backup-restore.md`](docs/backup-restore.md), and [`docs/security-and-release.md`](docs/security-and-release.md). The internal HTTP drop-in is explained in [`deploy/INTERNAL_HTTP.md`](deploy/INTERNAL_HTTP.md).
 
 ## Schema changes
 

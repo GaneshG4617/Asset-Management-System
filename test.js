@@ -15,6 +15,7 @@ const { spawnSync, execSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { ConfigError, venvInterpreter } = require('./launcher/config');
 
 const ROOT = __dirname;
 const BACKEND = path.join(ROOT, 'backend');
@@ -113,11 +114,16 @@ function resolvePython() {
 }
 
 function venvPythonPath() {
-  const win = path.join(BACKEND, '.venv', 'Scripts', 'python.exe');
-  const nix = path.join(BACKEND, '.venv', 'bin', 'python');
-  if (fs.existsSync(win)) return win;
-  if (fs.existsSync(nix)) return nix;
-  return null;
+  try {
+    return venvInterpreter({
+      platform: process.platform,
+      backendDir: BACKEND,
+      exists: (file) => fs.existsSync(file),
+    });
+  } catch (err) {
+    if (err instanceof ConfigError) fail(err.message);
+    throw err;
+  }
 }
 
 function pythonImportOk(pythonCmd, modules) {
