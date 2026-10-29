@@ -10,18 +10,22 @@
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { after, before, describe, it } = require('node:test');
 
 const {
   ConfigError,
+  PRODUCTION_APP_URL,
   assertBindable,
   databaseTarget,
+  developmentApiProxyTarget,
   frontendApiUrlFiles,
   isPrivateAddress,
   resolveAppMode,
   resolveProductionListener,
+  tcpConnects,
   uvicornArgs,
   venvInterpreter,
 } = require('./config');
@@ -287,6 +291,45 @@ describe('E. invalid configuration', () => {
     assert.throws(() => assertBindable(plan, interfaces), /WEB_HOST=192\.168\.1\.128 is not an address of this machine/);
     assertBindable(plan, { ens18: [{ address: VM, family: 'IPv4' }] });
     assertBindable(listener({ WEB_HOST: '127.0.0.1' }), {});
+  });
+});
+
+describe('development API proxy when PostgreSQL is unreachable', () => {
+  it('uses the production app when this computer cannot open the database port', () => {
+    assert.equal(
+      developmentApiProxyTarget({ reachable: false, env: {} }),
+      PRODUCTION_APP_URL,
+    );
+    assert.equal(PRODUCTION_APP_URL, 'http://192.168.1.128:5173');
+  });
+
+  it('keeps the local API when the database port is open', () => {
+    assert.equal(developmentApiProxyTarget({ reachable: true, env: {} }), '');
+  });
+
+  it('lets API_PROXY_TARGET override the automatic choice', () => {
+    assert.equal(
+      developmentApiProxyTarget({
+        reachable: true,
+        env: { API_PROXY_TARGET: 'http://192.168.1.128:5173' },
+      }),
+      'http://192.168.1.128:5173',
+    );
+  });
+
+  it('tcpConnects is true for a listening port and false for a closed one', async () => {
+    const server = net.createServer();
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const { port } = server.address();
+    try {
+      assert.equal(await tcpConnects('127.0.0.1', port, 1000), true);
+      assert.equal(await tcpConnects('127.0.0.1', 1, 400), false);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });
 

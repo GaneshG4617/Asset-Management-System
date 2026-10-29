@@ -374,17 +374,69 @@ function venvInterpreter({ platform, backendDir, exists }) {
   return null;
 }
 
+const PRODUCTION_APP_URL = 'http://192.168.1.128:5173';
+
+/**
+ * True when TCP to host:port completes before timeoutMs. Used only to decide
+ * whether this development process can open PostgreSQL itself. Credentials
+ * are never sent.
+ */
+function tcpConnects(host, port, timeoutMs = 3000, connect = net.connect) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let socket;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      if (socket) {
+        try {
+          socket.destroy();
+        } catch {
+          /* already closed */
+        }
+      }
+      resolve(Boolean(ok));
+    };
+    try {
+      socket = connect({ host, port: Number(port) });
+    } catch {
+      resolve(false);
+      return;
+    }
+    socket.setTimeout(Math.max(1, Number(timeoutMs) || 3000));
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
+  });
+}
+
+/**
+ * Where the Vite /api proxy should send development requests.
+ * An explicit API_PROXY_TARGET always wins. Otherwise a machine that cannot
+ * open the database port uses the production app, which already has a path
+ * to PostgreSQL. An empty string means proxy to the local API.
+ */
+function developmentApiProxyTarget({ reachable, env = {}, fallback = PRODUCTION_APP_URL } = {}) {
+  const explicit = (env.API_PROXY_TARGET || '').trim();
+  if (explicit) return explicit;
+  if (!reachable) return fallback;
+  return '';
+}
+
 module.exports = {
   ConfigError,
   INSECURE_HTTP_WARNING,
+  PRODUCTION_APP_URL,
   assertBindable,
   databaseTarget,
+  developmentApiProxyTarget,
   flag,
   frontendApiUrlFiles,
   isPrivateAddress,
   resolveAppMode,
   resolveProductionListener,
   resolveTls,
+  tcpConnects,
   uvicornArgs,
   venvInterpreter,
 };
