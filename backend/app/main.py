@@ -9,8 +9,9 @@ from sqlalchemy.exc import OperationalError
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal, engine
-from app.core.database_revision import ProductionRevisionError, ensure_production_database_revision
+from app.core.database_revision import ProductionRevisionError
 from app.core.database_safety import allows_automatic_maintenance
+from app.core.db_startup import wait_for_production_revision
 from app.routers import assets, auth, dashboard, employees, lifecycle, reports, users, vendors
 from app.schema_upgrade import apply_pending_schema
 from app.seed import run_seed
@@ -42,8 +43,18 @@ async def lifespan(_: FastAPI):
         yield
         return
     if settings.app_env.strip().lower() == "production":
+        # The check runs in a worker thread so the wait does not freeze the event loop.
+        # Schema patches and seed data run only after the revision matches.
         try:
-            head = ensure_production_database_revision(engine)
+            head = await asyncio.to_thread(
+                wait_for_production_revision,
+                engine,
+                timeout=settings.db_startup_timeout_seconds,
+                initial_delay=settings.db_startup_retry_initial_seconds,
+                max_delay=settings.db_startup_retry_max_seconds,
+                host=settings.db_host,
+                port=settings.db_port,
+            )
         except ProductionRevisionError as exc:
             print(f"[startup] {exc}")
             raise
