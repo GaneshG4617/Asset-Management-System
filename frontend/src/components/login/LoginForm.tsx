@@ -16,7 +16,7 @@ import { IconAlert, IconEye, IconEyeOff, IconLock, IconMail } from './icons';
 const REMEMBER_KEY = 'ams.rememberedEmail';
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-type Step = 'login' | 'sendOtp' | 'enterOtp' | 'newPassword';
+type Step = 'login' | 'enterOtp' | 'newPassword';
 
 function isValidEmail(value: string) {
   return EMAIL_PATTERN.test(value.trim());
@@ -122,22 +122,30 @@ export default function LoginForm() {
       setErrorStatus(400);
       return;
     }
-    // The server never says whether an email has an account, so there is nothing to check here.
     setEmail(trimmed);
-    setStep('sendOtp');
+    setSubmitting(true);
+    try {
+      await sendResetOtp(trimmed);
+      setOtp('');
+      setStep('enterOtp');
+      setSuccess('A 6-digit code was sent to this email.');
+    } catch (err) {
+      setCaughtError(err, 'Could not send the reset code.');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function onSendOtp() {
     setError('');
     setErrorStatus(null);
     setSuccess('');
-    const resending = step === 'enterOtp';
     setSubmitting(true);
     try {
       await sendResetOtp(email.trim());
       setOtp('');
       setStep('enterOtp');
-      if (resending) setSuccess('A new code was requested. Use the latest code only.');
+      setSuccess('A new code was requested. Use the latest code only.');
     } catch (err) {
       setCaughtError(err, 'Could not send the reset code.');
     } finally {
@@ -209,15 +217,10 @@ export default function LoginForm() {
       heading: 'Welcome back',
       copy: 'Sign in to access your asset operations workspace.',
     },
-    sendOtp: {
-      kicker: 'Password reset',
-      heading: 'Send a reset code',
-      copy: 'If this email belongs to an active account, we will send it a one-time code.',
-    },
     enterOtp: {
       kicker: 'Password reset',
       heading: 'Enter the code',
-      copy: `If ${email} belongs to an active account, a 6-digit code is on its way. Check your inbox and spam folder.`,
+      copy: `A 6-digit code was sent to ${email}. Check your inbox and spam folder.`,
     },
     newPassword: {
       kicker: 'Password reset',
@@ -332,47 +335,6 @@ export default function LoginForm() {
             ) : (
               'Sign In'
             )}
-          </button>
-        </form>
-      ) : null}
-
-      {step === 'sendOtp' ? (
-        <form
-          className="login-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void onSendOtp();
-          }}
-        >
-          {error ? (
-            <div className="login-alert is-status" role="alert">
-              <IconAlert />
-              <span>{error}</span>
-            </div>
-          ) : null}
-
-          <label className="login-field">
-            Login email
-            <span className="login-control">
-              <span className="login-control-icon" aria-hidden="true">
-                <IconMail />
-              </span>
-              <input type="email" value={email} readOnly />
-            </span>
-          </label>
-
-          <button className="login-submit" type="submit" disabled={submitting}>
-            {submitting ? (
-              <>
-                <span className="login-spinner" aria-hidden="true" />
-                Sending…
-              </>
-            ) : (
-              'Send OTP'
-            )}
-          </button>
-          <button type="button" className="login-back" onClick={backToSignIn}>
-            Back to sign in
           </button>
         </form>
       ) : null}

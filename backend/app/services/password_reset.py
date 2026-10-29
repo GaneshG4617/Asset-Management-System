@@ -31,14 +31,15 @@ TOO_MANY_ATTEMPTS = "Too many incorrect attempts. Request a new code."
 INVALID_TOKEN = "Invalid or expired reset token."
 RESEND_WAIT = "Please wait before requesting another code."
 MAIL_UNAVAILABLE = "Password reset by email is not available right now. Contact an Admin."
+UNKNOWN_ACCOUNT = "No account exists for this email."
+INACTIVE_ACCOUNT = "This account is not active. Contact an Admin."
 MAX_ATTEMPTS = 5
 
 
 def code_sent_message() -> str:
-    """The same answer for every address, so the form never reveals who has an account."""
     minutes = get_settings().otp_expire_minutes
     return (
-        "If this email belongs to an active account, a 6-digit code has been sent to it. "
+        "A 6-digit code has been sent to this email. "
         f"The code expires in {minutes} minutes."
     )
 
@@ -57,13 +58,17 @@ def _as_utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
-def _active_user(db: Session, email: str) -> User | None:
+def _user_for_email(db: Session, email: str) -> User | None:
     folded = normalize_email(email)
     matches = db.query(User).filter(func.lower(User.email) == folded).all()
     if len(matches) != 1:
         return None
-    user = matches[0]
-    return user if user.is_active else None
+    return matches[0]
+
+
+def _active_user(db: Session, email: str) -> User | None:
+    user = _user_for_email(db, email)
+    return user if user is not None and user.is_active else None
 
 
 def _latest_unused_otp(db: Session, email: str) -> PasswordResetOtp | None:
@@ -75,21 +80,22 @@ def _latest_unused_otp(db: Session, email: str) -> PasswordResetOtp | None:
     )
 
 
-def request_otp(db: Session, email: str) -> str | None:
+def request_otp(db: Session, email: str) -> str:
     """Create a reset code for an active account and return it for delivery.
 
-    Unknown and inactive addresses get no code, but the caller answers them exactly
-    like a real one: same message, same wait between requests, no email sent.
+    Unknown emails and inactive accounts do not receive a code and are told so.
     """
+    user = _user_for_email(db, email)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=UNKNOWN_ACCOUNT)
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=INACTIVE_ACCOUNT)
     if not mail_configured():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=MAIL_UNAVAILABLE)
     key = email.strip().casefold()
     if RESEND_PER_EMAIL.retry_after(key):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=RESEND_WAIT)
     RESEND_PER_EMAIL.hit(key)
-
-    if _active_user(db, email) is None:
-        return None
 
     settings = get_settings()
     now = _utcnow()

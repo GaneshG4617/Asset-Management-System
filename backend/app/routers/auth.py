@@ -146,12 +146,11 @@ def forgot_password_send_otp(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
-    """Answer the same way for every address; only an active account receives a code."""
+    """Send a reset code only when this email belongs to an active account."""
     _reset_throttle(request)
     email = str(body.email)
     otp = password_reset.request_otp(db, email)
-    if otp is not None:
-        background_tasks.add_task(password_reset.deliver_otp, email, otp)
+    background_tasks.add_task(password_reset.deliver_otp, email, otp)
     return MessageOut(message=password_reset.code_sent_message())
 
 

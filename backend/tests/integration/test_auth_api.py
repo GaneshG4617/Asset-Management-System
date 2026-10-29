@@ -141,7 +141,7 @@ def _send_code(client: TestClient, email: str, sent: list[tuple[str, str]]):
 
 
 @pytest.mark.integration
-def test_send_code_answers_the_same_for_known_unknown_and_inactive_emails(
+def test_send_code_rejects_unknown_and_inactive_emails(
     client: TestClient, admin_user: User, inactive_user: User, db
 ):
     sent: list[tuple[str, str]] = []
@@ -149,11 +149,13 @@ def test_send_code_answers_the_same_for_known_unknown_and_inactive_emails(
     unknown = _send_code(client, "missing@test.com", sent)
     inactive = _send_code(client, inactive_user.email, sent)
 
-    assert known.status_code == unknown.status_code == inactive.status_code == 200
-    assert known.json() == unknown.json() == inactive.json()
-    assert "If this email belongs to an active account" in known.json()["message"]
+    assert known.status_code == 200
+    assert "A 6-digit code has been sent" in known.json()["message"]
+    assert unknown.status_code == 404
+    assert unknown.json()["detail"] == "No account exists for this email."
+    assert inactive.status_code == 400
+    assert "not active" in inactive.json()["detail"].lower()
 
-    # Only the active account received a code; nothing was stored for the others.
     assert [to for to, _ in sent] == [admin_user.email]
     emails = {row.email for row in db.query(PasswordResetOtp).all()}
     assert emails == {admin_user.email}
@@ -166,12 +168,14 @@ def test_code_check_endpoint_is_gone(client: TestClient, admin_user: User):
 
 
 @pytest.mark.integration
-def test_unknown_email_gets_the_same_wait_between_requests(client: TestClient):
+def test_unknown_email_does_not_start_a_reset(client: TestClient, db):
     sent: list[tuple[str, str]] = []
-    assert _send_code(client, "missing@test.com", sent).status_code == 200
+    first = _send_code(client, "missing@test.com", sent)
     again = _send_code(client, "missing@test.com", sent)
-    assert again.status_code == 429
-    assert "wait" in again.json()["detail"].lower()
+    assert first.status_code == again.status_code == 404
+    assert first.json()["detail"] == "No account exists for this email."
+    assert sent == []
+    assert db.query(PasswordResetOtp).count() == 0
 
 
 @pytest.mark.integration
@@ -282,14 +286,16 @@ def test_forgot_password_resend_cooldown(client: TestClient, admin_user: User):
 
 
 @pytest.mark.integration
-def test_send_code_reports_missing_mail_settings_for_every_email(
+def test_send_code_reports_missing_mail_settings_for_a_known_email(
     client: TestClient, admin_user: User, monkeypatch
 ):
     monkeypatch.setattr("app.services.password_reset.mail_configured", lambda: False)
-    for email in (admin_user.email, "missing@test.com"):
-        response = client.post("/api/auth/forgot-password/send-otp", json={"email": email})
-        assert response.status_code == 503
-        assert "not available right now" in response.json()["detail"]
+    missing = client.post("/api/auth/forgot-password/send-otp", json={"email": "missing@test.com"})
+    known = client.post("/api/auth/forgot-password/send-otp", json={"email": admin_user.email})
+    assert missing.status_code == 404
+    assert missing.json()["detail"] == "No account exists for this email."
+    assert known.status_code == 503
+    assert "not available right now" in known.json()["detail"]
 
 
 @pytest.mark.integration
