@@ -20,11 +20,14 @@ const os = require('os');
 const path = require('path');
 const {
   ConfigError,
+  PRODUCTION_APP_URL,
   assertBindable,
   databaseTarget,
+  developmentApiProxyTarget,
   frontendApiUrlFiles,
   resolveAppMode,
   resolveProductionListener,
+  tcpConnects,
   uvicornArgs,
   venvInterpreter,
 } = require('./launcher/config');
@@ -475,11 +478,29 @@ async function main() {
       ? `http://<this-machine-ip>:${WEB_PORT}`
       : `http://${WEB_HOST}:${WEB_PORT}`;
 
+  const db = databaseTarget(process.env, readEnvFile());
+  const dbReachable = await tcpConnects(db.host, db.port, 3000);
+  const apiProxyTarget = developmentApiProxyTarget({
+    reachable: dbReachable,
+    env: process.env,
+    fallback: PRODUCTION_APP_URL,
+  });
+
   console.log('────────────────────────────────────────────');
   console.log(' Asset Tracking System');
   console.log(` Backend  → http://${API_HOST}:${API_PORT}`);
   console.log(` Frontend → ${webUrl}`);
   console.log(` API docs → http://${API_HOST}:${API_PORT}/docs`);
+  console.log(` Database → ${db.name} on ${db.host}:${db.port}`);
+  if (apiProxyTarget) {
+    console.log(` Frontend /api → ${apiProxyTarget}`);
+    if (!dbReachable) {
+      console.log(
+        `[dev] PostgreSQL at ${db.host}:${db.port} is not reachable from this computer. ` +
+          `Sign-in from ${webUrl} uses ${apiProxyTarget}.`,
+      );
+    }
+  }
   console.log(' Press Ctrl+C to stop both');
   console.log('────────────────────────────────────────────\n');
 
@@ -493,12 +514,16 @@ async function main() {
 
   // Run Vite via node (avoids Windows npm.cmd spawn EINVAL).
   // Pass API_PORT so the Vite proxy stays on the same port as Uvicorn.
+  // When PostgreSQL is not reachable here, API_PROXY_TARGET sends /api to the production app.
   spawnProc(
     'web',
     process.execPath,
     [viteJs, '--host', WEB_HOST, '--port', String(WEB_PORT)],
     FRONTEND,
-    { API_PORT: String(API_PORT) },
+    {
+      API_PORT: String(API_PORT),
+      ...(apiProxyTarget ? { API_PROXY_TARGET: apiProxyTarget } : {}),
+    },
   );
 
   process.on('SIGINT', () => shutdown(0));

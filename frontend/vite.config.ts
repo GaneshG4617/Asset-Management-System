@@ -10,7 +10,9 @@ export default defineConfig({
     allowedHosts: true,
     proxy: {
       '/api': {
-        target: `http://127.0.0.1:${process.env.API_PORT || 8000}`,
+        target:
+          process.env.API_PROXY_TARGET ||
+          `http://127.0.0.1:${process.env.API_PORT || 8000}`,
         changeOrigin: true,
         // Sends the browser's address to the API so sign-in limits apply per client.
         xfwd: true,

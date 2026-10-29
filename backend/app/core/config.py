@@ -60,6 +60,12 @@ class Settings(BaseSettings):
     # production only on the application VM (start-vm.js). A development start uses
     # the configured database, including the company database. The Git branch is not an input.
     app_env: str = "development"
+    # How long production startup waits for a database that is briefly unreachable
+    # after boot. Authentication errors and revision mismatches are not retried.
+    # Zero tries once. These do not change the database.
+    db_startup_timeout_seconds: float = 120
+    db_startup_retry_initial_seconds: float = 1
+    db_startup_retry_max_seconds: float = 10
 
     @property
     def smtp_from_address(self) -> str:

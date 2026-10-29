@@ -19,6 +19,8 @@ if database_url.startswith("sqlite"):
 engine = create_engine(
     database_url,
     pool_pre_ping=True,
+    # Drop connections that have sat through a database or network interruption.
+    pool_recycle=1800,
     connect_args={"connect_timeout": 5},
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

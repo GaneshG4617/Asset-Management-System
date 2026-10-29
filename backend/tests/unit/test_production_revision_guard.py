@@ -102,6 +102,10 @@ def _install_startup(monkeypatch: pytest.MonkeyPatch, engine: object, app_env: s
 
     monkeypatch.setattr("alembic.command.upgrade", _refuse_upgrade)
     monkeypatch.setattr(main.settings, "app_env", app_env)
+    # Existing cases try once. Retry coverage lives in test_db_startup_retry.py.
+    monkeypatch.setattr(main.settings, "db_startup_timeout_seconds", 0)
+    monkeypatch.setattr(main.settings, "db_startup_retry_initial_seconds", 0)
+    monkeypatch.setattr(main.settings, "db_startup_retry_max_seconds", 0)
     monkeypatch.setattr(main, "engine", engine)
     monkeypatch.setattr(main, "apply_pending_schema", lambda _engine: calls.append("schema"))
     monkeypatch.setattr(main, "run_seed", lambda _db: calls.append("seed"))
