@@ -20,7 +20,6 @@ const os = require('os');
 const path = require('path');
 const {
   ConfigError,
-  PRODUCTION_APP_URL,
   assertBindable,
   databaseTarget,
   developmentApiProxyTarget,
@@ -243,12 +242,7 @@ function readEnvFile() {
 
 function productionListener() {
   try {
-    const listener = resolveProductionListener({
-      env: process.env,
-      envFile: readEnvFile(),
-      backendDir: BACKEND,
-      readFile: (file) => fs.readFileSync(file, 'utf8'),
-    });
+    const listener = resolveProductionListener({ env: process.env, envFile: readEnvFile() });
     assertBindable(listener, os.networkInterfaces());
     return listener;
   } catch (err) {
@@ -262,15 +256,13 @@ function printPlan(listener) {
   console.log('────────────────────────────────────────────');
   console.log(' Asset Tracking System (production)');
   console.log(` App → ${listener.url}`);
-  console.log(` Listening on ${listener.bindHost}:${listener.port} (${listener.mode}). No other port is opened.`);
+  console.log(` Listening on ${listener.bindHost}:${listener.port} over HTTP. No other port is opened.`);
   console.log(` Database → ${db.name} on ${db.host}:${db.port}`);
   console.log(' Startup does not run Alembic migrations.');
   console.log(' APP_ENV=production still applies the existing SQL patches, seed, and daily health job after the process starts.');
   for (const note of listener.notes) console.log(` ${note}`);
   if (!CHECK_ONLY) console.log(' Press Ctrl+C to stop');
   console.log('────────────────────────────────────────────\n');
-  for (const line of listener.warnings) console.warn(`[security] ${line}`);
-  if (listener.warnings.length) console.warn('');
 }
 
 function listenError(port, host) {
@@ -480,11 +472,7 @@ async function main() {
 
   const db = databaseTarget(process.env, readEnvFile());
   const dbReachable = await tcpConnects(db.host, db.port, 3000);
-  const apiProxyTarget = developmentApiProxyTarget({
-    reachable: dbReachable,
-    env: process.env,
-    fallback: PRODUCTION_APP_URL,
-  });
+  const apiProxyTarget = developmentApiProxyTarget({ env: process.env });
 
   console.log('────────────────────────────────────────────');
   console.log(' Asset Tracking System');
@@ -494,12 +482,14 @@ async function main() {
   console.log(` Database → ${db.name} on ${db.host}:${db.port}`);
   if (apiProxyTarget) {
     console.log(` Frontend /api → ${apiProxyTarget}`);
-    if (!dbReachable) {
-      console.log(
-        `[dev] PostgreSQL at ${db.host}:${db.port} is not reachable from this computer. ` +
-          `Sign-in from ${webUrl} uses ${apiProxyTarget}.`,
-      );
-    }
+  } else {
+    console.log(` Frontend /api → http://${API_HOST}:${API_PORT}`);
+  }
+  if (!dbReachable) {
+    console.log(
+      `[dev] PostgreSQL at ${db.host}:${db.port} is not accepting connections from this computer. ` +
+        `The API still uses ${db.name} on that host.`,
+    );
   }
   console.log(' Press Ctrl+C to stop both');
   console.log('────────────────────────────────────────────\n');
@@ -514,7 +504,7 @@ async function main() {
 
   // Run Vite via node (avoids Windows npm.cmd spawn EINVAL).
   // Pass API_PORT so the Vite proxy stays on the same port as Uvicorn.
-  // When PostgreSQL is not reachable here, API_PROXY_TARGET sends /api to the production app.
+  // API_PROXY_TARGET, when set, sends /api somewhere else. Otherwise Vite uses this API.
   spawnProc(
     'web',
     process.execPath,

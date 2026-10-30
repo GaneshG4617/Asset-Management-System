@@ -12,7 +12,7 @@ Install or refresh the drop-in only from the VM, after reading the current unit:
 systemctl cat asset-management.service
 ```
 
-See [deploy/INTERNAL_HTTP.md](../deploy/INTERNAL_HTTP.md) before enabling unencrypted HTTP.
+See [deploy/INTERNAL_HTTP.md](../deploy/INTERNAL_HTTP.md) for installing the drop-in.
 
 ## What a release contains
 
@@ -22,13 +22,9 @@ On the VM, extract the archive, create `backend/.env` from `backend/.env.example
 
 ## Listener
 
-A network bind needs one of:
+The app serves plain HTTP on `WEB_HOST:WEB_PORT` (port 5173 by default). There is no HTTPS, certificate, or reverse-proxy setting, because the app is used on the internal VM only. Passwords and sign-in tokens are not encrypted on the network.
 
-- `SSL_CERTFILE` and `SSL_KEYFILE`
-- `REVERSE_PROXY=1`, which binds to `127.0.0.1`
-- `ALLOW_INSECURE_HTTP=1` with `WEB_HOST` set to one private address of that machine
-
-`WEB_HOST` is taken from the process environment (systemd or the shell). Loopback needs none of those switches. `node start-vm.js --check-config` prints the plan and starts nothing.
+`WEB_HOST` is taken from the process environment (systemd or the shell). `start-vm.js` listens on `0.0.0.0` when it is unset. A specific `WEB_HOST` must be an address of that machine, and `VM_IP` must match it when both are set. `node start-vm.js --check-config` prints the plan and starts nothing.
 
 Do not set `VITE_API_URL`. The production build forces it empty and the browser calls `/api` on the same origin.
 

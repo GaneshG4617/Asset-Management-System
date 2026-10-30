@@ -14,7 +14,7 @@ The repository is one application with a FastAPI backend, a React frontend, and 
 | `backend/schema.sql` | Snapshot used once on an empty database |
 | `backend/sql/` | Idempotent startup patches, plus two scripts that startup does not run |
 | `frontend/src/` | React UI, colocated tests, and the API client in `frontend/src/api/` |
-| `launcher/config.js` | Production bind, TLS, and interpreter decisions |
+| `launcher/config.js` | Production bind and interpreter decisions |
 | `start.js` and `start-vm.js` | Development and production entry points |
 | `deploy/systemd/` | Internal HTTP drop-in for the VM |
 | `deploy/scripts/` | Source-release packaging |

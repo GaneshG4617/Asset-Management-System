@@ -123,8 +123,8 @@ or:
 npm run start:vm
 ```
 
-6. A network address needs one explicit choice. Set `SSL_CERTFILE` and `SSL_KEYFILE` for HTTPS, or `REVERSE_PROXY=1` to bind only to `127.0.0.1` behind a TLS proxy, or `ALLOW_INSECURE_HTTP=1` with `WEB_HOST` set to this server's private address (for example `192.168.1.128`) for unencrypted HTTP on that address only. Any other combination stops before the process listens. `node start-vm.js` sets `APP_MODE=production`, and that start then sets `APP_ENV=production` on the API process. A development start does not. The Git branch is not checked.
-7. Colleagues open `http://192.168.1.128:5173` only when internal HTTP is explicitly enabled, or the HTTPS address when a certificate is in use. Leave port **8000** closed. Internal HTTP does not encrypt passwords or sign-in tokens.
+6. The app serves plain HTTP only. There is no HTTPS or certificate to set up. With no `WEB_HOST`, `node start-vm.js` listens on every interface. The systemd drop-in sets `WEB_HOST=192.168.1.128`. `node start-vm.js` sets `APP_MODE=production`, and that start then sets `APP_ENV=production` on the API process. A development start does not. The Git branch is not checked.
+7. Colleagues open `http://192.168.1.128:5173`. Leave port **8000** closed. HTTP does not encrypt passwords or sign-in tokens, so keep the app on the internal network.
 
 On this Windows PC, `node start.js` uses the `DB_*` values in `backend/.env` on any Git branch. Do not set `APP_ENV=production` on this PC. While those values point at the company database (host `192.168.1.160`, or database `asset_tracking` on a non-local host), creating, editing, assigning, returning, and the other application actions change real company records. That local start does not apply schema patches, seed data, demo rows, or the daily health job. `node start-vm.js` still does those on the VM. Automated tests still refuse a remote host and the database name `asset_tracking`.
 

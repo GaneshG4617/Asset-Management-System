@@ -6,11 +6,11 @@
 
 Both real env files are gitignored. Templates are `backend/.env.example` and `frontend/.env.example`. If `SECRET_KEY` is empty, the API writes a generated key to `backend/data/secret_key`, which is also gitignored.
 
-Do not commit `.env`, `backend/data/secret_key`, TLS private keys, or backup dumps. `.gitignore` does not remove a file that is already tracked; `git ls-files` is the check, and the release script rejects known secret paths even when they are tracked.
+Do not commit `.env`, `backend/data/secret_key`, private keys, or backup dumps. `.gitignore` does not remove a file that is already tracked; `git ls-files` is the check, and the release script rejects known secret paths even when they are tracked.
 
 ## Internal HTTP
 
-`ALLOW_INSECURE_HTTP=1` sends passwords and session tokens in clear text on one private address. The systemd drop-in turns that on for the current VM. HTTPS (`SSL_CERTFILE` and `SSL_KEYFILE`) or `REVERSE_PROXY=1` replaces it. No certificate or database secret belongs in the unit file.
+The app serves plain HTTP only, so passwords and session tokens cross the network in clear text. It is meant for the internal VM and network, not the internet. No database secret belongs in the unit file.
 
 ## Making a release archive
 
