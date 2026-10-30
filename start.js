@@ -26,7 +26,8 @@ const {
   frontendApiUrlFiles,
   resolveAppMode,
   resolveProductionListener,
-  tcpConnects,
+  tcpFailure,
+  unreachableDatabaseMessage,
   uvicornArgs,
   venvInterpreter,
 } = require('./launcher/config');
@@ -430,6 +431,14 @@ async function main() {
 
   ensureProject();
   ensureEnv();
+  // Development stops here, before installing or starting anything, when the local API
+  // could not open PostgreSQL. Production waits and retries inside the API instead.
+  const apiProxyTarget = listener ? '' : developmentApiProxyTarget({ env: process.env });
+  if (!listener && !apiProxyTarget) {
+    const db = databaseTarget(process.env, readEnvFile());
+    const reason = await tcpFailure(db.host, db.port, 3000);
+    if (reason) fail(unreachableDatabaseMessage(db, reason));
+  }
   const python = ensureVenv();
   const viteJs = ensureFrontend();
 
@@ -471,8 +480,6 @@ async function main() {
       : `http://${WEB_HOST}:${WEB_PORT}`;
 
   const db = databaseTarget(process.env, readEnvFile());
-  const dbReachable = await tcpConnects(db.host, db.port, 3000);
-  const apiProxyTarget = developmentApiProxyTarget({ env: process.env });
 
   console.log('────────────────────────────────────────────');
   console.log(' Asset Tracking System');
@@ -484,12 +491,6 @@ async function main() {
     console.log(` Frontend /api → ${apiProxyTarget}`);
   } else {
     console.log(` Frontend /api → http://${API_HOST}:${API_PORT}`);
-  }
-  if (!dbReachable) {
-    console.log(
-      `[dev] PostgreSQL at ${db.host}:${db.port} is not accepting connections from this computer. ` +
-        `The API still uses ${db.name} on that host.`,
-    );
   }
   console.log(' Press Ctrl+C to stop both');
   console.log('────────────────────────────────────────────\n');

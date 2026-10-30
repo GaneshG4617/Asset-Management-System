@@ -187,15 +187,16 @@ function venvInterpreter({ platform, backendDir, exists }) {
 const PRODUCTION_APP_URL = 'http://192.168.1.128:5173';
 
 /**
- * True when TCP to host:port completes before timeoutMs. Used only to decide
- * whether this development process can open PostgreSQL itself. Credentials
- * are never sent.
+ * Why TCP to host:port did not complete before timeoutMs: null when it connected,
+ * "timeout" when nothing answered, otherwise the socket error code (ECONNREFUSED,
+ * ENOTFOUND, ...). Used only to decide whether this development process can open
+ * PostgreSQL itself. Credentials are never sent.
  */
-function tcpConnects(host, port, timeoutMs = 3000, connect = net.connect) {
+function tcpFailure(host, port, timeoutMs = 3000, connect = net.connect) {
   return new Promise((resolve) => {
     let settled = false;
     let socket;
-    const finish = (ok) => {
+    const finish = (reason) => {
       if (settled) return;
       settled = true;
       if (socket) {
@@ -205,19 +206,43 @@ function tcpConnects(host, port, timeoutMs = 3000, connect = net.connect) {
           /* already closed */
         }
       }
-      resolve(Boolean(ok));
+      resolve(reason);
     };
     try {
       socket = connect({ host, port: Number(port) });
-    } catch {
-      resolve(false);
+    } catch (err) {
+      resolve(err.code || err.message);
       return;
     }
     socket.setTimeout(Math.max(1, Number(timeoutMs) || 3000));
-    socket.once('connect', () => finish(true));
-    socket.once('timeout', () => finish(false));
-    socket.once('error', () => finish(false));
+    socket.once('connect', () => finish(null));
+    socket.once('timeout', () => finish('timeout'));
+    socket.once('error', (err) => finish(err.code || err.message));
   });
+}
+
+const UNREACHABLE_CAUSES = {
+  timeout: (db) =>
+    `Nothing answered. A firewall on ${db.host}, or between this computer and it, is most likely dropping port ${db.port}.`,
+  ECONNREFUSED: (db) =>
+    `${db.host} refused the connection. PostgreSQL is stopped there, or its listen_addresses does not include this network.`,
+  ENOTFOUND: (db) => `The host name ${db.host} could not be resolved.`,
+};
+
+/**
+ * Why development stops before installing or starting anything when PostgreSQL
+ * cannot be opened. The API would start, but sign-in and every data call would
+ * answer 503. reason comes from tcpFailure.
+ */
+function unreachableDatabaseMessage(db, reason) {
+  const where = `${db.host}:${db.port}`;
+  const cause = UNREACHABLE_CAUSES[reason] ? UNREACHABLE_CAUSES[reason](db) : `The connection failed (${reason}).`;
+  return [
+    `PostgreSQL at ${where} (database ${db.name}) is not reachable from this computer. ${cause}`,
+    'The API and web servers were not started, because sign-in and every data call would fail with 503.',
+    `Fix the connection to ${where} (firewall, listen_addresses, pg_hba.conf), or change DB_HOST in backend/.env ` +
+      'to a database this computer can reach. API_PROXY_TARGET sends /api to another running app instead.',
+  ].join('\n');
 }
 
 /**
@@ -240,7 +265,8 @@ module.exports = {
   frontendApiUrlFiles,
   resolveAppMode,
   resolveProductionListener,
-  tcpConnects,
+  tcpFailure,
+  unreachableDatabaseMessage,
   uvicornArgs,
   venvInterpreter,
 };

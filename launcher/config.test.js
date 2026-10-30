@@ -8,6 +8,7 @@
 
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
+const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
@@ -23,7 +24,8 @@ const {
   frontendApiUrlFiles,
   resolveAppMode,
   resolveProductionListener,
-  tcpConnects,
+  tcpFailure,
+  unreachableDatabaseMessage,
   uvicornArgs,
   venvInterpreter,
 } = require('./config');
@@ -161,7 +163,7 @@ describe('development API proxy', () => {
     );
   });
 
-  it('tcpConnects is true for a listening port and false for a closed one', async () => {
+  it('tcpFailure is null for a listening port and names the failure for a closed one', async () => {
     const server = net.createServer();
     await new Promise((resolve, reject) => {
       server.once('error', reject);
@@ -169,11 +171,44 @@ describe('development API proxy', () => {
     });
     const { port } = server.address();
     try {
-      assert.equal(await tcpConnects('127.0.0.1', port, 1000), true);
-      assert.equal(await tcpConnects('127.0.0.1', 1, 400), false);
+      assert.equal(await tcpFailure('127.0.0.1', port, 1000), null);
+      assert.ok(await tcpFailure('127.0.0.1', 1, 400));
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
+  });
+
+  it('tcpFailure tells a dropped port from a refused one', async () => {
+    const socket = (behave) => () => {
+      const s = new EventEmitter();
+      s.setTimeout = (ms) => setTimeout(() => s.emit('timeout'), ms);
+      s.destroy = () => {};
+      setImmediate(() => behave(s));
+      return s;
+    };
+    assert.equal(await tcpFailure(VM, 5432, 20, socket(() => {})), 'timeout');
+    const refused = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+    assert.equal(await tcpFailure(VM, 5432, 1000, socket((s) => s.emit('error', refused))), 'ECONNREFUSED');
+  });
+});
+
+describe('development stops when PostgreSQL is unreachable', () => {
+  const db = { name: 'asset_tracking', host: '192.168.1.160', port: '5432' };
+
+  it('names the database, says nothing was started, and what to change', () => {
+    const text = unreachableDatabaseMessage(db, 'timeout');
+    assert.match(text, /PostgreSQL at 192\.168\.1\.160:5432 \(database asset_tracking\) is not reachable from this computer/);
+    assert.match(text, /firewall on 192\.168\.1\.160/);
+    assert.match(text, /were not started, because sign-in and every data call would fail with 503/);
+    assert.match(text, /pg_hba\.conf/);
+    assert.match(text, /DB_HOST in backend\/\.env/);
+    assert.match(text, /API_PROXY_TARGET/);
+  });
+
+  it('explains a refused connection and an unknown host differently', () => {
+    assert.match(unreachableDatabaseMessage(db, 'ECONNREFUSED'), /refused the connection\. PostgreSQL is stopped there/);
+    assert.match(unreachableDatabaseMessage({ ...db, host: 'db.invalid' }, 'ENOTFOUND'), /db\.invalid could not be resolved/);
+    assert.match(unreachableDatabaseMessage(db, 'EHOSTUNREACH'), /The connection failed \(EHOSTUNREACH\)/);
   });
 });
 
@@ -203,7 +238,10 @@ describe('C. frontend API address', () => {
 
 // The real launcher, copied to a temp folder so a developer's backend/.env cannot change the outcome.
 describe('launcher entry point (--check-config)', () => {
-  const CONTROLLED = ['APP_MODE', 'WEB_HOST', 'WEB_PORT', 'VM_IP', 'SSL_CERTFILE', 'SSL_KEYFILE', 'REVERSE_PROXY', 'ALLOW_INSECURE_HTTP', 'VITE_API_URL'];
+  const CONTROLLED = [
+    'APP_MODE', 'WEB_HOST', 'WEB_PORT', 'VM_IP', 'SSL_CERTFILE', 'SSL_KEYFILE', 'REVERSE_PROXY', 'ALLOW_INSECURE_HTTP', 'VITE_API_URL',
+    'API_PROXY_TARGET', 'DB_HOST', 'DB_PORT', 'DB_NAME',
+  ];
   let copy;
 
   before(() => {
@@ -215,10 +253,10 @@ describe('launcher entry point (--check-config)', () => {
   });
   after(() => fs.rmSync(copy, { recursive: true, force: true }));
 
-  function launch(script, env) {
+  function launch(script, env, args = ['--check-config']) {
     const base = { ...process.env };
     for (const key of Object.keys(base)) if (CONTROLLED.includes(key.toUpperCase())) delete base[key];
-    return spawnSync(process.execPath, [script, '--check-config'], {
+    return spawnSync(process.execPath, [script, ...args], {
       cwd: copy,
       env: { ...base, ...env },
       encoding: 'utf8',
@@ -296,6 +334,30 @@ describe('launcher entry point (--check-config)', () => {
       assert.match(run.stdout, /REVERSE_PROXY, ALLOW_INSECURE_HTTP are no longer used/);
     } finally {
       fs.rmSync(envFile);
+    }
+  });
+
+  it('start.js stops before installing or starting anything when PostgreSQL is unreachable', async () => {
+    // A port that was free a moment ago, so nothing answers on it.
+    const server = net.createServer();
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    await new Promise((resolve) => server.close(resolve));
+
+    const stubs = [path.join('backend', 'app', 'main.py'), path.join('frontend', 'package.json'), path.join('backend', '.env')];
+    for (const stub of stubs) fs.mkdirSync(path.join(copy, path.dirname(stub)), { recursive: true });
+    fs.writeFileSync(path.join(copy, stubs[0]), '');
+    fs.writeFileSync(path.join(copy, stubs[1]), '{}');
+    fs.writeFileSync(path.join(copy, stubs[2]), `DB_HOST=127.0.0.1\nDB_PORT=${port}\nDB_NAME=asset_tracking_dev\n`);
+    try {
+      const run = launch('start.js', {}, []);
+      assert.equal(run.status, 1, run.stdout);
+      assert.match(run.stderr, new RegExp(`PostgreSQL at 127\\.0\\.0\\.1:${port} \\(database asset_tracking_dev\\) is not reachable`));
+      assert.match(run.stderr, /were not started/);
+      assert.doesNotMatch(run.stdout, /\[setup\]|Backend\s+→/);
+      assert.ok(!fs.existsSync(path.join(copy, 'backend', '.venv')), 'no virtual environment was created');
+    } finally {
+      for (const dir of ['backend', 'frontend']) fs.rmSync(path.join(copy, dir), { recursive: true, force: true });
     }
   });
 });

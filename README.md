@@ -57,12 +57,15 @@ npm start
 That one command will:
 
 1. Create `backend/.env` from `.env.example` if it is missing
-2. Create `backend/.venv` if it is missing
-3. Install Python packages from `backend/requirements.txt`
-4. Install frontend packages with `npm install`
-5. Start the API and the web app
+2. Check that PostgreSQL at `DB_HOST:DB_PORT` accepts a connection from this computer, and stop with the reason if it does not
+3. Create `backend/.venv` if it is missing
+4. Install Python packages from `backend/requirements.txt`
+5. Install frontend packages with `npm install`
+6. Start the API and the web app
 
 Edit `backend/.env` with this machine’s database settings if the file was just created. Create the database and tables once (see PostgreSQL setup above).
+
+When step 2 stops the start, the message names the host, port, and database and says whether the port timed out (usually a firewall) or refused the connection (PostgreSQL stopped or not listening on that network). Nothing is installed or started. Fix that connection, or change `DB_HOST` in `backend/.env`. With `API_PROXY_TARGET` set, `/api` goes to that app instead, so this check is skipped.
 
 Do not commit `backend/.env` or `backend/.venv`.
 
