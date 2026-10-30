@@ -17,7 +17,7 @@ def test_api_responses_carry_security_headers(client: TestClient):
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
     assert response.headers["referrer-policy"] == "same-origin"
-    # JSON is not a page, so it needs no content policy; plain HTTP gets no HSTS.
+    # JSON is not a page, so it needs no content policy. The app serves plain HTTP only, so no HSTS.
     assert "content-security-policy" not in response.headers
     assert "strict-transport-security" not in response.headers
 
@@ -77,16 +77,3 @@ def test_files_outside_the_build_are_never_served(tmp_path: Path):
 def test_missing_build_is_reported_not_served(tmp_path: Path):
     assert mount_frontend(FastAPI(), str(tmp_path / "no-build")) is False
     assert mount_frontend(FastAPI(), "") is False
-
-
-@pytest.mark.unit
-def test_https_requests_get_hsts():
-    app = FastAPI()
-    app.add_middleware(SecurityHeadersMiddleware)
-
-    @app.get("/x")
-    def x():
-        return {}
-
-    response = TestClient(app, base_url="https://testserver").get("/x")
-    assert response.headers["strict-transport-security"] == "max-age=31536000"

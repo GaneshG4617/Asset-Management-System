@@ -7,14 +7,10 @@
  *   npm run start:vm
  *   node start-vm.js --check-config   (validate settings, print the plan, start nothing)
  *
- * The frontend is built once and served by the API itself on WEB_PORT (5173), so no
- * development server and no port 8000 are exposed. Do not set VITE_API_URL.
- * A network address needs one of these (README.md, "Internal Linux VM"):
- *   SSL_CERTFILE + SSL_KEYFILE   HTTPS on WEB_HOST.
- *   REVERSE_PROXY=1              The app binds only to 127.0.0.1 behind a TLS proxy.
- *   ALLOW_INSECURE_HTTP=1        Unencrypted HTTP on one private address, set as
- *                                WEB_HOST=192.168.1.128. Explicit opt-in only.
- * Anything else stops with the reason.
+ * The frontend is built once and served by the API itself on WEB_PORT (5173) over plain
+ * HTTP, so no development server and no port 8000 are exposed. Do not set VITE_API_URL.
+ * There is no HTTPS: the app is used on the internal network only, and passwords and
+ * sign-in tokens are not encrypted (README.md, "Internal Linux VM").
  *
  * VM_IP is the address shown to colleagues. It defaults to WEB_HOST unless that is
  * 0.0.0.0 or ::, in which case it is 192.168.1.128.
