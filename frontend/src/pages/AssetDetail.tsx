@@ -646,7 +646,11 @@ export default function AssetDetail() {
           <dl className="info-tiles">
             <Fact label="Type">{formatAssetTypeName(asset.asset_type.name)}</Fact>
             <Fact label="Serial">
-              <span className="fact-serial">{asset.serial_number}</span>
+              {asset.serial_number ? (
+                <span className="fact-serial">{asset.serial_number}</span>
+              ) : (
+                <span className="muted">Not recorded</span>
+              )}
             </Fact>
             <Fact label="Vendor">{asset.vendor_name || '—'}</Fact>
             <Fact label="Location">{asset.location || '—'}</Fact>

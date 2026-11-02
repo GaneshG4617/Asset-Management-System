@@ -109,6 +109,32 @@ describe('Assets page health', () => {
     await waitFor(() => expect(assetPaths.some((path) => path.includes('health=ATTENTION'))).toBe(true));
   });
 
+  it('asks only for assets without a serial when the Serial filter is set', async () => {
+    mockApi([item({ serial_number: null })]);
+
+    renderAt('/assets?serial=missing');
+
+    await waitFor(() => expect(assetPaths.some((path) => path.includes('no_serial=true'))).toBe(true));
+  });
+
+  it('lists and searches an asset whose serial is not recorded yet', async () => {
+    const user = userEvent.setup();
+    mockApi([
+      item({ id: 2, asset_code: 'AST-MOUSE-00001', brand: 'Not recorded', model: 'Not recorded', serial_number: null }),
+    ]);
+
+    renderAt('/assets');
+
+    expect(await screen.findByText('AST-MOUSE-00001')).toBeInTheDocument();
+    expect(assetPaths.every((path) => !path.includes('no_serial'))).toBe(true);
+    const search = screen.getByRole('textbox', { name: /Search asset ID/ });
+    await user.type(search, 'mouse');
+    expect(screen.getByText('AST-MOUSE-00001')).toBeInTheDocument();
+    await user.clear(search);
+    await user.type(search, 'xyz');
+    expect(screen.getByText('No assets found.')).toBeInTheDocument();
+  });
+
   it('hides the edit action for a lost asset', async () => {
     mockApi([item({ status: 'LOST', health_status: 'OUT_OF_SERVICE', can_delete: false })]);
 

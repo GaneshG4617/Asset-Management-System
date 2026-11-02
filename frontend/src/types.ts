@@ -168,7 +168,8 @@ export interface AssetListItem {
   asset_type_name: string;
   brand: string;
   model: string;
-  serial_number: string;
+  /** null only for a stock-count asset whose serial has not been recorded yet. */
+  serial_number: string | null;
   vendor_name: string | null;
   status: string;
   condition: string;
@@ -199,7 +200,7 @@ export interface AssetDetail {
   vendor_name: string | null;
   brand: string;
   model: string;
-  serial_number: string;
+  serial_number: string | null;
   purchase_date: string | null;
   purchase_cost: string | number | null;
   received_date: string | null;
