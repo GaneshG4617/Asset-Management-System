@@ -253,6 +253,8 @@ ON CONFLICT (code) DO NOTHING;
 -- =============================================================================
 -- One row = one physical asset. Retire a real asset with status = DUMPED.
 -- An asset added by mistake may be deleted; its history is removed with it.
+-- serial_number is empty only for assets added from a stock count, until someone
+-- records it. The app asks for a serial whenever an asset is added.
 
 CREATE TABLE assets (
     id              SERIAL PRIMARY KEY,
@@ -261,7 +263,7 @@ CREATE TABLE assets (
     vendor_id       INTEGER        NULL,
     brand           VARCHAR(100)   NOT NULL,
     model           VARCHAR(100)   NOT NULL,
-    serial_number   VARCHAR(100)   NOT NULL,
+    serial_number   VARCHAR(100)   NULL,
     purchase_date   DATE           NULL,
     purchase_cost   NUMERIC(12, 2) NULL,
     received_date   DATE           NULL,
@@ -270,7 +272,7 @@ CREATE TABLE assets (
     manufacturing_date DATE        NULL,
     location        VARCHAR(100)   NULL,
     status          VARCHAR(50)    NOT NULL DEFAULT 'AVAILABLE',
-    condition       VARCHAR(50)    NOT NULL DEFAULT 'Refurbished',
+    condition       VARCHAR(50)    NOT NULL DEFAULT 'New',
     notes           TEXT           NULL,
     warranty_months INTEGER        NULL,
     warranty_expiry_date DATE      NULL,

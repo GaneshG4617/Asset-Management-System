@@ -543,7 +543,7 @@ def complete_asset_report(
                     "brand": a.brand,
                     "model": a.model,
                     **_spec_report_fields(a),
-                    "serial_number": a.serial_number,
+                    "serial_number": a.serial_number or "Not recorded",
                     "vendor": a.vendor.name if a.vendor else "",
                     "purchase_date": _display_date(a.purchase_date),
                     "purchase_cost": str(a.purchase_cost) if a.purchase_cost is not None else "",

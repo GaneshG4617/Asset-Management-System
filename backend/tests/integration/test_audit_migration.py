@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import URL
+from sqlalchemy.exc import IntegrityError
 
 from app.core.config import get_settings
 from app.core.database_safety import enforce_test_database
@@ -25,6 +26,7 @@ AUDIT = "a7f3c9e1d2b5"
 ONE_OPEN = "c4e8b1a2d7f6"
 EMAILS = "d5a9c3e7b1f2"
 SESSIONS = "f2a8c6b1e4d7"
+OPTIONAL_SERIAL = "b5d2e8f1a3c6"
 
 PARENT_SQL = """
 CREATE TABLE asset_history (
@@ -50,6 +52,17 @@ CREATE TABLE employees (
     email VARCHAR(255) NOT NULL UNIQUE
 );
 CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY);
+"""
+
+# The assets columns b5d2e8f1a3c6 changes, as they are at f2a8c6b1e4d7.
+ASSETS_SQL = """
+CREATE TABLE assets (
+    id SERIAL PRIMARY KEY,
+    asset_code VARCHAR(50) NOT NULL UNIQUE,
+    serial_number VARCHAR(100) NOT NULL,
+    condition VARCHAR(50) NOT NULL DEFAULT 'Refurbished',
+    CONSTRAINT uq_assets_serial UNIQUE (serial_number)
+);
 """
 
 
@@ -242,3 +255,53 @@ def test_session_upgrade_stops_when_users_is_missing(migration_db):
     assert "users" in failed.stderr
     assert _version(migration_db) == EMAILS
     assert not inspect(migration_db).has_table("user_sessions")
+
+
+@pytest.mark.integration
+def test_optional_serial_and_new_default_upgrade_and_downgrade(migration_db):
+    assert _alembic("upgrade", SESSIONS).returncode == 0
+    with migration_db.begin() as conn:
+        conn.execute(text(ASSETS_SQL))
+        conn.execute(text("INSERT INTO assets (asset_code, serial_number) VALUES ('AST-OLD-1', 'SN-OLD')"))
+
+    upgraded = _alembic("upgrade", OPTIONAL_SERIAL)
+    assert upgraded.returncode == 0, upgraded.stderr
+    assert _version(migration_db) == OPTIONAL_SERIAL
+    with migration_db.begin() as conn:
+        conn.execute(text("INSERT INTO assets (asset_code) VALUES ('AST-NEW-1'), ('AST-NEW-2')"))
+        rows = {
+            row.asset_code: (row.serial_number, row.condition)
+            for row in conn.execute(text("SELECT asset_code, serial_number, condition FROM assets"))
+        }
+    # Existing rows keep their condition; many rows may wait for a serial; real serials stay unique.
+    assert rows == {
+        "AST-OLD-1": ("SN-OLD", "Refurbished"),
+        "AST-NEW-1": (None, "New"),
+        "AST-NEW-2": (None, "New"),
+    }
+    with pytest.raises(IntegrityError):
+        with migration_db.begin() as conn:
+            conn.execute(text("INSERT INTO assets (asset_code, serial_number) VALUES ('AST-DUP', 'SN-OLD')"))
+
+    refused = _alembic("downgrade", SESSIONS)
+    assert refused.returncode != 0
+    assert "AST-NEW-1" in refused.stderr
+    assert _version(migration_db) == OPTIONAL_SERIAL
+
+    with migration_db.begin() as conn:
+        conn.execute(text("UPDATE assets SET serial_number = asset_code WHERE serial_number IS NULL"))
+    down = _alembic("downgrade", SESSIONS)
+    assert down.returncode == 0, down.stderr
+    assert _version(migration_db) == SESSIONS
+    columns = {column["name"]: column for column in inspect(migration_db).get_columns("assets")}
+    assert columns["serial_number"]["nullable"] is False
+    assert "Refurbished" in columns["condition"]["default"]
+
+
+@pytest.mark.integration
+def test_optional_serial_upgrade_stops_when_assets_is_missing(migration_db):
+    assert _alembic("upgrade", SESSIONS).returncode == 0
+    failed = _alembic("upgrade", OPTIONAL_SERIAL)
+    assert failed.returncode != 0
+    assert "assets" in failed.stderr
+    assert _version(migration_db) == SESSIONS

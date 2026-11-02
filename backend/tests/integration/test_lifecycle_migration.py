@@ -673,5 +673,6 @@ def test_schema_sql_snapshot_upgrades_without_rewriting_rows(migration_engine: E
     assert row.first_active_date == date(2020, 6, 1)
     assert row.manufacturing_date == date(2014, 1, 1)
     assert row.status == "AVAILABLE"
-    assert row.condition == "Refurbished"
+    # The row took the snapshot's column default, which is New since b5d2e8f1a3c6.
+    assert row.condition == "New"
     assert type_count >= 40

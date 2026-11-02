@@ -157,6 +157,15 @@ describe('AssetDetail page', () => {
     expect(screen.getByRole('button', { name: 'Dump' })).toBeInTheDocument();
   });
 
+  it('shows Not recorded for a stock-count asset without a serial', async () => {
+    mockPage(detail({ serial_number: null, status: 'AVAILABLE', current_assignment: null }));
+
+    renderPage();
+
+    const serial = await screen.findByText('Serial');
+    expect(within(serial.closest('div') as HTMLElement).getByText('Not recorded')).toBeInTheDocument();
+  });
+
   it('still loads when the asset has history but no assignment, repairs, warranty, or attachments', async () => {
     mockPage(
       detail({

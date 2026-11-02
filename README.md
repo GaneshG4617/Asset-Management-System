@@ -135,6 +135,23 @@ If the VM IP changes, run `VM_IP=x.x.x.x node start-vm.js`.
 
 If `alembic upgrade head` stops, the failed revision is not applied (PostgreSQL runs each migration in one transaction). Read the error, fix the data it names, and run the upgrade again. Do not stamp a revision by hand. Take a backup before the upgrade and restore that backup into a new database if the application must go back. Downgrade of the audit revision refuses while audit rows, actor emails, or accessory checklists exist.
 
+## Adding a stock count
+
+[`backend/data/stock-count-2026-10.csv`](backend/data/stock-count-2026-10.csv) is the October 2026 store count: 151 units in 35 asset types, with no brand, model, or serial details. Every line names an existing asset type, so the import never creates a type. Wireless mice are Mouse with connection type Wireless; the 5V and 12V adapters are Adapter; the Lenovo charger is Charge with brand Lenovo.
+
+Each counted unit becomes one asset with the next normal asset code (for example `AST-MOUSE-00004`), condition New, status Available, and an empty serial number. Brand and model are `Not recorded` unless the file names them. Run it on the VM, where the database is reachable, from `backend`:
+
+```bash
+.venv/bin/python -m app.backup
+.venv/bin/alembic upgrade head
+.venv/bin/python -m app.import_stock_count
+.venv/bin/python -m app.import_stock_count --apply
+```
+
+The first import command only prints what would be added, including how many assets of each type the app already has. `--apply` adds every unit in one transaction and refuses to add the same count twice. `--undo` removes this count's assets that nobody has assigned, repaired, or edited since.
+
+On the Assets page, the **Serial: Serial not recorded** filter lists the assets still waiting for a serial. Edit one to add it. A recorded serial cannot be cleared again. Adding an asset by hand still requires a serial number.
+
 ## Modules
 
 1. Dashboard — status totals, type breakdown, recent activity  
