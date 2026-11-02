@@ -10,8 +10,6 @@ from app.models.asset import (
     AssetAssignment,
     AssetAttachment,
     AssetHistory,
-    AssetRepair,
-    AssetReturn,
     AssetSpecification,
     AssetType,
     AssignmentMember,
@@ -40,6 +38,7 @@ from app.services.asset_health import (
     primary_reason,
     sync_asset_health,
 )
+from app.services.asset_usage import assets_in_use, delete_unused_asset
 from app.services.assignment_support import holder_code, holder_name, member_outs
 from app.services.attachments import delete_attachment, load_attachment, save_attachment
 from app.services.employees import canonical_location
@@ -199,6 +198,8 @@ def list_assets(
     purchase_date_from: str | None = None,
     purchase_date_to: str | None = None,
     health: str | None = None,
+    # Only assets whose serial number has not been recorded yet (stock-count assets).
+    no_serial: bool = False,
     db: Session = Depends(get_db),
     _: User = Depends(require_read_or_write("assets", "assignments", "returns", "repairs")),
 ):
@@ -282,6 +283,8 @@ def list_assets(
         query = query.filter(Asset.location.ilike(f"%{location}%"))
     if brand:
         query = query.filter(Asset.brand.ilike(f"%{brand}%"))
+    if no_serial:
+        query = query.filter(Asset.serial_number.is_(None))
     if purchase_date_from:
         query = query.filter(Asset.purchase_date >= purchase_date_from)
     if purchase_date_to:
@@ -312,7 +315,7 @@ def list_assets(
     if health_filter:
         assets = [a for a in assets if health_map[a.id].status == health_filter]
     current = _open_assignments(db, [a.id for a in assets])
-    in_use = _assets_in_use(db, assets)
+    in_use = assets_in_use(db, assets)
     return [
         _serialize_list_item(a, current.get(a.id), health_map[a.id], can_delete=a.id not in in_use)
         for a in assets
@@ -591,29 +594,6 @@ ASSET_HAS_HISTORY = (
     "This asset has been used (assigned, repaired, lost or dumped), so its history is kept. "
     "Use Dump to retire it."
 )
-# History written while an asset is only being registered and corrected.
-SETUP_HISTORY_ACTIONS = ("PURCHASED", "RECEIVED", "ADDED_TO_INVENTORY", "UPDATED", "HEALTH_CHANGED")
-
-
-def _assets_in_use(db: Session, assets: list[Asset]) -> set[int]:
-    """Ids of assets that have been used, so they must be dumped rather than deleted.
-
-    An asset is in use when it is not AVAILABLE, or has any assignment, return, repair
-    or lifecycle history. Four grouped queries cover any number of assets.
-    """
-    ids = [a.id for a in assets]
-    if not ids:
-        return set()
-    used = {a.id for a in assets if a.status != "AVAILABLE"}
-    for column, extra in (
-        (AssetAssignment.asset_id, ()),
-        (AssetReturn.asset_id, ()),
-        (AssetRepair.asset_id, ()),
-        (AssetHistory.asset_id, (AssetHistory.action.notin_(SETUP_HISTORY_ACTIONS),)),
-    ):
-        rows = db.query(column).filter(column.in_(ids), *extra).distinct().all()
-        used.update(row[0] for row in rows)
-    return used
 
 
 @router.delete("/{asset_id}", status_code=204)
@@ -629,11 +609,8 @@ def delete_asset(
 
     # Delete is for a record added by mistake. Once an asset has been used its
     # history is kept: retire it with Dump instead.
-    if asset.id in _assets_in_use(db, [asset]):
+    if asset.id in assets_in_use(db, [asset]):
         raise HTTPException(status_code=400, detail=ASSET_HAS_HISTORY)
 
-    db.query(AssetHistory).filter(AssetHistory.asset_id == asset_id).delete(synchronize_session=False)
-    db.query(AssetSpecification).filter(AssetSpecification.asset_id == asset_id).delete(synchronize_session=False)
-    db.query(AssetAttachment).filter(AssetAttachment.asset_id == asset_id).delete(synchronize_session=False)
-    db.delete(asset)
+    delete_unused_asset(db, asset)
     db.commit()

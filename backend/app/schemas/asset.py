@@ -128,7 +128,7 @@ class AssetCreate(BaseModel):
     in_service_date: date | None = None
     manufacturing_date: date | None = None
     location: str | None = None
-    condition: str = "Refurbished"
+    condition: str = "New"
     notes: str | None = None
     warranty_months: int | None = None
     specifications: AssetSpecBase | None = None
@@ -209,7 +209,8 @@ class AssetListItem(BaseModel):
     asset_type_name: str
     brand: str
     model: str
-    serial_number: str
+    # None only for assets added from a stock count, until the serial is recorded.
+    serial_number: str | None = None
     vendor_name: str | None = None
     status: str
     condition: str
@@ -315,7 +316,7 @@ class AssetDetail(BaseModel):
     vendor_name: str | None = None
     brand: str
     model: str
-    serial_number: str
+    serial_number: str | None = None
     purchase_date: date | None = None
     purchase_cost: Decimal | None = None
     received_date: date | None = None

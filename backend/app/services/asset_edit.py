@@ -64,11 +64,13 @@ def persist_asset_edit(db: Session, asset_id: int, body: AssetUpdate, performed_
     data = body.model_dump(exclude_unset=True)
     specs = data.pop("specifications", None)
     if "serial_number" in data:
-        serial = (data["serial_number"] or "").strip()
-        if not serial:
+        serial = (data["serial_number"] or "").strip() or None
+        # A stock-count asset may stay without a serial until it is known,
+        # but a recorded serial is never cleared.
+        if serial is None and asset.serial_number is not None:
             raise HTTPException(status_code=400, detail="Serial number is required")
         data["serial_number"] = serial
-        exists = (
+        exists = serial is not None and (
             db.query(Asset)
             .filter(Asset.serial_number == serial, Asset.id != asset_id)
             .first()

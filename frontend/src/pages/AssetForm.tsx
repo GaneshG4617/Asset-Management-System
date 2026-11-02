@@ -613,7 +613,8 @@ export default function AssetForm() {
     in_service_date: '',
     manufacturing_date: '',
     location: '',
-    condition: '',
+    // New assets start as New; an edit loads the asset's own condition.
+    condition: 'New',
   });
   const [specs, setSpecs] = useState<Record<string, string>>({});
 
@@ -644,7 +645,7 @@ export default function AssetForm() {
             vendor_id: asset.vendor_id ? String(asset.vendor_id) : '',
             brand: asset.brand,
             model: asset.model,
-            serial_number: asset.serial_number,
+            serial_number: asset.serial_number ?? '',
             purchase_date: asset.purchase_date ? asset.purchase_date.slice(0, 10) : '',
             purchase_cost: asset.purchase_cost != null ? String(asset.purchase_cost) : '',
             received_date: asset.received_date ? asset.received_date.slice(0, 10) : '',
@@ -683,6 +684,7 @@ export default function AssetForm() {
   const profile = useMemo(() => profileFor(selectedType?.code), [selectedType]);
   const typeCode = selectedType?.code || existing?.asset_type.code;
   const computerType = isLaptopOrDesktopType(typeCode);
+  const serialPending = Boolean(existing) && !existing?.serial_number;
 
   function onTypeChange(value: string) {
     setForm((current) => ({ ...current, asset_type_id: value }));
@@ -1004,7 +1006,9 @@ export default function AssetForm() {
             <label>
               {profile.serialLabel}
               <input
-                required
+                // Only a stock-count asset may be saved without a serial, until it is recorded.
+                required={!serialPending}
+                placeholder={serialPending ? 'Not recorded yet' : undefined}
                 value={form.serial_number}
                 onChange={(e) => setForm({ ...form, serial_number: e.target.value })}
               />

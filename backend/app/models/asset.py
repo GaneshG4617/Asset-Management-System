@@ -56,7 +56,8 @@ class Asset(Base):
     vendor_id: Mapped[int | None] = mapped_column(ForeignKey("vendors.id"), nullable=True)
     brand: Mapped[str] = mapped_column(String(100), nullable=False)
     model: Mapped[str] = mapped_column(String(100), nullable=False)
-    serial_number: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    # Empty only for assets added from a stock count, until the serial is recorded.
+    serial_number: Mapped[str | None] = mapped_column(String(100), unique=True, nullable=True, index=True)
     purchase_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     purchase_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     received_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -65,7 +66,7 @@ class Asset(Base):
     manufacturing_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     location: Mapped[str | None] = mapped_column(String(100), nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="AVAILABLE", index=True)
-    condition: Mapped[str] = mapped_column(String(50), nullable=False, default="Refurbished")
+    condition: Mapped[str] = mapped_column(String(50), nullable=False, default="New", server_default="New")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     warranty_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
     warranty_expiry_date: Mapped[date | None] = mapped_column(Date, nullable=True)

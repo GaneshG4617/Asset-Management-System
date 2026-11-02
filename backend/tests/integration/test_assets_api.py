@@ -567,3 +567,81 @@ def test_asset_location_uses_the_existing_spelling(
     )
     assert created.status_code == 201, created.text
     assert created.json()["location"] == employee_a.location
+
+
+def _stock_count_asset(db: Session, asset_type: AssetType, code: str) -> Asset:
+    asset = Asset(
+        asset_code=code,
+        asset_type_id=asset_type.id,
+        brand="Not recorded",
+        model="Not recorded",
+        serial_number=None,
+        status="AVAILABLE",
+        condition="New",
+    )
+    db.add(asset)
+    db.commit()
+    db.refresh(asset)
+    return asset
+
+
+@pytest.mark.integration
+def test_adding_an_asset_still_requires_a_serial_and_starts_as_new(
+    client: TestClient, auth_headers: dict, asset_type_laptop: AssetType
+):
+    base = {"asset_type_id": asset_type_laptop.id, "brand": "Dell", "model": "OptiPlex 7010"}
+    assert client.post("/api/assets", headers=auth_headers, json=base).status_code == 422
+    blank = client.post("/api/assets", headers=auth_headers, json={**base, "serial_number": ""})
+    assert blank.status_code == 422
+
+    created = client.post("/api/assets", headers=auth_headers, json={**base, "serial_number": "SN-DEFAULT-NEW"})
+    assert created.status_code == 201, created.text
+    assert created.json()["condition"] == "New"
+
+
+@pytest.mark.integration
+def test_asset_without_a_serial_is_listed_shown_filtered_and_exported(
+    client: TestClient, auth_headers: dict, db: Session, available_asset: Asset, asset_type_mouse: AssetType
+):
+    pending = _stock_count_asset(db, asset_type_mouse, "AST-MOUSE-00001")
+    _stock_count_asset(db, asset_type_mouse, "AST-MOUSE-00002")
+
+    rows = client.get("/api/assets", headers=auth_headers).json()
+    assert {row["asset_code"]: row["serial_number"] for row in rows} == {
+        "AST-CPU-00001": "SN-AVAILABLE-001",
+        "AST-MOUSE-00001": None,
+        "AST-MOUSE-00002": None,
+    }
+    waiting = client.get("/api/assets", headers=auth_headers, params={"no_serial": "true"}).json()
+    assert [row["asset_code"] for row in waiting] == ["AST-MOUSE-00001", "AST-MOUSE-00002"]
+
+    detail = client.get(f"/api/assets/{pending.id}", headers=auth_headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["serial_number"] is None
+
+    csv_text = client.get("/api/reports/complete-assets?period=all&format=csv", headers=auth_headers).text
+    mouse_lines = [line for line in csv_text.splitlines() if line.startswith("AST-MOUSE-00001,")]
+    assert mouse_lines and "Not recorded" in mouse_lines[0]
+
+
+@pytest.mark.integration
+def test_a_missing_serial_can_be_added_later_but_a_recorded_one_is_never_cleared(
+    client: TestClient, auth_headers: dict, db: Session, asset_type_mouse: AssetType
+):
+    pending = _stock_count_asset(db, asset_type_mouse, "AST-MOUSE-00001")
+    url = f"/api/assets/{pending.id}"
+
+    still_empty = client.put(url, headers=auth_headers, json={"serial_number": "  ", "location": "IT Store"})
+    assert still_empty.status_code == 200, still_empty.text
+    assert still_empty.json()["serial_number"] is None
+    assert still_empty.json()["location"] == "IT Store"
+
+    added = client.put(url, headers=auth_headers, json={"serial_number": " MS-123 "})
+    assert added.status_code == 200, added.text
+    assert added.json()["serial_number"] == "MS-123"
+
+    cleared = client.put(url, headers=auth_headers, json={"serial_number": ""})
+    assert cleared.status_code == 400
+    assert cleared.json()["detail"] == "Serial number is required"
+    db.expire_all()
+    assert db.get(Asset, pending.id).serial_number == "MS-123"

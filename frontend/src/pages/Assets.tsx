@@ -23,6 +23,12 @@ const HEALTH_OPTIONS = [
   { value: 'OUT_OF_SERVICE', label: 'Out of service' },
 ];
 
+// Stock-count assets are added without a serial number; this lists the ones still waiting for it.
+const SERIAL_OPTIONS = [
+  { value: '', label: 'All' },
+  { value: 'missing', label: 'Serial not recorded' },
+];
+
 function sortAssetTypes(types: AssetType[]) {
   const normal = types.filter((t) => !isOtherAssetType(t));
   const other = types.filter((t) => isOtherAssetType(t));
@@ -41,6 +47,7 @@ export default function Assets() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState(params.get('status') || '');
   const [health, setHealth] = useState(params.get('health') || '');
+  const [serial, setSerial] = useState(params.get('serial') || '');
   const [assetTypeId, setAssetTypeId] = useState('');
   const [vendorId, setVendorId] = useState('');
   const [error, setError] = useState('');
@@ -69,12 +76,14 @@ export default function Assets() {
   useEffect(() => {
     setStatus(params.get('status') || '');
     setHealth(params.get('health') || '');
+    setSerial(params.get('serial') || '');
   }, [params]);
 
   async function loadAssets() {
     const query = new URLSearchParams();
     if (status) query.set('status', status);
     if (health) query.set('health', health);
+    if (serial === 'missing') query.set('no_serial', 'true');
     if (assetTypeId) query.set('asset_type_id', assetTypeId);
     if (vendorId) query.set('vendor_id', vendorId);
     const next = await api<AssetListItem[]>(`/api/assets?${query}`);
@@ -83,7 +92,7 @@ export default function Assets() {
 
   useEffect(() => {
     void loadAssets().catch((e) => setError(e.message));
-  }, [status, health, assetTypeId, vendorId]);
+  }, [status, health, serial, assetTypeId, vendorId]);
 
   useSilentRefresh(() =>
     Promise.all([
@@ -272,6 +281,7 @@ export default function Assets() {
           onChange={setStatus}
         />
         <FilterMenu label="Health" value={health} options={HEALTH_OPTIONS} onChange={setHealth} />
+        <FilterMenu label="Serial" value={serial} options={SERIAL_OPTIONS} onChange={setSerial} />
         <FilterMenu
           label="Type"
           value={assetTypeId}
