@@ -53,7 +53,6 @@ function mockApi(rows: AssetListItem[]) {
   assetPaths.length = 0;
   mockedApi.mockImplementation((path: string) => {
     if (path === '/api/assets/types') return Promise.resolve(types);
-    if (path === '/api/vendors') return Promise.resolve([]);
     if (path.startsWith('/api/assets?')) {
       assetPaths.push(path);
       return Promise.resolve(rows);
@@ -115,6 +114,18 @@ describe('Assets page health', () => {
     renderAt('/assets?serial=missing');
 
     await waitFor(() => expect(assetPaths.some((path) => path.includes('no_serial=true'))).toBe(true));
+  });
+
+  it('has no Vendor filter and does not load the vendor list', async () => {
+    mockApi([item()]);
+
+    renderAt('/assets');
+
+    expect(await screen.findByText('AST-LAP-00001')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Type' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Vendor' })).not.toBeInTheDocument();
+    expect(mockedApi).not.toHaveBeenCalledWith('/api/vendors');
+    expect(assetPaths.every((path) => !path.includes('vendor_id'))).toBe(true);
   });
 
   it('lists and searches an asset whose serial is not recorded yet', async () => {

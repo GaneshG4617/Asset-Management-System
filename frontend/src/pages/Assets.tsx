@@ -12,7 +12,7 @@ import StatusBadge from '../components/StatusBadge';
 import TableRowLink from '../components/TableRowLink';
 import { matchesSearch } from '../search';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
-import type { AssetListItem, AssetType, Vendor } from '../types';
+import type { AssetListItem, AssetType } from '../types';
 import { useNotice } from '../notice/NoticeContext';
 
 const HEALTH_OPTIONS = [
@@ -37,19 +37,17 @@ function sortAssetTypes(types: AssetType[]) {
 }
 
 export default function Assets() {
-  const { canRead, canWrite } = useAuth();
+  const { canWrite } = useAuth();
   const { notify } = useNotice();
   const canEdit = canWrite('assets');
   const [params] = useSearchParams();
   const [items, setItems] = useState<AssetListItem[]>([]);
   const [types, setTypes] = useState<AssetType[]>([]);
-  const [vendors, setVendors] = useState<Vendor[]>([]);
   const [q, setQ] = useState('');
   const [status, setStatus] = useState(params.get('status') || '');
   const [health, setHealth] = useState(params.get('health') || '');
   const [serial, setSerial] = useState(params.get('serial') || '');
   const [assetTypeId, setAssetTypeId] = useState('');
-  const [vendorId, setVendorId] = useState('');
   const [error, setError] = useState('');
   const [pendingDelete, setPendingDelete] = useState<AssetListItem | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -68,10 +66,7 @@ export default function Assets() {
 
   useEffect(() => {
     loadTypes().catch((e) => setError(e.message));
-    if (canRead('vendors')) {
-      api<Vendor[]>('/api/vendors').then(setVendors).catch((e) => setError(e.message));
-    }
-  }, [canRead]);
+  }, []);
 
   useEffect(() => {
     setStatus(params.get('status') || '');
@@ -85,21 +80,16 @@ export default function Assets() {
     if (health) query.set('health', health);
     if (serial === 'missing') query.set('no_serial', 'true');
     if (assetTypeId) query.set('asset_type_id', assetTypeId);
-    if (vendorId) query.set('vendor_id', vendorId);
     const next = await api<AssetListItem[]>(`/api/assets?${query}`);
     setItems(next);
   }
 
   useEffect(() => {
     void loadAssets().catch((e) => setError(e.message));
-  }, [status, health, serial, assetTypeId, vendorId]);
+  }, [status, health, serial, assetTypeId]);
 
   useSilentRefresh(() =>
-    Promise.all([
-      loadAssets(),
-      loadTypes(),
-      canRead('vendors') ? api<Vendor[]>('/api/vendors').then(setVendors) : Promise.resolve(),
-    ])
+    Promise.all([loadAssets(), loadTypes()])
       .then(() => setError(''))
       .catch(() => undefined),
   );
@@ -290,15 +280,6 @@ export default function Assets() {
             ...types.map((t) => ({ value: String(t.id), label: formatAssetTypeName(t.name) })),
           ]}
           onChange={setAssetTypeId}
-        />
-        <FilterMenu
-          label="Vendor"
-          value={vendorId}
-          options={[
-            { value: '', label: 'All' },
-            ...vendors.map((v) => ({ value: String(v.id), label: v.name })),
-          ]}
-          onChange={setVendorId}
         />
       </SearchBar>
 
