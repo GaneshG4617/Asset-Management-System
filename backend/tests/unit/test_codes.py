@@ -38,6 +38,41 @@ def test_next_asset_code_uses_type_prefix(db: Session, asset_type_laptop: AssetT
 
 
 @pytest.mark.unit
+def test_next_asset_code_follows_highest_after_a_delete(
+    db: Session, asset_type_laptop: AssetType
+):
+    db.add_all(
+        [
+            Asset(
+                asset_code="AST-CPU-00001",
+                asset_type_id=asset_type_laptop.id,
+                brand="Dell",
+                model="A",
+                status="AVAILABLE",
+                condition="New",
+            ),
+            Asset(
+                asset_code="AST-CPU-00003",
+                asset_type_id=asset_type_laptop.id,
+                brand="Dell",
+                model="B",
+                status="AVAILABLE",
+                condition="New",
+            ),
+        ]
+    )
+    db.commit()
+    mid = (
+        db.query(Asset)
+        .filter(Asset.asset_code == "AST-CPU-00001")
+        .one()
+    )
+    db.delete(mid)
+    db.commit()
+    assert next_asset_code(db, asset_type_laptop) == "AST-CPU-00004"
+
+
+@pytest.mark.unit
 def test_next_assignment_code(db: Session):
     assert next_assignment_code(db) == "ASN-00001"
 
