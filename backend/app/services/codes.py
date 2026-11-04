@@ -29,21 +29,14 @@ def next_vendor_code(db: Session) -> str:
 
 
 def next_asset_code(db: Session, asset_type: AssetType) -> str:
+    """Next AST-{TYPE}-##### from the highest existing suffix, not the latest id.
+
+    Latest-id generation reused a deleted high code while older gaps remained, and
+    could collide after codes were compacted out of id order. Follow the highest
+    trailing number still in use, same as employees and vendors.
+    """
     prefix = f"AST-{asset_type.code}-"
-    latest = (
-        db.query(Asset)
-        .filter(Asset.asset_code.like(f"{prefix}%"))
-        .order_by(Asset.id.desc())
-        .first()
-    )
-    if latest and latest.asset_code.startswith(prefix):
-        try:
-            num = int(latest.asset_code.split("-")[-1]) + 1
-        except ValueError:
-            num = 1
-    else:
-        num = 1
-    return f"{prefix}{num:05d}"
+    return f"{prefix}{_highest_number(db, Asset.asset_code, prefix) + 1:05d}"
 
 
 def next_assignment_code(db: Session) -> str:
