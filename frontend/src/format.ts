@@ -164,6 +164,35 @@ export function formatInr(value?: string | number | null) {
   return `₹${formatted}`;
 }
 
+/**
+ * Format an amount in its own currency. Software subscriptions carry a currency per row and
+ * amounts in different currencies are never mixed. Hardware keeps using formatInr.
+ */
+export function formatMoney(currency?: string | null, amount?: string | number | null) {
+  if (amount == null || amount === '') return 'Not available';
+  const value = typeof amount === 'number' ? amount : Number(amount);
+  if (!Number.isFinite(value)) return 'Not available';
+  const code = (currency || '').trim().toUpperCase();
+  const hasMinor = Math.round(Math.abs(value) * 100) % 100 !== 0;
+  const options = {
+    minimumFractionDigits: hasMinor ? 2 : 0,
+    maximumFractionDigits: hasMinor ? 2 : 0,
+  };
+  if (!/^[A-Z]{3}$/.test(code)) {
+    return new Intl.NumberFormat('en-IN', options).format(value);
+  }
+  try {
+    return new Intl.NumberFormat(code === 'INR' ? 'en-IN' : 'en-US', {
+      ...options,
+      style: 'currency',
+      currency: code,
+      currencyDisplay: 'symbol',
+    }).format(value);
+  } catch {
+    return `${code} ${new Intl.NumberFormat('en-US', options).format(value)}`;
+  }
+}
+
 export function friendlyStatus(status?: string | null) {
   const raw = status?.trim();
   if (!raw) return 'Not specified';

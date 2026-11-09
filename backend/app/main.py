@@ -12,7 +12,7 @@ from app.core.database import SessionLocal, engine
 from app.core.database_revision import ProductionRevisionError
 from app.core.database_safety import allows_automatic_maintenance
 from app.core.db_startup import wait_for_production_revision
-from app.routers import assets, auth, dashboard, employees, lifecycle, reports, users, vendors
+from app.routers import assets, auth, dashboard, employees, lifecycle, reports, software, users, vendors
 from app.schema_upgrade import apply_pending_schema
 from app.seed import run_seed
 from app.services.asset_health import sync_asset_health
@@ -124,6 +124,7 @@ app.include_router(assets.router)
 app.include_router(lifecycle.router)
 app.include_router(dashboard.router)
 app.include_router(reports.router)
+app.include_router(software.router)
 
 
 @app.get("/api/health")

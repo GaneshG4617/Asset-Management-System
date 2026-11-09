@@ -14,6 +14,9 @@ import Repairs from './pages/Repairs';
 import Reports from './pages/Reports';
 import Returns from './pages/Returns';
 import Settings from './pages/Settings';
+import Software from './pages/Software';
+import SoftwareDetail from './pages/SoftwareDetail';
+import SoftwareForm from './pages/SoftwareForm';
 import VendorDetail from './pages/VendorDetail';
 import Vendors from './pages/Vendors';
 import type { ModuleKey } from './types';
@@ -121,6 +124,38 @@ export default function App() {
             element={
               <ModuleRoute module="assets">
                 <AssetDetail />
+              </ModuleRoute>
+            }
+          />
+          <Route
+            path="software"
+            element={
+              <ModuleRoute module="software">
+                <Software />
+              </ModuleRoute>
+            }
+          />
+          <Route
+            path="software/new"
+            element={
+              <ModuleRoute module="software" write>
+                <SoftwareForm />
+              </ModuleRoute>
+            }
+          />
+          <Route
+            path="software/:id/edit"
+            element={
+              <ModuleRoute module="software" write>
+                <SoftwareForm />
+              </ModuleRoute>
+            }
+          />
+          <Route
+            path="software/:id"
+            element={
+              <ModuleRoute module="software">
+                <SoftwareDetail />
               </ModuleRoute>
             }
           />

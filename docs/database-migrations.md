@@ -43,6 +43,15 @@ A development process pointed at the company database does not run these patches
 
 Do not execute either file as part of a routine deploy. Run `add_team_assignments.sql` only when an operator has confirmed that this database still needs that one-time change.
 
+## Software domain revision
+
+Revision `c7e4a9b2f1d8` (`software_domain`) adds the software tables, triggers, and indexes. It is additive: it creates only `software_*` objects and does not alter hardware tables.
+
+- Upgrade from `b5d2e8f1a3c6` to `c7e4a9b2f1d8` with `alembic upgrade head` from `backend`. If a software table already exists, the revision checks the expected columns and aborts on a mismatch instead of treating existence as success.
+- Downgrade from `c7e4a9b2f1d8` to `b5d2e8f1a3c6` drops every software table, trigger, and index. **That deletes all software data** (products, subscriptions, allocations, renewal terms, cost changes, history, attachments). It is not a data-preserving rollback. Hardware tables are not touched.
+- Deployment order: back up the database, stop the app, run `alembic upgrade head`, then start. Production startup still refuses to run Alembic itself and requires `alembic_version` to be exactly `c7e4a9b2f1d8`.
+- Rollback: stop the app, run `alembic downgrade b5d2e8f1a3c6`, accept the loss of software rows, then start the previous release.
+
 ## Revision check
 
 Production startup calls `ensure_production_database_revision` before patches, seed, and health synchronization. A failed `alembic upgrade head` leaves the failed revision unapplied. Fix the data named in the error and run the upgrade again. Do not stamp a revision by hand. Take a backup first.

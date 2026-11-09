@@ -5,22 +5,42 @@ import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import { assignedAssetTypeName, formatBrandModel, formatDisplayDate } from '../format';
 import { useSilentRefresh } from '../refresh/useSilentRefresh';
-import type { EmployeeDetail as EmployeeDetailType } from '../types';
+import type { EmployeeDetail as EmployeeDetailType, SoftwareAllocation } from '../types';
 import ModuleLink from '../components/ModuleLink';
+import { useAuth } from '../auth/AuthContext';
+import { ALLOCATION_TARGET_LABELS } from '../software';
 
 export default function EmployeeDetail() {
   const { id } = useParams();
+  const { canRead } = useAuth();
+  const showSoftware = canRead('software');
   const [emp, setEmp] = useState<EmployeeDetailType | null>(null);
   const [error, setError] = useState('');
+  const [software, setSoftware] = useState<SoftwareAllocation[] | null>(null);
+  const [softwareError, setSoftwareError] = useState('');
+
+  // Software is its own endpoint, so an employee-only reader never receives software data.
+  function loadSoftware() {
+    if (!id || !showSoftware) return Promise.resolve();
+    return api<SoftwareAllocation[]>(`/api/software/allocations?employee_id=${encodeURIComponent(id)}`)
+      .then((rows) => {
+        setSoftware(rows.filter((row) => row.is_open));
+        setSoftwareError('');
+      })
+      .catch((e) => setSoftwareError(e instanceof Error ? e.message : 'Failed to load software'));
+  }
 
   useEffect(() => {
     api<EmployeeDetailType>(`/api/employees/${id}`)
       .then(setEmp)
       .catch((e) => setError(e.message));
-  }, [id]);
+    void loadSoftware();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, showSoftware]);
 
   useSilentRefresh(() => {
     if (!id) return;
+    void loadSoftware();
     return api<EmployeeDetailType>(`/api/employees/${id}`)
       .then((next) => {
         setEmp(next);
@@ -103,6 +123,47 @@ export default function EmployeeDetail() {
             </table>
           )}
         </section>
+        {showSoftware ? (
+          <section className="panel" aria-label="Software allocations">
+            <h2>Software</h2>
+            {softwareError ? (
+              <div className="alert error">{softwareError}</div>
+            ) : software == null ? (
+              <p className="muted">Loading…</p>
+            ) : software.length === 0 ? (
+              <p className="muted">No software currently allocated.</p>
+            ) : (
+              <table className="employee-assets-table">
+                <thead>
+                  <tr>
+                    <th>Software</th>
+                    <th>Plan</th>
+                    <th>Allocated as</th>
+                    <th>Allocated</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {software.map((a) => (
+                    <tr key={a.id}>
+                      <td>
+                        {a.product_id ? (
+                          <ModuleLink module="software" to={`/software/${a.product_id}`}>
+                            {a.product_name || `Product ${a.product_id}`}
+                          </ModuleLink>
+                        ) : (
+                          a.product_name || '—'
+                        )}
+                      </td>
+                      <td>{a.plan_name || '—'}</td>
+                      <td>{ALLOCATION_TARGET_LABELS[a.target_type] ?? a.target_type}</td>
+                      <td>{formatDisplayDate(a.allocated_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+        ) : null}
       </div>
     </div>
   );

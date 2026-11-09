@@ -12,6 +12,7 @@ MODULES = (
     "repairs",
     "returns",
     "reports",
+    "software",
 )
 
 ACCESS_LEVELS = ("read", "write")
