@@ -23,4 +23,21 @@ describe('StatusBadge', () => {
     render(<StatusBadge status="SOMETHING_NEW" />);
     expect(screen.getByText('SOMETHING NEW')).toHaveClass('badge-slate');
   });
+
+  it('colors software statuses and renewal states', () => {
+    render(
+      <>
+        <StatusBadge status="TRIAL" />
+        <StatusBadge status="AWAITING_CONFIRMATION" />
+        <StatusBadge status="OVERDUE" />
+        <StatusBadge status="NOT_APPLICABLE" />
+        <StatusBadge status="CANCELLED" />
+      </>,
+    );
+    expect(screen.getByText('Trial')).toHaveClass('badge-blue');
+    expect(screen.getByText('Awaiting confirmation')).toHaveClass('badge-amber');
+    expect(screen.getByText('Overdue')).toHaveClass('badge-red');
+    expect(screen.getByText('Not applicable')).toHaveClass('badge-slate');
+    expect(screen.getByText('Cancelled')).toHaveClass('badge-slate');
+  });
 });

@@ -5,6 +5,7 @@ export const MODULES: { key: ModuleKey; label: string }[] = [
   { key: 'employees', label: 'Employees' },
   { key: 'vendors', label: 'Vendors' },
   { key: 'assets', label: 'Assets' },
+  { key: 'software', label: 'Software' },
   { key: 'assignments', label: 'Assignments' },
   { key: 'repairs', label: 'Repairs' },
   { key: 'returns', label: 'Returns' },

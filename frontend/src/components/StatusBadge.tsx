@@ -36,6 +36,20 @@ const COLORS: Record<string, string> = {
   Refurbished: 'badge-blue',
   Fair: 'badge-amber',
   Damaged: 'badge-red',
+  // Software. ACTIVE and EXPIRED above are shared with warranty.
+  TRIAL: 'badge-blue',
+  PENDING: 'badge-amber',
+  SUSPENDED: 'badge-amber',
+  CANCELLED: 'badge-slate',
+  RENEWING: 'badge-blue',
+  ARCHIVED: 'badge-slate',
+  INACTIVE: 'badge-slate',
+  AWAITING_CONFIRMATION: 'badge-amber',
+  DUE: 'badge-amber',
+  OVERDUE: 'badge-red',
+  MISSING: 'badge-amber',
+  UPCOMING: 'badge-blue',
+  NOT_APPLICABLE: 'badge-slate',
 };
 
 const LABELS: Record<string, string> = {
@@ -47,6 +61,19 @@ const LABELS: Record<string, string> = {
   ATTENTION: 'Attention',
   CRITICAL: 'Critical',
   OUT_OF_SERVICE: 'Out of service',
+  TRIAL: 'Trial',
+  PENDING: 'Pending',
+  SUSPENDED: 'Suspended',
+  CANCELLED: 'Cancelled',
+  RENEWING: 'Renewing',
+  ARCHIVED: 'Archived',
+  INACTIVE: 'Inactive',
+  AWAITING_CONFIRMATION: 'Awaiting confirmation',
+  DUE: 'Due',
+  OVERDUE: 'Overdue',
+  MISSING: 'Missing renewal date',
+  UPCOMING: 'Upcoming',
+  NOT_APPLICABLE: 'Not applicable',
 };
 
 export default function StatusBadge({ status, label }: { status: string; label?: string }) {

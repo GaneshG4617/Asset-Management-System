@@ -10,6 +10,7 @@ const links: { to: string; label: string; end?: boolean; module?: ModuleKey }[] 
   { to: '/employees', label: 'Employees', module: 'employees' },
   { to: '/vendors', label: 'Vendors', module: 'vendors' },
   { to: '/assets', label: 'Assets', module: 'assets' },
+  { to: '/software', label: 'Software', module: 'software' },
   { to: '/assignments', label: 'Assignments', module: 'assignments' },
   { to: '/repairs', label: 'Repairs', module: 'repairs' },
   { to: '/returns', label: 'Returns', module: 'returns' },

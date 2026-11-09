@@ -18,6 +18,10 @@ from app.schemas.employee import (
 )
 from app.services.employees import canonical_value, employee_has_asset_history, employee_has_open_assignments
 from app.services.locations import clean_location, sync_assets_held_by
+from app.services.software_allocations import (
+    employee_has_open_software_allocations,
+    employee_has_software_records,
+)
 from app.services.labels import format_asset_type_name
 from app.services import audit
 router = APIRouter(prefix="/api/employees", tags=["employees"])
@@ -25,6 +29,12 @@ router = APIRouter(prefix="/api/employees", tags=["employees"])
 EMPLOYEE_HAS_HISTORY = (
     "This employee has asset history, so the record is kept. "
     "Leave them Inactive: they cannot receive assets and their past assignments stay in reports."
+)
+SOFTWARE_BLOCKS_INACTIVE = "Revoke all software licenses before setting this employee to Inactive."
+SOFTWARE_BLOCKS_DELETE = "Revoke all software licenses before deleting this employee."
+EMPLOYEE_HAS_SOFTWARE_HISTORY = (
+    "This employee has software allocation history or owns a software product, so the record is kept. "
+    "Leave them Inactive: their past allocations stay in the software timeline."
 )
 
 
@@ -211,6 +221,11 @@ def update_employee(
             status_code=400,
             detail="Return all assigned assets before setting this employee to Inactive.",
         )
+    if becoming_inactive and not currently_inactive and employee_has_open_software_allocations(db, employee_id):
+        raise HTTPException(
+            status_code=400,
+            detail=SOFTWARE_BLOCKS_INACTIVE,
+        )
     if "location" in data:
         data["location"] = (canonical_value(db, Employee.location, clean_location(data["location"])) or "")[:100]
         if not data["location"]:
@@ -252,6 +267,12 @@ def delete_employee(
             detail="Return all assigned assets before deleting this employee.",
         )
 
+    if employee_has_open_software_allocations(db, employee_id):
+        raise HTTPException(
+            status_code=400,
+            detail=SOFTWARE_BLOCKS_DELETE,
+        )
+
     if (emp.status or "").strip().lower() != "inactive":
         raise HTTPException(
             status_code=400,
@@ -264,6 +285,11 @@ def delete_employee(
         raise HTTPException(
             status_code=400,
             detail=EMPLOYEE_HAS_HISTORY,
+        )
+    if employee_has_software_records(db, employee_id):
+        raise HTTPException(
+            status_code=400,
+            detail=EMPLOYEE_HAS_SOFTWARE_HISTORY,
         )
 
     db.delete(emp)

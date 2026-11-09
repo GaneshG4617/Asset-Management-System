@@ -49,6 +49,13 @@ engine = create_engine(TEST_DATABASE_URL, pool_pre_ping=True)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 TABLES_IN_TRUNCATE_ORDER = (
+    "software_attachments",
+    "software_history",
+    "software_cost_changes",
+    "software_renewal_terms",
+    "software_allocations",
+    "software_subscriptions",
+    "software_products",
     "audit_events",
     "password_reset_otps",
     "asset_history",
@@ -166,4 +173,5 @@ pytest_plugins = [
     "tests.fixtures.employees",
     "tests.fixtures.vendors",
     "tests.fixtures.assets",
+    "tests.fixtures.software",
 ]

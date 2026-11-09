@@ -709,4 +709,365 @@ CREATE INDEX ix_audit_events_action ON audit_events (action);
 
 COMMENT ON TABLE audit_events IS 'Who signed in, out, or changed accounts and permissions, and when.';
 
+-- =============================================================================
+-- SOFTWARE DOMAIN (separate from hardware assets)
+-- =============================================================================
+
+CREATE OR REPLACE FUNCTION prevent_software_history_mutation()
+RETURNS TRIGGER AS $$
+BEGIN
+    RAISE EXCEPTION 'software_history is immutable — append new events only';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION prevent_software_cost_change_mutation()
+RETURNS TRIGGER AS $$
+BEGIN
+    RAISE EXCEPTION 'software_cost_changes is immutable — append new rows only';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION prevent_software_renewal_term_mutation()
+RETURNS TRIGGER AS $$
+BEGIN
+    RAISE EXCEPTION 'software_renewal_terms is immutable — append new rows only';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION enforce_software_seat_cap()
+RETURNS TRIGGER AS $$
+DECLARE
+    purchased INTEGER;
+    open_qty INTEGER;
+BEGIN
+    IF NEW.revoked_at IS NOT NULL THEN
+        RETURN NEW;
+    END IF;
+
+    SELECT seat_count INTO purchased
+    FROM software_subscriptions
+    WHERE id = NEW.subscription_id
+    FOR UPDATE;
+
+    IF purchased IS NULL THEN
+        RETURN NEW;
+    END IF;
+
+    SELECT COALESCE(SUM(quantity), 0) INTO open_qty
+    FROM software_allocations
+    WHERE subscription_id = NEW.subscription_id
+      AND revoked_at IS NULL
+      AND id IS DISTINCT FROM NEW.id;
+
+    open_qty := open_qty + COALESCE(NEW.quantity, 0);
+
+    IF open_qty > purchased THEN
+        RAISE EXCEPTION 'Open allocations exceed purchased seat count';
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TABLE software_products (
+    id                 SERIAL PRIMARY KEY,
+    name               VARCHAR(255) NOT NULL,
+    vendor_id          INTEGER      NULL,
+    category           VARCHAR(100) NULL,
+    software_type      VARCHAR(100) NULL,
+    description        TEXT         NULL,
+    website            VARCHAR(500) NULL,
+    product_url        VARCHAR(500) NULL,
+    status             VARCHAR(50)  NOT NULL DEFAULT 'ACTIVE',
+    owner_employee_id  INTEGER      NULL,
+    department         VARCHAR(100) NULL,
+    notes              TEXT         NULL,
+    created_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT fk_software_products_vendor
+        FOREIGN KEY (vendor_id) REFERENCES vendors (id) ON DELETE SET NULL,
+    CONSTRAINT fk_software_products_owner
+        FOREIGN KEY (owner_employee_id) REFERENCES employees (id) ON DELETE SET NULL,
+    CONSTRAINT ck_software_products_status
+        CHECK (status IN ('ACTIVE', 'INACTIVE', 'ARCHIVED'))
+);
+
+CREATE INDEX ix_software_products_name ON software_products (name);
+CREATE INDEX ix_software_products_vendor_id ON software_products (vendor_id);
+CREATE INDEX ix_software_products_category ON software_products (category);
+CREATE INDEX ix_software_products_status ON software_products (status);
+CREATE INDEX ix_software_products_owner_employee_id ON software_products (owner_employee_id);
+CREATE INDEX ix_software_products_department ON software_products (department);
+
+CREATE TRIGGER trg_software_products_updated_at
+BEFORE UPDATE ON software_products
+FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
+
+CREATE TABLE software_subscriptions (
+    id                            SERIAL PRIMARY KEY,
+    product_id                    INTEGER        NOT NULL,
+    plan_name                     VARCHAR(255)   NOT NULL,
+    license_model                 VARCHAR(50)    NOT NULL,
+    billing_cycle                 VARCHAR(50)    NOT NULL,
+    custom_cycle_months           INTEGER        NULL,
+    currency                      VARCHAR(3)     NOT NULL DEFAULT 'INR',
+    unit_price                    NUMERIC(12, 2) NULL,
+    period_cost                   NUMERIC(12, 2) NULL,
+    seat_count                    INTEGER        NULL,
+    current_period_spend          NUMERIC(12, 2) NULL,
+    budget_amount                 NUMERIC(12, 2) NULL,
+    start_date                    DATE           NOT NULL,
+    renewal_date                  DATE           NULL,
+    trial_end_date                DATE           NULL,
+    cancellation_effective_date   DATE           NULL,
+    auto_renew                    BOOLEAN        NOT NULL DEFAULT FALSE,
+    status                        VARCHAR(50)    NOT NULL DEFAULT 'ACTIVE',
+    contract_reference            VARCHAR(255)   NULL,
+    purchase_order_reference      VARCHAR(255)   NULL,
+    notes                         TEXT           NULL,
+    created_at                    TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+    updated_at                    TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT fk_software_subscriptions_product
+        FOREIGN KEY (product_id) REFERENCES software_products (id) ON DELETE CASCADE,
+    CONSTRAINT ck_software_subscriptions_license_model CHECK (
+        license_model IN (
+            'PER_USER', 'PER_SEAT', 'ORGANIZATION', 'CONCURRENT', 'DEVICE',
+            'VOLUME', 'USAGE', 'CONSUMPTION', 'PERPETUAL'
+        )
+    ),
+    CONSTRAINT ck_software_subscriptions_billing_cycle CHECK (
+        billing_cycle IN (
+            'MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'ANNUAL',
+            'ONE_TIME', 'USAGE', 'CUSTOM'
+        )
+    ),
+    CONSTRAINT ck_software_subscriptions_custom_cycle CHECK (
+        (billing_cycle = 'CUSTOM' AND custom_cycle_months IS NOT NULL AND custom_cycle_months >= 1)
+        OR (billing_cycle <> 'CUSTOM' AND custom_cycle_months IS NULL)
+    ),
+    CONSTRAINT ck_software_subscriptions_currency CHECK (currency ~ '^[A-Z]{3}$'),
+    CONSTRAINT ck_software_subscriptions_money_nonneg CHECK (
+        (unit_price IS NULL OR unit_price >= 0)
+        AND (period_cost IS NULL OR period_cost >= 0)
+        AND (current_period_spend IS NULL OR current_period_spend >= 0)
+        AND (budget_amount IS NULL OR budget_amount >= 0)
+    ),
+    CONSTRAINT ck_software_subscriptions_seat_count CHECK (seat_count IS NULL OR seat_count >= 0),
+    CONSTRAINT ck_software_subscriptions_status CHECK (
+        status IN (
+            'ACTIVE', 'TRIAL', 'PENDING', 'SUSPENDED',
+            'EXPIRED', 'CANCELLED', 'RENEWING', 'ARCHIVED'
+        )
+    )
+);
+
+CREATE INDEX ix_software_subscriptions_product_id ON software_subscriptions (product_id);
+CREATE INDEX ix_software_subscriptions_license_model ON software_subscriptions (license_model);
+CREATE INDEX ix_software_subscriptions_billing_cycle ON software_subscriptions (billing_cycle);
+CREATE INDEX ix_software_subscriptions_status ON software_subscriptions (status);
+CREATE INDEX ix_software_subscriptions_renewal_date ON software_subscriptions (renewal_date);
+CREATE INDEX ix_software_subscriptions_product_status ON software_subscriptions (product_id, status);
+
+CREATE TRIGGER trg_software_subscriptions_updated_at
+BEFORE UPDATE ON software_subscriptions
+FOR EACH ROW EXECUTE PROCEDURE set_updated_at();
+
+CREATE TABLE software_allocations (
+    id               SERIAL PRIMARY KEY,
+    subscription_id  INTEGER      NOT NULL,
+    target_type      VARCHAR(50)  NOT NULL,
+    employee_id      INTEGER      NULL,
+    department       VARCHAR(100) NULL,
+    label            VARCHAR(255) NULL,
+    quantity         INTEGER      NOT NULL DEFAULT 1,
+    allocated_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    revoked_at       TIMESTAMPTZ  NULL,
+    notes            TEXT         NULL,
+    created_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT fk_software_allocations_subscription
+        FOREIGN KEY (subscription_id) REFERENCES software_subscriptions (id) ON DELETE CASCADE,
+    CONSTRAINT fk_software_allocations_employee
+        FOREIGN KEY (employee_id) REFERENCES employees (id) ON DELETE SET NULL,
+    CONSTRAINT ck_software_allocations_target_type CHECK (
+        target_type IN ('EMPLOYEE', 'DEPARTMENT', 'ORGANIZATION', 'SERVICE_ACCOUNT')
+    ),
+    CONSTRAINT ck_software_allocations_quantity CHECK (quantity > 0),
+    CONSTRAINT ck_software_allocations_employee_target CHECK (
+        (target_type = 'EMPLOYEE' AND employee_id IS NOT NULL)
+        OR (target_type <> 'EMPLOYEE')
+    )
+);
+
+CREATE INDEX ix_software_allocations_subscription_id ON software_allocations (subscription_id);
+CREATE INDEX ix_software_allocations_employee_id ON software_allocations (employee_id);
+CREATE INDEX ix_software_allocations_employee_open ON software_allocations (employee_id, revoked_at);
+
+CREATE UNIQUE INDEX uq_software_allocations_one_open_employee
+    ON software_allocations (subscription_id, employee_id)
+    WHERE revoked_at IS NULL AND target_type = 'EMPLOYEE' AND employee_id IS NOT NULL;
+
+CREATE TRIGGER trg_software_allocations_seat_cap
+BEFORE INSERT OR UPDATE ON software_allocations
+FOR EACH ROW EXECUTE PROCEDURE enforce_software_seat_cap();
+
+CREATE TABLE software_renewal_terms (
+    id                            SERIAL PRIMARY KEY,
+    subscription_id               INTEGER        NOT NULL,
+    renewed_at                    TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+    actor_email                   VARCHAR(255)   NULL,
+    performed_by                  VARCHAR(255)   NULL,
+    previous_plan_name            VARCHAR(255)   NOT NULL,
+    new_plan_name                 VARCHAR(255)   NOT NULL,
+    previous_start_date           DATE           NOT NULL,
+    new_start_date                DATE           NOT NULL,
+    previous_renewal_date         DATE           NULL,
+    new_renewal_date              DATE           NULL,
+    previous_billing_cycle        VARCHAR(50)    NOT NULL,
+    new_billing_cycle             VARCHAR(50)    NOT NULL,
+    previous_custom_cycle_months  INTEGER        NULL,
+    new_custom_cycle_months       INTEGER        NULL,
+    license_model                 VARCHAR(50)    NOT NULL,
+    currency                      VARCHAR(3)     NOT NULL,
+    previous_unit_price           NUMERIC(12, 2) NULL,
+    new_unit_price                NUMERIC(12, 2) NULL,
+    previous_period_cost          NUMERIC(12, 2) NULL,
+    new_period_cost               NUMERIC(12, 2) NULL,
+    previous_seat_count           INTEGER        NULL,
+    new_seat_count                INTEGER        NULL,
+    auto_renew                    BOOLEAN        NOT NULL DEFAULT FALSE,
+    contract_reference            VARCHAR(255)   NULL,
+    purchase_order_reference      VARCHAR(255)   NULL,
+
+    CONSTRAINT fk_software_renewal_terms_subscription
+        FOREIGN KEY (subscription_id) REFERENCES software_subscriptions (id) ON DELETE CASCADE
+);
+
+CREATE INDEX ix_software_renewal_terms_subscription_id ON software_renewal_terms (subscription_id);
+
+CREATE TRIGGER trg_software_renewal_terms_no_update
+BEFORE UPDATE ON software_renewal_terms
+FOR EACH ROW EXECUTE PROCEDURE prevent_software_renewal_term_mutation();
+
+CREATE TRIGGER trg_software_renewal_terms_no_delete
+BEFORE DELETE ON software_renewal_terms
+FOR EACH ROW EXECUTE PROCEDURE prevent_software_renewal_term_mutation();
+
+CREATE TABLE software_cost_changes (
+    id                            SERIAL PRIMARY KEY,
+    subscription_id               INTEGER        NOT NULL,
+    source                        VARCHAR(20)    NOT NULL,
+    renewal_term_id               INTEGER        NULL,
+    previous_unit_price           NUMERIC(12, 2) NULL,
+    new_unit_price                NUMERIC(12, 2) NULL,
+    previous_period_cost          NUMERIC(12, 2) NULL,
+    new_period_cost               NUMERIC(12, 2) NULL,
+    previous_seat_count           INTEGER        NULL,
+    new_seat_count                INTEGER        NULL,
+    previous_currency             VARCHAR(3)     NULL,
+    new_currency                  VARCHAR(3)     NULL,
+    previous_billing_cycle        VARCHAR(50)    NULL,
+    new_billing_cycle             VARCHAR(50)    NULL,
+    previous_custom_cycle_months  INTEGER        NULL,
+    new_custom_cycle_months       INTEGER        NULL,
+    actor_email                   VARCHAR(255)   NULL,
+    created_at                    TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT fk_software_cost_changes_subscription
+        FOREIGN KEY (subscription_id) REFERENCES software_subscriptions (id) ON DELETE CASCADE,
+    CONSTRAINT fk_software_cost_changes_renewal_term
+        FOREIGN KEY (renewal_term_id) REFERENCES software_renewal_terms (id) ON DELETE SET NULL,
+    CONSTRAINT ck_software_cost_changes_source CHECK (source IN ('EDIT', 'RENEWAL'))
+);
+
+CREATE INDEX ix_software_cost_changes_subscription_id ON software_cost_changes (subscription_id);
+CREATE INDEX ix_software_cost_changes_renewal_term_id ON software_cost_changes (renewal_term_id);
+CREATE INDEX ix_software_cost_changes_created_at ON software_cost_changes (created_at);
+
+CREATE TRIGGER trg_software_cost_changes_no_update
+BEFORE UPDATE ON software_cost_changes
+FOR EACH ROW EXECUTE PROCEDURE prevent_software_cost_change_mutation();
+
+CREATE TRIGGER trg_software_cost_changes_no_delete
+BEFORE DELETE ON software_cost_changes
+FOR EACH ROW EXECUTE PROCEDURE prevent_software_cost_change_mutation();
+
+CREATE TABLE software_history (
+    id               SERIAL PRIMARY KEY,
+    product_id       INTEGER      NOT NULL,
+    subscription_id  INTEGER      NULL,
+    action           VARCHAR(50)  NOT NULL,
+    description      TEXT         NOT NULL,
+    performed_by     VARCHAR(255) NULL,
+    actor_email      VARCHAR(255) NULL,
+    event_date       DATE         NULL,
+    metadata         JSONB        NULL,
+    created_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT fk_software_history_product
+        FOREIGN KEY (product_id) REFERENCES software_products (id) ON DELETE CASCADE,
+    CONSTRAINT fk_software_history_subscription
+        FOREIGN KEY (subscription_id) REFERENCES software_subscriptions (id) ON DELETE SET NULL,
+    CONSTRAINT ck_software_history_action CHECK (
+        action IN (
+            'CREATED',
+            'UPDATED',
+            'ARCHIVED',
+            'SUBSCRIBED',
+            'ASSIGNED',
+            'REASSIGNED',
+            'REVOKED',
+            'RENEWED',
+            'COST_CHANGED',
+            'ATTACHMENT_ADDED',
+            'ATTACHMENT_REMOVED'
+        )
+    )
+);
+
+CREATE INDEX ix_software_history_product_id ON software_history (product_id);
+CREATE INDEX ix_software_history_subscription_id ON software_history (subscription_id);
+CREATE INDEX ix_software_history_action ON software_history (action);
+CREATE INDEX ix_software_history_created_at ON software_history (created_at);
+
+CREATE TRIGGER trg_software_history_no_update
+BEFORE UPDATE ON software_history
+FOR EACH ROW EXECUTE PROCEDURE prevent_software_history_mutation();
+
+CREATE TRIGGER trg_software_history_no_delete
+BEFORE DELETE ON software_history
+FOR EACH ROW EXECUTE PROCEDURE prevent_software_history_mutation();
+
+CREATE TABLE software_attachments (
+    id                 SERIAL PRIMARY KEY,
+    product_id         INTEGER      NOT NULL,
+    kind               VARCHAR(50)  NOT NULL,
+    original_filename  VARCHAR(255) NOT NULL,
+    stored_filename    VARCHAR(255) NOT NULL,
+    content_type       VARCHAR(100) NOT NULL,
+    size_bytes         INTEGER      NOT NULL,
+    file_data          BYTEA        NOT NULL,
+    uploaded_by        VARCHAR(255) NULL,
+    created_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT fk_software_attachments_product
+        FOREIGN KEY (product_id) REFERENCES software_products (id) ON DELETE CASCADE,
+    CONSTRAINT ck_software_attachments_kind CHECK (
+        kind IN ('INVOICE', 'CONTRACT', 'PURCHASE_ORDER', 'LICENSE_AGREEMENT')
+    ),
+    CONSTRAINT ck_software_attachments_size CHECK (size_bytes > 0)
+);
+
+CREATE INDEX ix_software_attachments_product_id ON software_attachments (product_id);
+
+COMMENT ON TABLE software_products IS 'Catalog of software products; separate from hardware assets.';
+COMMENT ON TABLE software_subscriptions IS 'Current commercial term for a software product plan.';
+COMMENT ON TABLE software_allocations IS 'Seat or entitlement allocations; revoke sets revoked_at.';
+COMMENT ON TABLE software_renewal_terms IS 'Immutable prior and new term snapshot for each renewal.';
+COMMENT ON TABLE software_cost_changes IS 'Append-only commercial amount changes from edits or renewals.';
+COMMENT ON TABLE software_history IS 'Human-readable software timeline; append-only.';
+COMMENT ON TABLE software_attachments IS 'Contracts and invoices for software products.';
+
 COMMIT;
