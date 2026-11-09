@@ -3,6 +3,7 @@ export type ModuleKey =
   | 'employees'
   | 'vendors'
   | 'assets'
+  | 'software'
   | 'assignments'
   | 'repairs'
   | 'returns'
@@ -350,4 +351,309 @@ export interface DashboardNeedsAttention {
   status: string;
   health_status: 'ATTENTION' | 'CRITICAL';
   reason: string | null;
+}
+
+// ---------------------------------------------------------------------------- software
+// Money arrives as strings (Decimal). Stored status, effective status, renewal state, and every
+// derived cost are computed by the server; the UI renders them and never recomputes expiry.
+
+export type SoftwareProductStatus = 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
+export type SoftwareSubscriptionStatus =
+  | 'ACTIVE'
+  | 'TRIAL'
+  | 'PENDING'
+  | 'SUSPENDED'
+  | 'EXPIRED'
+  | 'CANCELLED'
+  | 'RENEWING'
+  | 'ARCHIVED';
+export type SoftwareRenewalState =
+  | 'AWAITING_CONFIRMATION'
+  | 'DUE'
+  | 'OVERDUE'
+  | 'MISSING'
+  | 'UPCOMING'
+  | 'NOT_APPLICABLE'
+  | '';
+export type SoftwareSpendBasis = 'ACTUAL' | 'BUDGET' | 'NONE';
+export type SoftwareAllocationTarget = 'EMPLOYEE' | 'DEPARTMENT' | 'ORGANIZATION' | 'SERVICE_ACCOUNT';
+export type SoftwareAttachmentKind = 'INVOICE' | 'CONTRACT' | 'PURCHASE_ORDER' | 'LICENSE_AGREEMENT';
+export type SoftwareLicenseModel =
+  | 'PER_USER'
+  | 'PER_SEAT'
+  | 'ORGANIZATION'
+  | 'CONCURRENT'
+  | 'DEVICE'
+  | 'VOLUME'
+  | 'USAGE'
+  | 'CONSUMPTION'
+  | 'PERPETUAL';
+export type SoftwareBillingCycle =
+  | 'MONTHLY'
+  | 'QUARTERLY'
+  | 'HALF_YEARLY'
+  | 'ANNUAL'
+  | 'ONE_TIME'
+  | 'USAGE'
+  | 'CUSTOM';
+
+type Money = string | number | null;
+
+export interface SoftwareSubscription {
+  id: number;
+  product_id: number;
+  plan_name: string;
+  license_model: SoftwareLicenseModel | string;
+  billing_cycle: SoftwareBillingCycle | string;
+  custom_cycle_months: number | null;
+  currency: string;
+  unit_price: Money;
+  period_cost: Money;
+  seat_count: number | null;
+  current_period_spend: Money;
+  budget_amount: Money;
+  start_date: string;
+  renewal_date: string | null;
+  trial_end_date: string | null;
+  cancellation_effective_date: string | null;
+  auto_renew: boolean;
+  /** Stored status as an admin set it. */
+  status: SoftwareSubscriptionStatus | string;
+  contract_reference: string | null;
+  purchase_order_reference: string | null;
+  notes: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+
+  stored_status: SoftwareSubscriptionStatus | string;
+  effective_status: SoftwareSubscriptionStatus | string;
+  renewal_state: SoftwareRenewalState | string;
+  days_until_renewal: number | null;
+  health_level: string | null;
+  health_reasons: string[];
+
+  months_in_cycle: number | null;
+  monthly_recurring: Money;
+  annualized_recurring: Money;
+  cost_per_seat_per_period: Money;
+  one_time_expenditure: Money;
+  committed_period_cost: Money;
+  actual_usage_spend: Money;
+  /** The budget, an estimate. Never actual spend. */
+  estimated_usage_spend: Money;
+  spend_basis: SoftwareSpendBasis | string;
+  open_allocated_quantity: number;
+  unused_seats: number | null;
+  unused_monthly_cost: Money;
+}
+
+export interface SoftwareAllocation {
+  id: number;
+  subscription_id: number;
+  product_id: number | null;
+  product_name: string | null;
+  plan_name: string | null;
+  target_type: SoftwareAllocationTarget | string;
+  employee_id: number | null;
+  employee_name: string | null;
+  department: string | null;
+  label: string | null;
+  quantity: number;
+  allocated_at: string;
+  revoked_at: string | null;
+  notes: string | null;
+  is_open: boolean;
+}
+
+export interface SoftwareRenewalTerm {
+  id: number;
+  subscription_id: number;
+  renewed_at: string;
+  actor_email: string | null;
+  performed_by: string | null;
+  previous_plan_name: string;
+  new_plan_name: string;
+  previous_start_date: string;
+  new_start_date: string;
+  previous_renewal_date: string | null;
+  new_renewal_date: string | null;
+  previous_billing_cycle: string;
+  new_billing_cycle: string;
+  previous_custom_cycle_months: number | null;
+  new_custom_cycle_months: number | null;
+  license_model: string;
+  currency: string;
+  previous_unit_price: Money;
+  new_unit_price: Money;
+  previous_period_cost: Money;
+  new_period_cost: Money;
+  previous_seat_count: number | null;
+  new_seat_count: number | null;
+  auto_renew: boolean;
+  contract_reference: string | null;
+  purchase_order_reference: string | null;
+}
+
+export interface SoftwareCostChange {
+  id: number;
+  subscription_id: number;
+  source: 'EDIT' | 'RENEWAL' | string;
+  renewal_term_id: number | null;
+  previous_unit_price: Money;
+  new_unit_price: Money;
+  previous_period_cost: Money;
+  new_period_cost: Money;
+  previous_seat_count: number | null;
+  new_seat_count: number | null;
+  previous_currency: string | null;
+  new_currency: string | null;
+  previous_billing_cycle: string | null;
+  new_billing_cycle: string | null;
+  previous_custom_cycle_months: number | null;
+  new_custom_cycle_months: number | null;
+  actor_email: string | null;
+  created_at: string | null;
+}
+
+export interface SoftwareHistoryEvent {
+  id: number;
+  product_id: number;
+  subscription_id: number | null;
+  action: string;
+  description: string;
+  performed_by: string | null;
+  actor_email: string | null;
+  event_date: string | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string | null;
+}
+
+export interface SoftwareAttachment {
+  id: number;
+  product_id: number;
+  kind: SoftwareAttachmentKind | string;
+  original_filename: string;
+  content_type: string;
+  size_bytes: number;
+  uploaded_by: string | null;
+  created_at: string;
+}
+
+export interface SoftwareSubscriptionDetail extends SoftwareSubscription {
+  product_name: string | null;
+  allocations: SoftwareAllocation[];
+  renewal_terms: SoftwareRenewalTerm[];
+  cost_changes: SoftwareCostChange[];
+}
+
+export interface SoftwareProduct {
+  id: number;
+  name: string;
+  vendor_id: number | null;
+  vendor_name: string | null;
+  category: string | null;
+  software_type: string | null;
+  description: string | null;
+  website: string | null;
+  product_url: string | null;
+  status: SoftwareProductStatus | string;
+  owner_employee_id: number | null;
+  owner_name: string | null;
+  department: string | null;
+  notes: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface SoftwareProductListItem extends SoftwareProduct {
+  subscription_count: number;
+  open_allocated_quantity: number;
+  purchased_seats: number | null;
+  utilization_percent: Money;
+  next_renewal_date: string | null;
+  worst_renewal_state: SoftwareRenewalState | string | null;
+  monthly_recurring_by_currency: Record<string, string | number>;
+  subscriptions: SoftwareSubscription[];
+}
+
+export interface SoftwareProductDetail extends SoftwareProduct {
+  subscriptions: SoftwareSubscriptionDetail[];
+  history: SoftwareHistoryEvent[];
+  attachments: SoftwareAttachment[];
+  health_level: string | null;
+  health_reasons: string[];
+}
+
+export interface SoftwareCurrencyTotals {
+  currency: string;
+  monthly_recurring: string | number;
+  annualized_recurring: string | number;
+  one_time: string | number;
+  /** Actual usage spend only. Budget is separate and is never added to it. */
+  actual_usage: string | number;
+  budget: string | number;
+  spend_basis: SoftwareSpendBasis | string;
+  unused_monthly: string | number;
+  omitted_unknown_price_count: number;
+  subscription_count: number;
+}
+
+export interface SoftwareSummary {
+  product_count: number;
+  active_product_count: number;
+  subscription_count: number;
+  open_allocation_count: number;
+  by_effective_status: Record<string, number>;
+  by_renewal_state: Record<string, number>;
+  renewals_due_30_days: number;
+  awaiting_confirmation_count: number;
+  overdue_count: number;
+  critical_count: number;
+  warning_count: number;
+  by_currency: SoftwareCurrencyTotals[];
+}
+
+export interface SoftwareRenewalRow {
+  subscription_id: number;
+  product_id: number;
+  product_name: string;
+  vendor_name: string | null;
+  plan_name: string;
+  currency: string;
+  period_cost: Money;
+  renewal_date: string | null;
+  days_until_renewal: number | null;
+  auto_renew: boolean;
+  stored_status: string;
+  effective_status: string;
+  renewal_state: SoftwareRenewalState | string;
+}
+
+export interface SoftwareBreakdownRow {
+  key: string;
+  label: string;
+  subscription_count: number;
+  monthly_recurring: string | number;
+  annualized_recurring: string | number;
+  one_time: string | number;
+  actual_usage: string | number;
+  budget: string | number;
+}
+
+export interface SoftwareRenewalExposure {
+  window_days: number;
+  subscription_count: number;
+  committed_period_cost: string | number;
+}
+
+export interface SoftwareCurrencyAnalytics {
+  currency: string;
+  by_vendor: SoftwareBreakdownRow[];
+  by_category: SoftwareBreakdownRow[];
+  renewal_exposure: SoftwareRenewalExposure[];
+}
+
+export interface SoftwareAnalytics {
+  by_currency: SoftwareCurrencyAnalytics[];
+  monthly_series: { month: string; monthly_recurring: Record<string, string | number> }[];
 }

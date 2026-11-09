@@ -7,6 +7,7 @@ import {
   formatAssetTypeName,
   formatBrandModel,
   formatFileSize,
+  formatMoney,
   isLaptopOrDesktopType,
   isOtherAssetType,
   isPdfAttachment,
@@ -307,5 +308,13 @@ describe('passwordProblem', () => {
     expect(passwordProblem('onlyletters')).toMatch(/letter and one number/);
     expect(passwordProblem('12345678901')).toMatch(/letter and one number/);
     expect(passwordProblem('Laptop2026')).toBeNull();
+  });
+
+  it('formats money in its own currency and keeps formatInr for rupees', () => {
+    expect(formatMoney('USD', '1200.00')).toBe('$1,200');
+    expect(formatMoney('INR', 5000)).toBe('₹5,000');
+    expect(formatMoney('EUR', '9.5')).toContain('9.50');
+    expect(formatMoney('USD', null)).toBe('Not available');
+    expect(formatMoney('USD', '')).toBe('Not available');
   });
 });

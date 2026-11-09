@@ -13,6 +13,15 @@ from app.models.audit import AuditEvent
 from app.models.employee import Employee
 from app.models.password_reset import PasswordResetOtp
 from app.models.session import UserSession
+from app.models.software import (
+    SoftwareAllocation,
+    SoftwareAttachment,
+    SoftwareCostChange,
+    SoftwareHistory,
+    SoftwareProduct,
+    SoftwareRenewalTerm,
+    SoftwareSubscription,
+)
 from app.models.user import User
 from app.models.vendor import Vendor
 
@@ -32,4 +41,11 @@ __all__ = [
     "AssetRepair",
     "AssetHistory",
     "AssignmentMember",
+    "SoftwareProduct",
+    "SoftwareSubscription",
+    "SoftwareAllocation",
+    "SoftwareRenewalTerm",
+    "SoftwareCostChange",
+    "SoftwareHistory",
+    "SoftwareAttachment",
 ]
